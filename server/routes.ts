@@ -1752,10 +1752,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     .then(async () => {
       await ensureB2BAccountTables();
       await ensureMobilePushTable();
-      startMarketingWorker();
-      startApprovalWhatsAppWorker();
-      startB2BCartReminderWorker();
-      startB2BStockAlertWorker();
+      if (process.env.B2B_BACKGROUND_WORKERS_ENABLED === "true") {
+        startMarketingWorker();
+        startApprovalWhatsAppWorker();
+        startB2BCartReminderWorker();
+        startB2BStockAlertWorker();
+      }
     })
     .catch(err => console.error("DB/B2B account init error:", err));
 
