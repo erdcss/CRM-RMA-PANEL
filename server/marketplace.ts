@@ -217,11 +217,13 @@ async function ready() {
 export async function ensureMarketplaceSchema() { await ready(); }
 // A live process also reopens stores when the deadline passes, without requiring the seller to log in.
 // On restart, the stored deadline and reconciliation logic continue to work.
-const holidayScheduler=setInterval(()=>{
-  // Start reconciliation even when no marketplace request has arrived since process boot.
-  void ready().catch(error=>console.error("Marketplace holiday reactivation:",error));
-},30_000);
-holidayScheduler.unref();
+if (process.env.B2B_BACKGROUND_WORKERS_ENABLED === "true") {
+  const holidayScheduler=setInterval(()=>{
+    // Start reconciliation even when no marketplace request has arrived since process boot.
+    void ready().catch(error=>console.error("Marketplace holiday reactivation:",error));
+  },30_000);
+  holidayScheduler.unref();
+}
 class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 function handle(fn: (req: Request, res: Response) => Promise<unknown>): RequestHandler {
   return (req,res,next) => { Promise.resolve(fn(req,res)).catch((error) => {
