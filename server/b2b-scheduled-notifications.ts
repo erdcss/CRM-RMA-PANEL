@@ -433,7 +433,7 @@ export function registerB2BScheduledNotifications(
 
   // Run on the admin service only; SQL row claiming additionally protects
   // against duplicate sending if the service is ever scaled to multiple replicas.
-  if(!started && process.env.APP_SERVICE_MODE!=="marketplace" && process.env.VITE_APP_MODE!=="b2b") {
+  if(process.env.B2B_BACKGROUND_WORKERS_ENABLED === "true" && !started && process.env.APP_SERVICE_MODE!=="marketplace" && process.env.VITE_APP_MODE!=="b2b") {
     started=true;
     const timer=setInterval(()=>{ void processScheduledNotifications(ensureInbox); }, 30_000);
     timer.unref();
