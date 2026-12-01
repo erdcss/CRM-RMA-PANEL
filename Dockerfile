@@ -3,6 +3,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --include=dev
 COPY . .
+# This migration branch is dedicated to the B2B storefront.
+ENV VITE_APP_MODE=b2b
 RUN npm run build
 RUN npm prune --omit=dev
 
