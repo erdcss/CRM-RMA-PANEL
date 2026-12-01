@@ -230,7 +230,7 @@ export function registerMetaCatalogAdmin(app:Express,requireAdmin:RequestHandler
       return res.json({ok:true,id:info.id,name:info.name,product_count:info.product_count});
     }catch(error){return res.status(502).json({error:errorText(error)});}
   });
-  if(!timerStarted&&(process.env.RAILWAY_SERVICE_NAME==="CRM-RMA-PANEL"||process.env.VITE_APP_MODE==="admin")){
+  if(process.env.B2B_BACKGROUND_WORKERS_ENABLED === "true" && !timerStarted&&(process.env.RAILWAY_SERVICE_NAME==="CRM-RMA-PANEL"||process.env.VITE_APP_MODE==="admin")){
     timerStarted=true;
     const timer=setInterval(()=>{void syncNow().catch(error=>console.warn("Meta schedule:",errorText(error)));},15_000);
     timer.unref();
