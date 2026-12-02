@@ -46,8 +46,8 @@ export function B2BTimedOffer({
       <span className="inline-flex items-center gap-1"><Zap size={13} fill="currentColor"/> {title || "SÜRELİ FIRSAT"}</span>
       <span className="inline-flex items-center gap-1 font-mono tabular-nums"><Clock3 size={13}/> {formatTimedOfferRemaining(endAt,now)}</span>
     </div>
-    <div className="mt-1 flex items-center gap-1 text-[11px] font-bold text-white">
+    {stock != null ? <div className="mt-1 flex items-center gap-1 text-[11px] font-bold text-white">
       <PackageCheck size={13}/>{boxes} koli stokta kaldı
-    </div>
+    </div> : null}
   </div>;
 }

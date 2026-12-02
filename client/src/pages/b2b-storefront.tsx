@@ -217,9 +217,9 @@ export default function B2BStorefront() {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div><p className="text-[11px] font-black uppercase tracking-widest text-amber-700">Sadece sınırlı süre</p>
                 <h2 className="mt-1 text-xl font-black text-slate-950 sm:text-2xl">{campaign.title}</h2>
-                <p className="mt-1 text-xs text-slate-500">Süre dolduğunda indirim otomatik biter · Stok koli bazında canlı gösterilir</p>
+                <p className="mt-1 text-xs text-slate-500">Süre dolduğunda indirim otomatik biter{loggedIn ? " · Stok koli bazında canlı gösterilir" : ""}</p>
               </div>
-              <B2BTimedOffer endAt={campaign.ends_at} title="Kalan süre" stock={offers.reduce((total,p)=>total+Math.floor(Math.max(0,Number(p.stock)||0)/Math.max(1,Number(p.units_per_box)||1)),0)} unitsPerBox={1}/>
+              <B2BTimedOffer endAt={campaign.ends_at} title="Kalan süre" stock={loggedIn ? offers.reduce((total,p)=>total+Math.floor(Math.max(0,Number(p.stock)||0)/Math.max(1,Number(p.units_per_box)||1)),0) : null} unitsPerBox={1}/>
             </div>
             <B2BProductRail products={offers} loggedIn={loggedIn} title={campaign.title} autoScroll/>
           </section>;

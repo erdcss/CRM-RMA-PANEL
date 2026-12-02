@@ -21,7 +21,7 @@ export function B2BProductCard({
   const minBoxes = Math.max(1, Number(product.min_order_qty) || 1);
   const stock = Math.max(0, Number(product.stock) || 0);
   const soldOut = stock === 0;
-  const cannotOrder = stock < pack * minBoxes;
+  const cannotOrder = loggedIn && stock < pack * minBoxes;
   // Company-owned products have no seller_name in the catalog response.
   // Supplier names always come from their verified marketplace listing.
   const sellerName = product.marketplace || product.seller_slug
@@ -75,7 +75,7 @@ export function B2BProductCard({
               </div>
             ) : formatPrice(product.price)) : showPrice ? "Fiyat için giriş yapın" : "Fiyat bilgisi gizli"}
           </div>
-          {product.timed_campaign_end_at ? <B2BTimedOffer compact endAt={product.timed_campaign_end_at} title={product.timed_campaign_title} stock={product.stock} unitsPerBox={product.units_per_box}/> : null}
+          {product.timed_campaign_end_at ? <B2BTimedOffer compact endAt={product.timed_campaign_end_at} title={product.timed_campaign_title} stock={loggedIn ? product.stock : null} unitsPerBox={product.units_per_box}/> : null}
           {cannotOrder ? (
             <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-rose-50 px-2 py-2 text-[10px] font-semibold text-red-800 sm:mt-3 sm:text-xs">
               <PackageX className="h-4 w-4 shrink-0 text-red-600" aria-hidden="true"/>

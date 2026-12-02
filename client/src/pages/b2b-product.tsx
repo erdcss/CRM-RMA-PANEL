@@ -196,7 +196,7 @@ export default function B2BProductPage() {
   const stock = Math.max(0, Number(product.stock || 0));
   const maxBoxes = Math.max(0, Math.floor(stock / pack));
   const soldOut = stock === 0;
-  const cannotOrder = maxBoxes < min;
+  const cannotOrder = loggedIn && maxBoxes < min;
   const effectiveQuantity = Math.min(
     maxBoxes || min,
     Math.max(min, quantity < min ? min : quantity),
@@ -344,10 +344,10 @@ export default function B2BProductPage() {
               )}
             </div>
 
-            {product.timed_campaign_end_at ? <B2BTimedOffer endAt={product.timed_campaign_end_at} title={product.timed_campaign_title} stock={product.stock} unitsPerBox={product.units_per_box}/> : null}
-            <div className="mt-5 grid grid-cols-3 gap-2 sm:gap-3">
+            {product.timed_campaign_end_at ? <B2BTimedOffer endAt={product.timed_campaign_end_at} title={product.timed_campaign_title} stock={loggedIn ? product.stock : null} unitsPerBox={product.units_per_box}/> : null}
+            <div className={`mt-5 grid ${loggedIn ? "grid-cols-3" : "grid-cols-2"} gap-2 sm:gap-3`}>
               <Info icon={<Boxes className="h-5 w-5" />} label="Koli içi" value={`${pack} adet`} />
-              <Info icon={<Warehouse className="h-5 w-5" />} label="Stok" value={soldOut ? "Tükendi" : cannotOrder ? "Yetersiz" : `${stock} adet · ${maxBoxes} koli`} valueClassName={cannotOrder ? "text-red-700" : undefined} />
+              {loggedIn ? <Info icon={<Warehouse className="h-5 w-5" />} label="Stok" value={soldOut ? "Tükendi" : cannotOrder ? "Yetersiz" : `${stock} adet · ${maxBoxes} koli`} valueClassName={cannotOrder ? "text-red-700" : undefined} /> : null}
               <Info icon={<ShieldCheck className="h-5 w-5" />} label="Minimum" value={`${min} koli`} />
             </div>
 
