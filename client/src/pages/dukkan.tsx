@@ -37,6 +37,12 @@ const SECTIONS: Array<{ key: Section; label: string }> = [
 const NEW_LINE: DocLine = { productId:"",quantity:"1",unitPrice:"0",taxRate:"20" };
 const currency=(v: unknown)=>Number(v||0).toLocaleString("tr-TR",{style:"currency",currency:"TRY"});
 const fmt=(v:unknown)=>v===null||v===undefined?"—":String(v);
+// PostgreSQL NUMERIC(16,3) values arrive as strings; format them as quantities, not raw decimals.
+const formatProductQuantity=(v:unknown)=>{
+  if(v===null||v===undefined||(typeof v==="string"&&!v.trim()))return "—";
+  const n=Number(v);
+  return Number.isFinite(n)?n.toLocaleString("tr-TR",{minimumFractionDigits:0,maximumFractionDigits:3}):"—";
+};
 const api=async(path:string,options?:RequestInit)=>{
   const response=await fetch(path,{credentials:"include",cache:"no-store",...options,headers:{"Content-Type":"application/json",...(options?.headers||{})}});
   const value=await response.json().catch(()=>({}));
@@ -1348,7 +1354,7 @@ export default function Dukkan() {
                         onError={message=>setError(String(r.name||"Ürün")+": "+message)}
                       />
                     </td>
-                    {[r.sku,r.name,r.barcode,r.stock,
+                    {[r.sku,r.name,r.barcode,formatProductQuantity(r.stock),
                       r._source==="b2b"?"—":currency(r.purchase_price),
                       currency(r.sale_price)].map((v,i)=>
                       <td key={i} className={i===1?"min-w-[200px] px-4 py-3.5":"whitespace-nowrap px-4 py-3.5"}>
