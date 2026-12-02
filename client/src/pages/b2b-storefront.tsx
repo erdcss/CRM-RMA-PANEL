@@ -376,9 +376,8 @@ function HomepageBanners({homepage}:{homepage:B2BHomepageCategories}){
     <div ref={rail} onScroll={()=>{const el=rail.current;if(el?.clientWidth)setIndex(Math.min(banners.length-1,Math.round(el.scrollLeft/el.clientWidth)));}} onPointerDown={()=>{pauseUntil.current=Date.now()+8000;}} onTouchStart={()=>{pauseUntil.current=Date.now()+8000;}} className="flex items-start snap-x snap-mandatory overflow-x-auto rounded-[26px] md:rounded-2xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {banners.map((banner,i)=>{
         const href=bannerHref(banner);
-        const image=<img src={b2bCategoryImage(banner.imageId)||undefined} alt={banner.title||"Çalışkan B2B kampanya görseli"} width={banner.imageWidth||undefined} height={banner.imageHeight||undefined} className="relative block h-[clamp(140px,40vw,220px)] w-full object-contain md:h-auto" loading={i===0?"eager":"lazy"}/>;
-        return <div key={banner.id||banner.imageId} className="relative isolate w-full shrink-0 snap-start overflow-hidden rounded-[26px] bg-slate-950 md:rounded-2xl md:bg-transparent">
-          <img src={b2bCategoryImage(banner.imageId)||undefined} alt="" aria-hidden="true" loading={i===0?"eager":"lazy"} className="pointer-events-none absolute inset-0 -z-10 h-full w-full scale-110 object-cover opacity-60 blur-xl md:hidden"/>
+        const image=<img src={b2bCategoryImage(banner.imageId)||undefined} alt={banner.title||"Çalışkan B2B kampanya görseli"} width={banner.imageWidth||undefined} height={banner.imageHeight||undefined} className="block h-auto w-full object-contain" loading={i===0?"eager":"lazy"}/>;
+        return <div key={banner.id||banner.imageId} className="w-full shrink-0 snap-start overflow-hidden rounded-[26px] md:rounded-2xl">
           {href?<a href={href} className="block">{image}</a>:image}
         </div>;
       })}
