@@ -12,7 +12,7 @@ export function B2BCategoryTiles({
   homepage: B2BHomepageCategories;
   /** A standalone directory links to the home catalog; the home section scrolls to its product list. */
   allHref?: string;
-  /** Homepage categories stay in one horizontally scrollable row on every screen size. */
+  /** Homepage categories fill the desktop row and remain scrollable on smaller screens or when the catalog grows. */
   horizontal?: boolean;
 }) {
   const railRef = useRef<HTMLDivElement>(null);
@@ -48,7 +48,7 @@ export function B2BCategoryTiles({
     rail.scrollBy({left: direction * Math.max(185, rail.clientWidth * 0.75), behavior:"smooth"});
   };
 
-  const imageClass = horizontal ? "h-[60px] sm:h-[72px]" : "aspect-[5/4]";
+  const imageClass = horizontal ? "h-[60px] sm:h-[72px] lg:h-[84px]" : "aspect-[5/4]";
   const labelClass = horizontal ? "flex min-h-[34px] min-w-0 items-center justify-center px-1 py-1 text-center" : "flex min-h-[64px] min-w-0 items-center gap-2 p-3";
   const iconClass = horizontal ? "h-7 w-7 sm:h-8 sm:w-8" : "h-12 w-12";
 
@@ -62,7 +62,7 @@ export function B2BCategoryTiles({
   </>;
 
   const className = "group block shrink-0 snap-start overflow-hidden border border-slate-200 bg-white text-left shadow-sm transition-all hover:border-amber-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 " +
-    (horizontal ? "w-[88px] rounded-xl sm:w-[112px]" : "w-[65vw] max-w-[240px] rounded-2xl sm:w-auto sm:max-w-none");
+    (horizontal ? "w-[88px] rounded-xl sm:w-[112px] lg:w-auto lg:min-w-[112px] lg:flex-1" : "w-[65vw] max-w-[240px] rounded-2xl sm:w-auto sm:max-w-none");
 
   const railClasses = "-mx-4 flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain px-4 [-webkit-overflow-scrolling:touch] " +
     (horizontal

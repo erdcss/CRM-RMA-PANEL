@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useEffect } from "react";
 import { trackSearch } from "@/lib/analytics";
-import { Search, Package, BadgeCheck, Store, X } from "lucide-react";
+import { Search, Package, BadgeCheck, Store, X, Truck, Boxes, ShieldCheck, Headphones } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { B2BHeader } from "@/components/b2b-header";
 import { B2BFooter, B2BDesktopAppBanners } from "@/components/b2b-footer";
@@ -180,9 +180,10 @@ export default function B2BStorefront() {
       ) : null}
 
       <HomepageBanners homepage={homepage}/>
+      <HomepageBenefits />
       </>}
 
-      <main className={`mx-auto max-w-6xl px-4 ${isSearching ? "py-4 sm:py-6" : "py-8 sm:py-10"}`}>
+      <main className={`mx-auto max-w-6xl px-4 ${isSearching ? "py-4 sm:py-6" : "py-5 sm:py-6"}`}>
         {isSearching ? (
           <section aria-labelledby="search-results-title" className="min-w-0">
             <div className="mb-4 flex min-w-0 items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white p-3 shadow-sm sm:p-4">
@@ -306,6 +307,34 @@ export default function B2BStorefront() {
       <B2BDesktopAppBanners />
       <B2BFooter />
     </div>
+  );
+}
+
+const homepageBenefits = [
+  { icon: Truck, title: "Toptan Alım Avantajı", subtitle: "Rekabetçi fiyatlar" },
+  { icon: Boxes, title: "Geniş Ürün Çeşidi", subtitle: "Farklı kategoriler, tek platform" },
+  { icon: ShieldCheck, title: "Güvenli Alışveriş", subtitle: "B2B’ye özel güvenlik" },
+  { icon: Headphones, title: "Hızlı Destek", subtitle: "Her zaman yanınızda" },
+];
+
+function HomepageBenefits() {
+  return (
+    <section aria-label="Çalışkan B2B alışveriş avantajları" className="mx-auto mt-2 max-w-6xl px-4">
+      <ul className="grid grid-cols-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm md:grid-cols-4">
+        {homepageBenefits.map(({ icon: Icon, title, subtitle }, index) => (
+          <li
+            key={title}
+            className={`flex min-w-0 items-center gap-2 px-2.5 py-3 sm:gap-3 sm:px-4 ${index % 2 === 1 ? "border-l border-slate-200" : ""} ${index >= 2 ? "border-t border-slate-200 md:border-t-0" : ""} ${index === 2 ? "md:border-l" : ""}`}
+          >
+            <Icon aria-hidden="true" className="h-6 w-6 shrink-0 text-[#d9a900] sm:h-7 sm:w-7" strokeWidth={1.8} />
+            <div className="min-w-0">
+              <p className="break-words text-[11px] font-extrabold leading-tight text-slate-950 sm:text-xs lg:text-sm">{title}</p>
+              <p className="mt-0.5 break-words text-[10px] leading-snug text-slate-500 sm:text-xs">{subtitle}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
