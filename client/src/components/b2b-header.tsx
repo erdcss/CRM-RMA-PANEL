@@ -144,17 +144,19 @@ export function B2BHeader({ middle, hasNewArrivals = false }: { middle?: ReactNo
             </Button>
           </div>
         ) : (
-          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
-            <Button asChild className="h-9 w-9 shrink-0 bg-slate-950 px-0 text-[11px] font-bold hover:bg-slate-800 sm:w-auto sm:px-4 sm:text-sm">
-              <Link href="/uye-girisi" aria-label="Bayi Girişi">
-                <LogIn className="h-4 w-4 sm:mr-2" />
-                <span className="sr-only sm:not-sr-only">Bayi Girişi</span>
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <Button asChild className="h-10 shrink-0 rounded-xl border border-blue-700 bg-slate-950 px-2.5 text-[10px] font-black text-white shadow-sm hover:bg-slate-800 sm:h-11 sm:px-3.5 sm:text-xs lg:px-4 lg:text-sm">
+              <Link href="/uye-girisi" aria-label="Giriş Yap" className="flex items-center gap-1.5 sm:gap-2">
+                <span className="whitespace-nowrap">Giriş Yap</span>
+                <span className="h-5 w-px bg-white/20" aria-hidden="true" />
+                <LogIn className="h-4 w-4 shrink-0" />
               </Link>
             </Button>
-            <Button asChild className="h-9 w-9 shrink-0 bg-[#ffcc00] px-0 text-[11px] font-bold text-slate-950 hover:bg-[#f3c000] sm:w-auto sm:px-4 sm:text-sm">
-              <Link href="/kayit-ol" aria-label="Kayıt Ol">
-                <UserPlus className="h-4 w-4 sm:mr-2" />
-                <span className="sr-only sm:not-sr-only">Kayıt Ol</span>
+            <Button asChild className="h-10 shrink-0 rounded-xl border border-blue-700 bg-[#ffcc00] px-2.5 text-[10px] font-black text-slate-950 shadow-sm hover:bg-[#f3c000] sm:h-11 sm:px-3.5 sm:text-xs lg:px-4 lg:text-sm">
+              <Link href="/kayit-ol" aria-label="Kayıt Ol" className="flex items-center gap-1.5 sm:gap-2">
+                <span className="whitespace-nowrap">Kayıt Ol</span>
+                <span className="h-5 w-px bg-slate-950/15" aria-hidden="true" />
+                <UserPlus className="h-4 w-4 shrink-0" />
               </Link>
             </Button>
           </div>
