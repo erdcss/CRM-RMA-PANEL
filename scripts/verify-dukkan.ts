@@ -318,11 +318,39 @@ try {
   await call("GET",base+"/invoices/"+deletionPurchase.id+"/pdf-data",undefined,404);
   const cancelledAudit=await pool.query("SELECT action FROM dukkan_invoice_audit WHERE store_id=$1 AND invoice_id=$2",[store.id,deletionPurchase.id]);
   assert.deepEqual(cancelledAudit.rows.map((row:any)=>row.action),["delete"]);
+  // Archive evidence must be visible but cannot invent inventory.
+  const archiveGaps=await call("GET",base+"/stock-products/"+product.id+"/document-gaps");
+  assert.ok(archiveGaps.documents.some((d:any)=>d.document_no==="P-ARCHIVE"&&d.source==="archive"));
+  const fixBase=base+"/stock-products/"+deletionProduct.id;
+  const repairInvoice=await call("POST",base+"/invoices",{partyId:supplier.id,kind:"purchase",requestKey:randomUUID(),lines:[{productId:deletionProduct.id,quantity:3,unitPrice:50,taxRate:20}]},201);
+  const balanceAfterRepairInvoice=await supplierBalance();
+  // Simulate a legacy missing ledger record where inventory was already applied.
+  await pool.query("DELETE FROM dukkan_stock_movements WHERE store_id=$1 AND invoice_id=$2",[store.id,repairInvoice.id]);
+  let gaps=await call("GET",fixBase+"/document-gaps");
+  assert.ok(gaps.documents.some((d:any)=>d.document_id===String(repairInvoice.id)&&d.source==="missing_movement"));
+  await call("POST",fixBase+"/reconcile-invoice",{invoiceId:Number(repairInvoice.id),expectedRevision:0,applyStock:false});
+  assert.equal(await deletionStock(),3);assert.equal(await supplierBalance(),balanceAfterRepairInvoice);
+  await call("POST",fixBase+"/reconcile-invoice",{invoiceId:Number(repairInvoice.id),expectedRevision:0,applyStock:true},409);
+  assert.equal(await deletionStock(),3);
+  const missingInvoice=await call("POST",base+"/invoices",{partyId:supplier.id,kind:"purchase",requestKey:randomUUID(),lines:[{productId:deletionProduct.id,quantity:2,unitPrice:50,taxRate:20}]},201);
+  const beforeRepairBalance=await supplierBalance();
+  // Simulate an old document with neither movement nor stock effect.
+  await pool.query("DELETE FROM dukkan_stock_movements WHERE store_id=$1 AND invoice_id=$2",[store.id,missingInvoice.id]);
+  await pool.query("UPDATE dukkan_products SET stock=stock-2 WHERE store_id=$1 AND id=$2",[store.id,deletionProduct.id]);
+  assert.equal(await deletionStock(),3);
+  await call("POST",fixBase+"/reconcile-invoice",{invoiceId:Number(missingInvoice.id),expectedRevision:0,applyStock:true});
+  assert.equal(await deletionStock(),5);assert.equal(await supplierBalance(),beforeRepairBalance);
+  gaps=await call("GET",fixBase+"/document-gaps");
+  assert.ok(!gaps.documents.some((d:any)=>d.document_id===String(missingInvoice.id)&&d.source==="missing_movement"));
+  const repairedHistory=await call("GET",fixBase+"/history?statement=1");
+  assert.ok(repairedHistory.entries.some((d:any)=>d.invoice_no===missingInvoice.invoice_no&&Number(d.delta)===2));
   const beforeArchiveDelete=await linkedStock(),balanceBeforeArchiveDelete=await supplierBalance();
   await call("DELETE",base+"/invoices/archived/"+archivePurchaseId,{expectedRevision:1});
   assert.equal(await linkedStock(),beforeArchiveDelete);assert.equal(await supplierBalance(),balanceBeforeArchiveDelete+110);
   await call("GET",base+"/invoices/archived/"+archivePurchaseId+"/pdf-data",undefined,404);
   activeUser=outsider;
+  await call("GET",fixBase+"/document-gaps",undefined,403);
+  await call("POST",fixBase+"/reconcile-invoice",{invoiceId:Number(missingInvoice.id),expectedRevision:0,applyStock:true},403);
   await call("DELETE",base+"/invoices/"+syncPurchase.id,{expectedRevision:1},403);
   await call("GET",base+"/report/today",undefined,403);
   await call("GET",base+"/stock-products/"+product.id+"/history?statement=1",undefined,403);

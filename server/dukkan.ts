@@ -1,3 +1,4 @@
+import {dukkanStockDocumentGapsSql,reconcileMissingInvoiceStock} from "./dukkan-stock-reconciliation";
 import {dukkanPartyProductHistorySql} from "./dukkan-party-product-history";
 import type { Express, Request, RequestHandler, Response, NextFunction } from "express";
 import { pool } from "./db";
@@ -1603,6 +1604,19 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     res.setHeader("Cache-Control","private,no-store");
     if(!history?.party||!history?.product)return res.status(404).json({error:"Cari veya ürün bu mağazada bulunamadı."});
     return res.json({...history,page:paging.page,totalPages:Math.max(1,Math.ceil(Number(history.summary.line_count)/pageSize))});
+  }));
+  app.get("/api/dukkan/stores/:storeId/stock-products/:productId/document-gaps",safe(async(req,res)=>{
+    accountant(res);const sid=store(req),productId=id.parse(req.params.productId),db=await ready();
+    const found=await db.query("SELECT id FROM dukkan_products WHERE store_id=$1 AND id=$2",[sid,productId]);
+    if(!found.rowCount)return res.status(404).json({error:"Ürün bulunamadı."});
+    const result=await db.query(dukkanStockDocumentGapsSql,[sid,productId]);
+    res.setHeader("Cache-Control","private, no-store");return res.json({documents:result.rows});
+  }));
+  app.post("/api/dukkan/stores/:storeId/stock-products/:productId/reconcile-invoice",safe(async(req,res)=>{
+    accountant(res);
+    const payload=z.object({invoiceId:id,expectedRevision:z.number().int().nonnegative(),applyStock:z.boolean()}).parse(req.body);
+    const result=await transaction(c=>reconcileMissingInvoiceStock(c,{...payload,storeId:store(req),productId:id.parse(req.params.productId),actorId:user(res)}));
+    return res.json(result);
   }));
   app.get("/api/dukkan/stores/:storeId/stock-products/:productId/history",safe(async(req,res)=>{
     const sid=store(req),productId=id.parse(req.params.productId);
