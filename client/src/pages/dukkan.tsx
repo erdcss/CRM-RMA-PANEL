@@ -171,6 +171,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const canManageStock=canManage||currentStore?.role==="accountant"||(isAdmin&&currentStore?.role!=="viewer");
   const canAccount=!cashier;
   const isManager=["owner","manager"].includes(String(currentStore?.role));
+  const canReviseInvoice=["owner","manager","accountant"].includes(String(currentStore?.role));
   const canAccessSettings=Boolean(currentStore)||isSuperAdmin;
   useEffect(()=>{
     if(section==="settings"&&!canAccessSettings)setSection("overview");
@@ -1424,7 +1425,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                   {(section==="sales"||section==="purchases")&&<td className="px-3 py-3">
                     <div className="flex flex-wrap gap-2">
                       {["sales","purchases"].includes(section)&&<>
-                        {["owner","manager","accountant"].includes(String(currentStore?.role))&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"edit"))}
+                        {canReviseInvoice&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"edit"))}
                           aria-label={"Düzenle: "+r.invoice_no}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100">
                           <Pencil size={14}/> Düzenle
@@ -1434,12 +1435,12 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100">
                           <Copy size={14}/> Kopyala
                         </button>}
-                        {["owner","manager","accountant"].includes(String(currentStore?.role))&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"delete"))}
-                          aria-label={"Sil: "+r.invoice_no}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-100">
-                          <Trash2 size={14}/> Sil
-                        </button>}
                       </>}
+                      {canReviseInvoice&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"delete"))} data-testid="invoice-delete-action"
+                        aria-label={"Sil: "+r.invoice_no} title="Faturayı sil (stok ve cari etkisini geri al)"
+                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-100">
+                        <Trash2 size={14}/> Sil
+                      </button>}
                       {!r.imported_archive&&r.shipping_type&&<button type="button" onClick={()=>setShippingLabel({id:String(r.id),base})} className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><FileText size={15}/> Barkod Etiketi Yazdır</button>}
                       <button type="button" disabled={pdfBusyId!==null} onClick={()=>void exportPdf(r)}
                         title="Belgenin kaydedilmiş şablonla PDF çıktısını indir" aria-label={"PDF indir: "+r.invoice_no}
