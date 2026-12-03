@@ -16,4 +16,8 @@ const page=readFileSync("client/src/pages/b2b-categories.tsx","utf8");
 assert.ok(page.includes("<B2BProductRail quickOrder"));
 const toaster=readFileSync("client/src/components/ui/toaster.tsx","utf8");
 assert.ok(toaster.includes('location.startsWith("/kategori/")')&&toaster.includes("!bottom-auto !top-"));
+assert.ok(card.includes("productImage:item.image"),"Successful quick orders include product image");
+assert.ok(toaster.includes("productImage!==undefined")&&toaster.includes("<ProductThumbnail")&&toaster.includes("onError={()=>setFailed(true)}"),"Notification includes image with missing/broken image fallback");
+const details=readFileSync("client/src/pages/b2b-product.tsx","utf8");
+assert.ok(details.includes("productImage: image")&&details.includes("productImage:image"));
 console.log("PASS: minimum box amount, stock limits, guest price, hover/focus and category-only quick ordering");
