@@ -288,6 +288,8 @@ try {
   const statement=await call("GET",base+"/stock-products/"+product.id+"/history?statement=1");
   assert.equal(statement.entries.length,statement.historyTotal);
   assert.ok(statement.entries.some((m:any)=>m.invoice_no===syncPurchase.invoice_no&&m.reason==="purchase"&&Number(m.delta)===3));
+  assert.ok(statement.entries.some((m:any)=>m.invoice_no===syncPurchase.invoice_no&&m.party_name==="Test Tedarikçi"));
+  assert.ok(statement.entries.some((m:any)=>m.reason==="sale"&&m.party_name==="Test Müşteri"));
   const today=await call("GET",base+"/report/today");
   assert.ok(today.entries.some((e:any)=>e.id==="invoice:"+syncPurchase.id&&e.kind==="purchase"));
   assert.ok(today.entries.some((e:any)=>e.kind==="invoice_revision"));

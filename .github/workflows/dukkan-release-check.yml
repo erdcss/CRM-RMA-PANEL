@@ -6,6 +6,8 @@ on:
       - "server/dukkan.ts"
       - "server/routes.ts"
       - "client/src/pages/dukkan.tsx"
+      - "client/src/components/dukkan-stock-workspace.tsx"
+      - "scripts/verify-dukkan.ts"
       - "client/src/pages/admin-homepage.tsx"
       - "client/src/components/admin-home-sections.tsx"
       - "client/src/lib/home-brand-edit.ts"
