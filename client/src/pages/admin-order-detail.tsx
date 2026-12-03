@@ -1,3 +1,4 @@
+import {PreviousPageLink} from "@/components/previous-page-link";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
@@ -165,9 +166,9 @@ export default function AdminOrderDetail() {
   const order = { id: selectedId };
   return <div className="h-full overflow-y-auto bg-muted/20">
     <div className="mx-auto max-w-6xl space-y-5 p-5 sm:p-8">
-      <Link href="/siparisler" className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground">
+      <PreviousPageLink href="/siparisler" className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-4 w-4"/> Siparişlere dön
-      </Link>
+      </PreviousPageLink>
       {detailLoading ? <div className="rounded-xl border bg-background p-8 text-sm">Sipariş detayı yükleniyor…</div>
       : isError || !current ? <div className="rounded-xl border bg-background p-8">
         <p className="font-semibold">{error instanceof Error ? error.message : "Sipariş bulunamadı"}</p>
