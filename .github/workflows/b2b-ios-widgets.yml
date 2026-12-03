@@ -1,0 +1,50 @@
+name: B2B iOS Home Widgets
+on:
+  pull_request:
+    paths:
+      - "mobile/widgets/**"
+      - "mobile/lib/ios-home-widgets.ts"
+      - "mobile/app/widget-entry.tsx"
+      - "mobile/app/settings.tsx"
+      - "mobile/app/_layout.tsx"
+      - "mobile/contexts/AuthContext.tsx"
+      - "mobile/components/auth/AuthGate.tsx"
+      - "mobile/scripts/*widget*"
+      - "codemagic.yaml"
+      - ".github/workflows/b2b-ios-widgets.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mobile-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: node --test scripts/ios-home-widgets.test.cjs
+      - run: node scripts/check-codemagic-manual-only.cjs
+      - run: python3 -m py_compile scripts/verify-widget-signing.py
+  widget-swift:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate native widget Swift types
+        run: |
+          set -eu
+          SDK="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+          ARCH="$(uname -m)"
+          xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -sdk "$SDK" -target "${ARCH}-apple-ios15.1-simulator" widgets/CaliskanWidgets.swift
+      - run: ruby -c scripts/install-ios-widgets.rb
+      - run: plutil -lint widgets/Info.plist
