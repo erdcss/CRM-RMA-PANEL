@@ -16,6 +16,7 @@ import {
   type TaxVerification,
 } from '@/lib/supabase';
 import { rmaApi } from '@/lib/api';
+import { clearOrderWidget } from '@/lib/ios-home-widgets';
 import { markB2BPushSignedOut } from '@/lib/push';
 import { AppState } from 'react-native';
 import { trackMobileSession } from '@/lib/customer-insights';
@@ -84,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: session?.user ?? null,
       loading,
       async signIn(email, password) {
+        await clearOrderWidget().catch(() => undefined);
         const next = await localAuth.signIn(email, password);
         setSession(next);
         return next;
@@ -103,11 +105,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if(session?.access_token)await markB2BPushSignedOut(session.access_token);
         await localAuth.signOut();
         setSession(null);
+        await clearOrderWidget().catch(() => undefined);
       },
       async deleteAccount() {
         await rmaApi.deleteAccount();
         await localAuth.signOut();
         setSession(null);
+        await clearOrderWidget().catch(() => undefined);
       },
     }),
     [session, loading],
