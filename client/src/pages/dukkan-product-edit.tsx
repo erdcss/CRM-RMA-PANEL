@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useLocation } from "wouter";
+import {backOr} from "@/lib/navigation-history";
 import { ArrowLeft, Check, ImagePlus, Loader2, Package, Plus, Save, ShieldCheck, Trash2, UploadCloud } from "lucide-react";
 import { fileToCompressedDataUrl } from "@/lib/compress-image";
 import { DukkanCampaignPriceControl } from "@/components/dukkan-campaign-price-control";
@@ -83,7 +84,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
       sessionStorage.setItem("dukkan:return-to-products",storeId);
       if(previous)sessionStorage.setItem("dukkan:restore-scroll","1");
     }catch{ /* storage can be disabled */ }
-    navigate(previous||"/dukkan?tab=products&storeId="+encodeURIComponent(storeId));
+    backOr(()=>navigate(previous||"/dukkan?tab=products&storeId="+encodeURIComponent(storeId),{replace:true}));
   };
   const back=()=>{
     if(saving||addingStock||processingImages||stockInFlight.current||imageInFlight.current)return;

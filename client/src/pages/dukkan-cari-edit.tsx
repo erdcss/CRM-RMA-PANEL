@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useLocation } from "wouter";
+import {backOr} from "@/lib/navigation-history";
 import { ArrowLeft, Building2, CheckCircle2, ClipboardList, CreditCard, Save, ShieldCheck, Truck, Users } from "lucide-react";
 
 type CariType = "customer" | "supplier" | "both";
@@ -100,7 +101,7 @@ export default function DukkanCariEdit({id}:{id:string}){
     }catch{/* Ignore malformed browser-side draft data. */}
   },[isNew,storeId,origin]);
   const goBack=()=>{
-    const target=cari ? (cari.type==="supplier"?"suppliers":"parties") : origin;
+    const target=origin;
     const route="/dukkan?tab="+target+"&storeId="+encodeURIComponent(storeId);
     try{
       const previous=JSON.parse(sessionStorage.getItem("dukkan:last-cari-list")||"null");
@@ -111,7 +112,7 @@ export default function DukkanCariEdit({id}:{id:string}){
         sessionStorage.removeItem("dukkan:restore-cari-scroll");
       }
     }catch{ /* navigation works without session storage */ }
-    navigate(route);
+    backOr(()=>navigate(route,{replace:true}));
   };
 
   useEffect(()=>{

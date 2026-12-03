@@ -1,3 +1,4 @@
+import {PreviousPageLink} from "@/components/previous-page-link";
 import { FormEvent, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRoute } from "wouter";
@@ -237,9 +238,9 @@ export default function AdminProductEdit() {
   return (
     <div className="h-full overflow-y-auto bg-muted/20">
       <div className="mx-auto max-w-6xl p-5 sm:p-8">
-        <Link href="/urunler" className="mb-4 inline-flex items-center text-sm text-muted-foreground hover:text-foreground">
+        <PreviousPageLink href="/urunler" className="mb-4 inline-flex items-center text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="mr-2 h-4 w-4" /> Ürünlere dön
-        </Link>
+        </PreviousPageLink>
 
         <div className="mb-6 flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-xl border bg-background">

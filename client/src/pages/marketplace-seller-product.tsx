@@ -1,3 +1,4 @@
+import {PreviousPageLink} from "@/components/previous-page-link";
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "wouter";
@@ -131,9 +132,9 @@ export default function MarketplaceSellerProduct({id}:{id:string}){
   }
   return <main className="min-h-screen bg-[#f6f7f9] px-4 py-6 text-slate-950">
     <div className="mx-auto max-w-6xl space-y-5">
-      <Link href="/satici" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-black">
+      <PreviousPageLink href="/satici" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-black">
         <ArrowLeft className="h-4 w-4"/>Ürünlerime dön
-      </Link>
+      </PreviousPageLink>
       <div className="sticky top-0 z-30"><MarketplaceSupplierPauseBanner/>
         <MarketplaceHolidayBanner/></div>
       {isLoading?<div className={section}>Ürün yükleniyor…</div>:

@@ -1,3 +1,4 @@
+import {backOr} from "@/lib/navigation-history";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, useLocation } from "wouter";
 import { ArrowLeft, Download, Clock, Trash2 } from "lucide-react";
@@ -175,7 +176,7 @@ export default function KayitDetay() {
     return (
       <div className="flex flex-col h-full">
         <div className="p-4 border-b">
-          <Button variant="ghost" onClick={() => setLocation("/kayitlar")}>
+          <Button variant="ghost" onClick={() => backOr(()=>setLocation("/kayitlar",{replace:true}))}>
             <ArrowLeft className="h-4 w-4 mr-2" />
             Geri
           </Button>
@@ -192,7 +193,7 @@ export default function KayitDetay() {
       <div className="p-4 border-b shrink-0">
         <div className="flex flex-col items-start justify-between gap-4">
           <div className="flex items-center gap-4">
-            <Button variant="ghost" onClick={() => setLocation("/kayitlar")} data-testid="button-back">
+            <Button variant="ghost" onClick={() => backOr(()=>setLocation("/kayitlar",{replace:true}))} data-testid="button-back">
               <ArrowLeft className="h-4 w-4 mr-2" />
               Geri
             </Button>

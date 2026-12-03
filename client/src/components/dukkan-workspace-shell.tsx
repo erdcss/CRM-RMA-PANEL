@@ -1,5 +1,6 @@
-import {Activity, ArrowUpRight, BarChart3, Boxes, Building2, ChevronDown, ChevronRight, FolderTree, Clock3, FileText, Landmark, LayoutDashboard, LockKeyhole, Package, Plus, ReceiptText, RefreshCw, Settings2, ShieldCheck, Store, Users, Wallet, Truck} from "lucide-react";
+import {Activity, ArrowLeft, ArrowUpRight, BarChart3, Boxes, Building2, ChevronDown, ChevronRight, FolderTree, Clock3, FileText, Landmark, LayoutDashboard, LockKeyhole, Package, Plus, ReceiptText, RefreshCw, Settings2, ShieldCheck, Store, Users, Wallet, Truck} from "lucide-react";
 import type {ReactNode} from "react";
+import {tryGoBack} from "@/lib/navigation-history";
 
 export type DukkanSection="overview"|"sales"|"purchases"|"products"|"stock"|"orders"|"instruments"|"banks"|"parties"|"suppliers"|"reports"|"settings";
 const sections:Array<{key:DukkanSection;label:string;icon:typeof Store}>=[
@@ -37,6 +38,7 @@ export function DukkanWorkspaceHeader(props:{
      <Building2 size={16} className="shrink-0 text-sky-200"/>
      <select aria-label="Mağaza seç" className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-white outline-none [&>option]:text-slate-900" value={props.storeId} onChange={e=>props.onStoreChange(e.target.value)}>{props.stores.map(shop=><option key={shop.id} value={shop.id}>{shop.name}</option>)}</select>
     </label>}
+    <button type="button" className="rounded-xl border border-white/20 bg-white/10 p-3 transition hover:bg-white/20" aria-label="Önceki sayfaya dön" title="Önceki sayfaya dön" onClick={()=>{tryGoBack();}}><ArrowLeft size={17}/></button>
     <button className="rounded-xl border border-white/20 bg-white/10 p-3 transition hover:bg-white/20" onClick={props.onRefresh} aria-label="Verileri yenile"><RefreshCw size={17}/></button>
     {props.isAdmin&&<button className="inline-flex items-center gap-2 rounded-xl bg-sky-400 px-4 py-3 text-sm font-bold text-[#082341] hover:bg-sky-300" onClick={props.onNewStore}><Plus size={16}/> Mağaza Oluştur</button>}
    </div>

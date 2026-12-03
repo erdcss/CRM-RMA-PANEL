@@ -39,6 +39,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+      - run: npx tsx scripts/verify-navigation-history.ts
       - run: npx tsx scripts/verify-dukkan.ts
   mobile-typecheck:
     runs-on: ubuntu-latest

@@ -1,3 +1,4 @@
+import {PreviousPageLink} from "@/components/previous-page-link";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -124,9 +125,9 @@ export default function AdminCategoryEdit() {
   return (
     <div className="h-full overflow-y-auto bg-muted/20">
       <div className="mx-auto max-w-3xl p-5 sm:p-8">
-        <Link href="/ana-sayfa" className="mb-5 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+        <PreviousPageLink href="/ana-sayfa" className="mb-5 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" /> Kategorilere dön
-        </Link>
+        </PreviousPageLink>
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-black">Kategori Düzenle</h1>

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent, FormEvent, ReactNode } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
+import {backOr,readNavigationSnapshot,registerNavigationSnapshot} from "@/lib/navigation-history";
 import { useBranding } from "@/hooks/use-branding";
 import {DukkanWorkspaceHeader,DukkanWorkspaceLayout} from "@/components/dukkan-workspace-shell";
 import {DukkanSuperManagerPanel} from "@/components/dukkan-super-manager-panel";
@@ -62,8 +63,9 @@ export default function Dukkan(){return <DukkanWorkspace/>;}
 export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:EmbeddedProductCreate}) {
   const {data:branding}=useBranding();
   const [routePath,navigate]=useLocation();
+  const routeSearch=useSearch();
   // Dedicated browser tab for creating a sale without showing the sales list.
-  const standaloneSalesCreate=useMemo(()=>!embeddedProductCreate&&new URLSearchParams(window.location.search).get("create")==="sale",[Boolean(embeddedProductCreate)]);
+  const standaloneSalesCreate=!embeddedProductCreate&&new URLSearchParams(routeSearch).get("create")==="sale";
   // A dedicated URL keeps new-product entry separate from the catalog listing.
   const standaloneProductCreate=Boolean(embeddedProductCreate)||routePath.split("?")[0]==="/dukkan/urunler/yeni";
   const WorkspaceLayout=embeddedProductCreate?EmbeddedProductLayout:DukkanWorkspaceLayout;
@@ -113,7 +115,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const [showCategories,setShowCategories]=useState(()=>!embeddedProductCreate&&new URLSearchParams(window.location.search).get("view")==="categories");
   const [selectedCategory,setSelectedCategory]=useState<{key:string;name:string}|null>(null);
   const [categoryDataStore,setCategoryDataStore]=useState("");
-  useEffect(()=>{setSelectedCategory(null);},[storeId]);
+
   const [parties,setParties]=useState<Entry[]>([]);
   const [products,setProducts]=useState<Entry[]>([]);
   const [productCounts,setProductCounts]=useState<{storeId:string;publishedB2B:number;dukkanTotal:number}|null>(null);
@@ -182,7 +184,8 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     if(section==="settings"&&!canAccessSettings)setSection("overview");
     if(settingsView==="forms"&&!canManage&&!isSuperAdmin)setSettingsView("general");
   },[section,canAccessSettings,settingsView,canManage,isSuperAdmin]);
-  const identity=useMemo(()=>embeddedProductCreate?null:new URLSearchParams(window.location.search).get("tab"),[Boolean(embeddedProductCreate)]);
+  const moduleUrl=(next:Section,shop=storeId,category?:{key:string;name:string}|null,view=false)=>{const params=new URLSearchParams({tab:next,storeId:shop});if(next==="products"){if(view)params.set("view","categories");else if(category){params.set("category",category.key);params.set("categoryName",category.name);}}return "/dukkan?"+params.toString();};
+  const goModule=(next:Section,shop=storeId,category?:{key:string;name:string}|null,view=false)=>{if(embeddedProductCreate)return;const url=moduleUrl(next,shop,category,view);if(window.location.pathname+window.location.search!==url)navigate(url);};
   useEffect(()=>{
     if(!storeId||toolbarStore.current===storeId)return;
     toolbarStore.current=storeId;
@@ -198,7 +201,19 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     setProductToolbar(current=>({...current,...changes,page:changes.page!==undefined?changes.page:1}));
   };
 
-  useEffect(()=>{if(identity && SECTIONS.some(s=>s.key===identity))setSection(identity as Section);},[identity]);
+  useEffect(()=>{
+    if(embeddedProductCreate||standaloneProductCreate)return;
+    const params=new URLSearchParams(routeSearch),tab=params.get("tab");
+    const next=standaloneSalesCreate?"sales":SECTIONS.some(s=>s.key===tab)?tab as Section:"overview";
+    setSection(next);
+    if(params.get("storeId"))setStoreId(params.get("storeId")!);
+    setShowCategories(next==="products"&&params.get("view")==="categories");
+    setSelectedCategory(next==="products"&&params.has("category")?{key:params.get("category")!,name:params.get("categoryName")||params.get("category")||"Kategorisiz"}:null);
+  },[routeSearch,routePath,standaloneProductCreate,standaloneSalesCreate,embeddedProductCreate?.storeId]);
+  useLayoutEffect(()=>{
+    if(embeddedProductCreate)return;
+    return registerNavigationSnapshot(()=>({storeId,section,productToolbar,cariSearch,cariFilter}));
+  },[storeId,section,productToolbar,cariSearch,cariFilter,embeddedProductCreate?.storeId]);
   const loadStores=useCallback(async()=>{
     try {
       const list=await api("/api/dukkan/stores") as Entry[];
@@ -323,6 +338,22 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     setSavedProductSnapshot(null);setShowProductCopyDialog(false);setCopyProductImages(false);
     setDraggingProductImages(false);productImageDragDepth.current=0;
   },[section,storeId]);
+  const pendingScroll=useRef<number|null>(null);
+  useEffect(()=>{
+    if(embeddedProductCreate)return;
+    const snap=readNavigationSnapshot<{storeId:string;section:Section;productToolbar:ProductToolbarState;cariSearch:string;cariFilter:"az"|"debtor"|"creditor"|"recent"}>();
+    if(snap?.value?.storeId===storeId&&snap.value.section===section){
+      if(section==="products")setProductToolbar(snap.value.productToolbar);
+      if(section==="parties"||section==="suppliers"){setCariSearch(snap.value.cariSearch);setCariFilter(snap.value.cariFilter);}
+      pendingScroll.current=snap.scroll;
+    }else pendingScroll.current=null;
+  },[routePath,routeSearch,section,storeId]);
+  useEffect(()=>{
+    if(pendingScroll.current===null)return;
+    const target=pendingScroll.current;
+    const frame=requestAnimationFrame(()=>{const el=document.querySelector<HTMLElement>('[data-dukkan-scroll="main"]');if(el){el.scrollTop=target;if(el.scrollTop>=target-2)pendingScroll.current=null;}});
+    return()=>cancelAnimationFrame(frame);
+  },[routeSearch,section,storeId,rows.length,productToolbar.page]);
   // Store-manager accounts reuse the same Dukkan component across SPA paths.
   // React to route changes instead of relying solely on mount-time state.
   useEffect(()=>{
@@ -564,7 +595,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const editProduct=(item:Entry)=>{
     if(!canManage||item._source==="b2b")return;
     const scroll=document.querySelector<HTMLElement>("[data-dukkan-scroll]")?.scrollTop||0;
-    const backRoute="/dukkan?tab=products&storeId="+encodeURIComponent(storeId);
+    const backRoute=moduleUrl("products",storeId,selectedCategory);
     try{
       sessionStorage.setItem("dukkan:last-product-list",JSON.stringify({
         route:backRoute,storeId,scroll,productId:String(item.id),
@@ -834,7 +865,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   return (
     <div data-dukkan-scroll={embeddedProductCreate?"product-create":"main"} className={embeddedProductCreate?"bg-[#f3f7fc] text-[#172945]":"h-full min-h-screen overflow-y-auto bg-[#f3f7fc] text-[#172945]"}>
       <div className={embeddedProductCreate?"p-2 sm:p-3":"mx-auto max-w-[1700px] px-3 py-5 sm:px-7 sm:py-7"}>
-        {!embeddedProductCreate&&<DukkanWorkspaceHeader logo={branding?.dukkan_logo} stores={stores.map(item=>({id:Number(item.id),name:String(item.name||"Mağaza")}))} storeId={storeId} onStoreChange={setStoreId}
+        {!embeddedProductCreate&&<DukkanWorkspaceHeader logo={branding?.dukkan_logo} stores={stores.map(item=>({id:Number(item.id),name:String(item.name||"Mağaza")}))} storeId={storeId} onStoreChange={next=>{if(embeddedProductCreate)return;goModule(section,next);}}
           onRefresh={()=>setRefresh(n=>n+1)} isAdmin={isAdmin} isSuperAdmin={isSuperAdmin} onNewStore={()=>setShowNewStore(v=>!v)}/>}
         {error&&<div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
         {notice&&<div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
@@ -842,19 +873,13 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
         {!storeId?<div className={softCard+" text-center"}><Building2 className="mx-auto mb-3 text-slate-400" size={34}/><h2 className="font-bold">Henüz erişilebilir mağaza yok</h2><p className="mt-2 text-sm text-slate-500">Çalışkan Admin yöneticisi mağaza oluşturup kullanıcıları mağazaya atayabilir.</p>{embeddedProductCreate&&<button type="button" onClick={embeddedProductCreate.onCancel} className="mt-4 rounded-xl border bg-white px-4 py-2 text-sm font-bold">Ürün Seçimine Dön</button>}</div>:<>
           <WorkspaceLayout selected={section}
             showCategories={section==="products"&&showCategories}
-            onCategories={embeddedProductCreate?undefined:()=>{setSection("products");setShowCategories(true);setSelectedCategory(null);setSelectedProductIds(new Set());if(standaloneProductCreate||standaloneSalesCreate)navigate("/dukkan?tab=products&view=categories&storeId="+encodeURIComponent(storeId));}}
-            onSelect={next=>{
-              setShowCategories(false);setSelectedCategory(null);
-              if(standaloneProductCreate){
-                setSection(next);
-                navigate("/dukkan?tab="+next+"&storeId="+encodeURIComponent(storeId));
-              }else setSection(next);
-            }}
+            onCategories={embeddedProductCreate?undefined:()=>{setSelectedProductIds(new Set());goModule("products",storeId,null,true);}}
+            onSelect={next=>goModule(next)}
             cashier={cashier} showSettings={canAccessSettings}>
           {section==="overview"&&<div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
              {([{title:"Yeni Satış",subtitle:"Hızlı fatura oluştur",icon:ReceiptText,key:"sales"},{title:"Ürün Yönetimi",subtitle:"Stok kartlarına eriş",icon:Package,key:"products"},
                {title:"Cari Hesaplar",subtitle:"Tahsilat ve alacaklar",icon:Users,key:"parties"},{title:"Rapor Merkezi",subtitle:"İşletme performansı",icon:BarChart3,key:"reports"}] as const)
-              .filter(item=>!cashier||["sales","parties"].includes(item.key)).map(action=><button key={action.key} onClick={()=>{setShowCategories(false);setSelectedCategory(null);setSection(action.key);setShowForm(false);}}
+              .filter(item=>!cashier||["sales","parties"].includes(item.key)).map(action=><button key={action.key} onClick={()=>goModule(action.key)}
                className="group flex items-center gap-3 rounded-[22px] border border-[#e2eaf5] bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-sky-200 hover:shadow-md">
                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#e9f3ff] text-[#145595]"><action.icon size={20}/></span>
                <span className="min-w-0 flex-1"><strong className="block text-sm font-bold text-[#102a4a]">{action.title}</strong><span className="mt-0.5 block text-[11px] text-slate-500">{action.subtitle}</span></span>
@@ -933,7 +958,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
               <p className="mt-4 text-xs leading-6 text-slate-600">Personel yetkileri yalnızca seçili mağaza için geçerlidir. Süper yönetici ise tüm Çalışkan Admin modüllerine erişebilen yüksek yetkili bir hesaptır.</p>
             </div>
           </div>}
-          {section==="products"&&showCategories&&!standaloneProductCreate?<DukkanProductCategories key={storeId} rows={categoryRows} loading={categoryDataStore!==storeId} onAll={()=>{setShowCategories(false);setSelectedCategory(null);setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}} onSelect={(key,name)=>{setSelectedCategory({key,name});setShowCategories(false);setSelectedProductIds(new Set());setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}}/>:section!=="settings"&&<div className={softCard}>
+          {section==="products"&&showCategories&&!standaloneProductCreate?<DukkanProductCategories key={storeId} rows={categoryRows} loading={categoryDataStore!==storeId} onAll={()=>{goModule("products");setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}} onSelect={(key,name)=>{goModule("products",storeId,{key,name});setSelectedProductIds(new Set());setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}}/>:section!=="settings"&&<div className={softCard}>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#277ab5]">YÖNETİM MODÜLÜ</span>
@@ -948,12 +973,12 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
               </div>
               {embeddedProductCreate&&<button type="button" onClick={embeddedProductCreate.onCancel} disabled={busy||processingProductImages} className="rounded-xl border bg-white px-4 py-2 text-sm font-bold disabled:opacity-50">Ürün Seçimine Dön</button>}
               {!embeddedProductCreate&&standaloneProductCreate&&section==="products"&&<a
-                href={"/dukkan?tab=products&storeId="+encodeURIComponent(storeId)}
+                href={"/dukkan?tab=products&storeId="+encodeURIComponent(storeId)} onClick={e=>{e.preventDefault();backOr(()=>navigate(moduleUrl("products")));}}
                 className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-[#183c6c] transition hover:bg-slate-50">
                 Ürün Listesine Dön
               </a>}
               {standaloneSalesCreate&&section==="sales"&&<a
-                href={"/dukkan?tab=sales&storeId="+encodeURIComponent(storeId)}
+                href={"/dukkan?tab=sales&storeId="+encodeURIComponent(storeId)} onClick={e=>{e.preventDefault();backOr(()=>navigate(moduleUrl("sales")));}}
                 className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-[#183c6c] transition hover:bg-slate-50">
                 Satış Faturalarına Dön
               </a>}
@@ -1231,7 +1256,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                 ürün
               </span>
             </div>}
-            {section==="products"&&!standaloneProductCreate&&selectedCategory&&<div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-[#174777]"><span><strong>Kategori:</strong> {selectedCategory.name} · {matchingProducts.length} ürün</span><div className="flex gap-3"><button type="button" className="text-xs font-bold underline" onClick={()=>{setShowCategories(true);setSelectedCategory(null);setSelectedProductIds(new Set());}}>Kategorilere Dön</button><button type="button" className="text-xs font-bold underline" onClick={()=>{setSelectedCategory(null);setSelectedProductIds(new Set());changeToolbar({page:1});}}>Tüm Ürünler</button></div></div>}
+            {section==="products"&&!standaloneProductCreate&&selectedCategory&&<div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-[#174777]"><span><strong>Kategori:</strong> {selectedCategory.name} · {matchingProducts.length} ürün</span><div className="flex gap-3"><button type="button" className="text-xs font-bold underline" onClick={()=>{setSelectedProductIds(new Set());goModule("products",storeId,null,true);}}>Kategorilere Dön</button><button type="button" className="text-xs font-bold underline" onClick={()=>{setSelectedProductIds(new Set());goModule("products");changeToolbar({page:1});}}>Tüm Ürünler</button></div></div>}
             {section==="products"&&!standaloneProductCreate&&<DukkanProductToolbar value={productToolbar} onChange={changeToolbar}
               onClear={()=>setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR})}
               page={pagedProducts} totalProducts={selectedCategory?categoryRows.filter(row=>categoryKey(row.category)===selectedCategory.key).length:rows.length}/>}
