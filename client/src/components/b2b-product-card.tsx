@@ -1,6 +1,6 @@
 import { Link } from "wouter";
 import {useRef,useState} from "react";
-import {useToast} from "@/hooks/use-toast";
+import {toast} from "@/hooks/use-toast";
 import {quickAddB2BOrder} from "@/lib/b2b-quick-order";
 import {trackMetaEvent} from "@/lib/meta-pixel";
 import { B2BNewArrivalBadge } from "@/components/b2b-new-arrival-badge";
@@ -19,7 +19,6 @@ export function B2BProductCard({
   showPrice?: boolean;
   quickOrder?: boolean;
 }) {
-  const {toast}=useToast();
   const [busy,setBusy]=useState(false);
   const inFlight=useRef(false);
   const add=async()=>{
