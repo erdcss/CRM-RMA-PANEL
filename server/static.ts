@@ -16,10 +16,15 @@ export function serveStatic(app: Express) {
   // Share crawlers must receive route-specific metadata on the initial HTTP response.
   const indexPath = path.resolve(distPath, "index.html");
   const indexHtml = fs.readFileSync(indexPath, "utf-8");
-  app.use(express.static(distPath, { index: false }));
+  app.use(express.static(distPath, { index: false, setHeaders(res,filePath){
+    if(path.basename(filePath)==="index.html"||path.basename(filePath)==="service-worker.js")res.setHeader("Cache-Control","no-store, max-age=0");
+  } }));
 
   app.use("*", async (req, res, next) => {
-    if (!isB2BPreviewRequest(req)) return res.sendFile(indexPath);
+    if (!isB2BPreviewRequest(req)) {
+      res.setHeader("Cache-Control","no-store, max-age=0");
+      return res.sendFile(indexPath);
+    }
     try {
       const preview = await resolveB2BPreview(req.path);
       res.setHeader("Cache-Control", "no-store, max-age=0");
