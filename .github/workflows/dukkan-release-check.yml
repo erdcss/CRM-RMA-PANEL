@@ -38,6 +38,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - run: npx tsx scripts/verify-category-grouping.ts
       - run: npm run build
       - run: npx tsx scripts/verify-navigation-history.ts
       - run: npx tsx scripts/verify-dukkan.ts
