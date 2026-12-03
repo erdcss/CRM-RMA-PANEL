@@ -1310,6 +1310,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
               base={base}
               products={products as StockProduct[]}
               canManage={canManageStock}
+              canReconcile={["owner","manager","accountant"].includes(String(currentStore?.role))}
               onChanged={()=>setRefresh(value=>value+1)}
             />}
             {section!=="stock"&&!(standaloneSalesCreate&&section==="sales")&&!(standaloneProductCreate&&section==="products")&&<div className="overflow-x-auto rounded-2xl border border-[#e8eef7]">
