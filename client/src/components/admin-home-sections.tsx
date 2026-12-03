@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Trash2, Zap, Repeat2, Coins, Tag } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2, Zap, Repeat2, Coins, Tag, Pencil, Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {brandNameKey,cleanBrandName,renameHomeBrand,removeHomeBrand} from "@/lib/home-brand-edit";
 import { findCampaignProducts, type CampaignProductOption } from "@/lib/campaign-product-picker";
 
 export type HomeSectionId = "actions" | "flash" | "special" | "reorder" | "videos" | "bestsellers" | "brands";
@@ -46,6 +47,13 @@ export function AdminHomeSections({
 }) {
   const [search,setSearch]=useState("");
   const [brandEntry,setBrandEntry]=useState("");
+  const [brandEdit,setBrandEdit]=useState<{original:string;name:string}|null>(null);
+  const [brandError,setBrandError]=useState("");
+  const commitBrandEdit=(section:HomeSection)=>{
+    if(!brandEdit||uploading)return;
+    try{update(section.id,renameHomeBrand(section,brandEdit.original,brandEdit.name));setBrandEdit(null);setBrandError("");}
+    catch(e){setBrandError((e as Error).message);}
+  };
   const brandOptions=useMemo(
     ()=>[...new Set(products.map(p=>(p.brand||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"tr-TR")).slice(0,250),
     [products]
@@ -203,29 +211,35 @@ export function AdminHomeSections({
               <Input value={brandEntry} maxLength={64} list="b2b-home-brands"
                 placeholder="Marka seç veya yaz"
                 onChange={e=>setBrandEntry(e.target.value)}/>
-              <Button type="button" variant="outline" disabled={!brandEntry.trim()||section.brands.length>=24}
+              <Button type="button" variant="outline" disabled={uploading||!!brandEdit||!brandEntry.trim()||section.brands.length>=24}
                 onClick={()=>{
-                  const clean=brandEntry.trim();
-                  if(clean&&!section.brands.some(x=>x.toLocaleLowerCase("tr-TR")===clean.toLocaleLowerCase("tr-TR")))
-                    update(section.id,{brands:[...section.brands,clean].slice(0,24)});
-                  setBrandEntry("");
+                  const clean=cleanBrandName(brandEntry);
+                  if(!clean||clean.length>64)return;
+                  if(section.brands.some(x=>brandNameKey(x)===brandNameKey(clean))){setBrandError("Bu marka zaten listede bulunuyor.");return;}
+                  update(section.id,{brands:[...section.brands,clean].slice(0,24)});
+                  setBrandEntry("");setBrandError("");
                 }}>Ekle</Button>
             </div>
             <datalist id="b2b-home-brands">
               {brandOptions.map(b=><option value={b} key={b}/>)}
             </datalist>
           </label>
+          <p className="text-xs text-muted-foreground">Düzenle ile marka adını değiştirebilir veya mevcut logoyu yenileyebilirsiniz. Ürünlerin marka kayıtları değişmez. Yayınlamak için üstte Değişiklikleri Kaydet butonunu kullanın.</p>
+          {brandError&&<p role="alert" className="text-xs font-semibold text-red-600">{brandError}</p>}
+          {brandEdit&&<div className="flex flex-wrap items-end gap-2 rounded-xl border border-amber-300 bg-amber-50/50 p-3"><label className="min-w-[180px] flex-1 text-xs font-bold">Marka adı<Input className="mt-1" autoFocus list="b2b-home-brands" maxLength={64} value={brandEdit.name} disabled={uploading} onChange={e=>{setBrandEdit({...brandEdit,name:e.target.value});setBrandError("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();commitBrandEdit(section);}if(e.key==="Escape"){e.preventDefault();setBrandEdit(null);setBrandError("");}}}/></label><Button type="button" disabled={uploading||!brandEdit.name.trim()} onClick={()=>commitBrandEdit(section)}><Check className="mr-1 h-4 w-4"/> Onayla</Button><Button type="button" variant="outline" disabled={uploading} onClick={()=>{setBrandEdit(null);setBrandError("");}}><X className="mr-1 h-4 w-4"/> Vazgeç</Button></div>}
           <div className="flex flex-wrap gap-2">
             {section.brands.map(brand=>
               <span key={brand} className="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs">
                 {section.brandImageIds?.[brand]
                   ? <img src={`/api/public/homepage/media/${section.brandImageIds[brand]}`}
                       alt={brand+" logosu"} className="h-8 w-16 object-contain"/>
-                  : brand}
+                  : null}
+                <span className="max-w-[160px] break-words font-semibold">{brand}</span>
+                <button type="button" disabled={uploading||!!brandEdit} aria-label={brand+" düzenle"} onClick={()=>{setBrandEdit({original:brand,name:brand});setBrandError("");}} className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-bold disabled:opacity-40"><Pencil className="h-3 w-3"/> Düzenle</button>
                 <label className="cursor-pointer rounded-lg bg-amber-100 px-2 py-1 font-bold text-amber-950">
                   {section.brandImageIds?.[brand]?"Logo değiştir":"Logo yükle"}
                   <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden"
-                    disabled={uploading} onChange={event=>{
+                    disabled={uploading||!!brandEdit} onChange={event=>{
                       const file=event.target.files?.[0];
                       if(file)uploadBrandLogo(file,id=>update(section.id,{
                         brandImageIds:{...(section.brandImageIds||{}),[brand]:id}
@@ -233,8 +247,8 @@ export function AdminHomeSections({
                       event.target.value="";
                     }}/>
                 </label>
-                <button type="button" aria-label={brand+" kaldır"}
-                  onClick={()=>update(section.id,{brands:section.brands.filter(x=>x!==brand)})}>
+                <button type="button" disabled={uploading||!!brandEdit} aria-label={brand+" kaldır"}
+                  onClick={()=>{update(section.id,removeHomeBrand(section,brand));setBrandError("");}}>
                   <Trash2 className="h-3 w-3"/>
                 </button>
               </span>)}
