@@ -219,24 +219,33 @@ private struct WidgetView: View {
 private struct WidgetBackground: ViewModifier {
     let color: Color
     func body(content: Content) -> some View {
-        if #available(iOSApplicationExtension 17.0, *) { content.containerBackground(color, for: .widget) }
+        if #available(iOS 17.0, *) { content.containerBackground(color, for: .widget) }
         else { content.padding(12).background(color) }
     }
 }
-private struct CatalogWidget: Widget {
-    let mode: Mode
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "caliskan." + mode.rawValue, provider: Provider(mode: mode)) { entry in
-            WidgetView(mode: mode, entry: entry)
-        }.configurationDisplayName(mode.title).description("Çalışkan B2B · " + mode.title)
-         .supportedFamilies(mode == .orders ? [.systemMedium] : [.systemSmall, .systemMedium])
-    }
+private func catalogConfiguration(_ mode: Mode) -> some WidgetConfiguration {
+    StaticConfiguration(kind: "caliskan." + mode.rawValue, provider: Provider(mode: mode)) { entry in
+        WidgetView(mode: mode, entry: entry)
+    }.configurationDisplayName(mode.title).description("Çalışkan B2B · " + mode.title)
+     .supportedFamilies(mode == .orders ? [.systemMedium] : [.systemSmall, .systemMedium])
+}
+private struct ArrivalsWidget: Widget {
+    var body: some WidgetConfiguration { catalogConfiguration(.arrivals) }
+}
+private struct FlashWidget: Widget {
+    var body: some WidgetConfiguration { catalogConfiguration(.flash) }
+}
+private struct OffersWidget: Widget {
+    var body: some WidgetConfiguration { catalogConfiguration(.offers) }
+}
+private struct OrdersWidget: Widget {
+    var body: some WidgetConfiguration { catalogConfiguration(.orders) }
 }
 @main struct CaliskanWidgetBundle: WidgetBundle {
     var body: some Widget {
-        CatalogWidget(mode: .arrivals)
-        CatalogWidget(mode: .flash)
-        CatalogWidget(mode: .offers)
-        CatalogWidget(mode: .orders)
+        ArrivalsWidget()
+        FlashWidget()
+        OffersWidget()
+        OrdersWidget()
     }
 }
