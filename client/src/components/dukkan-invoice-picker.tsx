@@ -41,7 +41,7 @@ export function DukkanInvoicePicker({kind,items,value,onChange,disabled,classNam
   const [refreshError,setRefreshError]=useState(""),[createdNotice,setCreatedNotice]=useState("");
   const refreshProducts=async()=>{if(!onRefreshProducts)return;setRefreshing(true);setRefreshError("");try{await onRefreshProducts();}catch(e){setRefreshError("Ürün kaydedildi ancak liste yenilenemedi: "+(e instanceof Error?e.message:"Tekrar deneyin."));}finally{setRefreshing(false);}};
   const productCreated=(name:string)=>{setCreating(false);setQuery(name);setPage(0);setCreatedNotice(name?name+" kaydedildi. Ürünü listeden seçebilirsiniz.":"Ürün kayıtları tamamlandı. Listeden seçim yapabilirsiniz.");void refreshProducts();};
-  const productEdited=(name:string)=>{setEditingProduct(null);setQuery(name);setPage(0);setCreatedNotice("Ürün güncellendi. Yeni fiyatı faturaya almak için ürünü tekrar seçin.");void refreshProducts();};
+  const productEdited=(name:string)=>{setEditingProduct(null);setQuery(name);setPage(0);setCreatedNotice("Ürün güncellendi. Fatura kalemindeki fiyatı ayrıca kontrol edin.");void refreshProducts();};
   const cancelProductEdit=(changed:boolean)=>{setEditingProduct(null);if(changed)void refreshProducts();};
   const searchRef=useRef<HTMLInputElement>(null);
   const showHistory=product&&priceKind==="sale"&&Boolean(storeId);
