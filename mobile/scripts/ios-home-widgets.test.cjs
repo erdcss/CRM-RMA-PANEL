@@ -7,7 +7,7 @@ const read = p => fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
 
 test('four native widget kinds, public catalog only, no prices or authentication tokens', () => {
   const swift = read('widgets/CaliskanWidgets.swift');
-  for(const kind of ['arrivals','flash','offers','orders']) assert.ok(swift.includes('CatalogWidget(mode: .'+kind+')'));
+  for(const kind of ['arrivals','flash','offers','orders']) assert.ok(swift.includes('catalogConfiguration(.'+kind+')'));
   assert.ok(swift.includes('/api/b2b/products?compact=1'));
   assert.ok(swift.includes('/api/public/homepage'));
   assert.ok(swift.includes('httpShouldSetCookies = false'));
