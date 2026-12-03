@@ -1,3 +1,4 @@
+import {groupedCategoryKey,groupedCategoryName} from "../shared/category-grouping";
 import type { Express, RequestHandler } from "express";
 import { randomBytes } from "node:crypto";
 import { supplierOrderView } from "./supplier-privacy";
@@ -891,13 +892,13 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
   });
 
   // Separate web-only selection: existing homepage/mobile category settings stay intact.
-  const webCategoryKey=(value:unknown)=>String(value??"").normalize("NFKC").trim().replace(/\s+/g," ").toLocaleLowerCase("tr-TR");
+  const webCategoryKey=groupedCategoryKey;
   const webCategoryOptions=async()=>{
     if(!pool)throw Error("Veritabanı bağlantısı yok");
     await ensurePrivateProductSchema();
     const result=await pool.query("SELECT DISTINCT TRIM(category) AS category FROM b2b_products WHERE is_active=TRUE AND assigned_customer_id IS NULL AND COALESCE(TRIM(category),'')<>'' ORDER BY TRIM(category)");
     const names=new Map<string,string>();
-    for(const row of result.rows){const key=webCategoryKey(row.category);if(key&&!names.has(key))names.set(key,String(row.category).trim().replace(/\s+/g," "));}
+    for(const row of result.rows){const key=webCategoryKey(row.category);if(key&&!names.has(key))names.set(key,groupedCategoryName(row.category));}
     return names;
   };
   const readWebCategorySelection=async(options:Map<string,string>)=>{

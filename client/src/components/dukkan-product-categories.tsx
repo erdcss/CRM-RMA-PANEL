@@ -1,14 +1,15 @@
+import {groupedCategoryKey,groupedCategoryName} from "@shared/category-grouping";
 import {DukkanWebCategorySettings} from "./dukkan-web-category-settings";
 import {FolderOpen, Search, ChevronRight, Package} from "lucide-react";
 import {useMemo,useState} from "react";
 import {normalizeProductSearch} from "@/lib/dukkan-product-toolbar";
 type Row={category?:string|null;archived_at?:string|null;deleted_at?:string|null;stock?:string|number|null;publish_b2b?:boolean|null};
-export const categoryKey=(value:unknown)=>String(value??"").normalize("NFKC").trim().replace(/\s+/g," ").toLocaleLowerCase("tr-TR");
+export const categoryKey=groupedCategoryKey;
 export function groupDukkanCategories(rows:Row[]){
  const groups=new Map<string,{key:string;name:string;count:number;available:number;published:number}>();
  for(const row of rows){
    if(row.archived_at||row.deleted_at)continue;
-   const key=categoryKey(row.category),name=String(row.category??"").trim().replace(/\s+/g," ")||"Kategorisiz";
+   const key=categoryKey(row.category),name=groupedCategoryName(row.category)||"Kategorisiz";
    const group=groups.get(key)||{key,name,count:0,available:0,published:0};
    group.count++;if(Number(row.stock)>0)group.available++;if(row.publish_b2b)group.published++;
    groups.set(key,group);
