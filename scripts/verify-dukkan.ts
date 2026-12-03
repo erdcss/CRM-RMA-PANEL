@@ -271,7 +271,30 @@ try {
   assert.equal(Number(updatedPurchaseLedger.rows[0].debit),0);
   assert.equal(Number(updatedPurchaseLedger.rows[0].credit),110);
   assert.equal(Number((await call("GET",base+"/data/products")).find((p:any)=>p.id===product.id).stock),beforeArchivedPurchase);
+  // Linked B2B stock is an absolute snapshot, not a second invoice delta.
+  const linkedStock=async()=>{
+    const result=await pool.query("SELECT d.stock AS local_stock,b.stock AS b2b_stock FROM dukkan_products d JOIN b2b_products b ON b.id::text=d.b2b_product_id WHERE d.store_id=$1 AND d.id=$2",[store.id,product.id]);
+    assert.equal(result.rowCount,1,"Invoice product must be linked");
+    assert.equal(Number(result.rows[0].b2b_stock),Math.floor(Number(result.rows[0].local_stock)));
+    return Number(result.rows[0].local_stock);
+  };
+  const beforeSync=await linkedStock();
+  const syncPurchase=await call("POST",base+"/invoices",{partyId:supplier.id,kind:"purchase",requestKey:randomUUID(),lines:[{productId:product.id,quantity:2,unitPrice:60,taxRate:20}]},201);
+  assert.equal(await linkedStock(),beforeSync+2);
+  await call("POST",base+"/invoices",{partyId:buyer.id,kind:"sale",requestKey:randomUUID(),lines:[{productId:product.id,quantity:1,unitPrice:100,taxRate:20}]},201);
+  assert.equal(await linkedStock(),beforeSync+1);
+  await call("PATCH",base+"/invoices/"+syncPurchase.id,{partyId:supplier.id,kind:"purchase",expectedRevision:0,lines:[{productId:product.id,quantity:3,unitPrice:60,taxRate:20}]});
+  assert.equal(await linkedStock(),beforeSync+2);
+  const statement=await call("GET",base+"/stock-products/"+product.id+"/history?statement=1");
+  assert.equal(statement.entries.length,statement.historyTotal);
+  assert.ok(statement.entries.some((m:any)=>m.invoice_no===syncPurchase.invoice_no&&m.reason==="purchase"&&Number(m.delta)===3));
+  const today=await call("GET",base+"/report/today");
+  assert.ok(today.entries.some((e:any)=>e.id==="invoice:"+syncPurchase.id&&e.kind==="purchase"));
+  assert.ok(today.entries.some((e:any)=>e.kind==="invoice_revision"));
+  assert.ok(today.entries.every((e:any)=>new Date(e.at).toLocaleDateString("en-CA",{timeZone:"Europe/Istanbul"})===new Date().toLocaleDateString("en-CA",{timeZone:"Europe/Istanbul"})));
   activeUser=outsider;
+  await call("GET",base+"/report/today",undefined,403);
+  await call("GET",base+"/stock-products/"+product.id+"/history?statement=1",undefined,403);
   await call("PATCH",base+"/invoices/"+purchased.id,{...purchaseEdit,expectedRevision:1},403);
   await call("GET",base+"/parties/"+buyer.id+"/statement?sort=latest",undefined,403);
   await call("GET",base+"/data/products",undefined,403);
