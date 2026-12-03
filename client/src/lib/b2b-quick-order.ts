@@ -1,3 +1,4 @@
+import {collectB2BProductImages} from "./b2b-product-gallery";
 import type {UnifiedB2BProduct} from "./b2b-marketplace-products";
 import {getB2BCart,addB2BCartItem,refreshB2BCart} from "./b2b-cart";
 import {apiRequest,queryClient} from "./queryClient";
@@ -31,5 +32,5 @@ export async function quickAddB2BOrder(product:UnifiedB2BProduct){
    if(getB2BCart().find(row=>row.productId===id)?.quantity!==order.totalBoxes)throw Error("Sipariş listesi güncellenemedi.");
    quantity=order.min;pack=order.pack;price=order.price;
  }
- return {id,name:latest.name||"Ürün",quantity,pack,price};
+ return {id,name:latest.name||"Ürün",quantity,pack,price,image:collectB2BProductImages(latest)[0]||null};
 }
