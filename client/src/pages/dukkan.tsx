@@ -713,7 +713,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   };
   const invoiceRoute=(invoice:Entry,mode:"view"|"edit"|"copy"|"delete")=>
     "/dukkan/faturalar/"+encodeURIComponent(String(invoice.id))+
-    "?storeId="+encodeURIComponent(storeId)+"&mode="+mode;
+    "?storeId="+encodeURIComponent(storeId)+"&mode="+mode+"&from="+section;
   const createStore=async(e:FormEvent)=>{
     e.preventDefault();setBusy(true);
     try{await api("/api/dukkan/stores",{method:"POST",body:JSON.stringify({name:newStoreName})});setNewStoreName("");setShowNewStore(false);await loadStores();}
@@ -1414,25 +1414,25 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                     section==="banks"?[String(r.created_at).slice(0,10),r.bank_name,r.type,currency(r.amount)]:
                     [String(r.created_at).slice(0,10),r.party_name,currency(r.debit),currency(r.credit),r.description]
                   ).map((v,i)=><td key={i} className="whitespace-nowrap px-4 py-3.5">
-                    {section==="sales"&&i===0?
+                    {["sales","purchases"].includes(section)&&i===0?
                       <button type="button" onClick={()=>navigate(invoiceRoute(r,"view"))}
                         className="text-left font-semibold text-blue-800 hover:underline"
                         aria-label={"Faturayı aç: "+r.invoice_no}>{fmt(v)}</button>:fmt(v)}
                   </td>)}
                   {(section==="sales"||section==="purchases")&&<td className="px-3 py-3">
                     <div className="flex flex-wrap gap-2">
-                      {section==="sales"&&<>
-                        {isWriter&&canAccount&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"edit"))}
+                      {["sales","purchases"].includes(section)&&<>
+                        {["owner","manager","accountant"].includes(String(currentStore?.role))&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"edit"))}
                           aria-label={"Düzenle: "+r.invoice_no}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100">
                           <Pencil size={14}/> Düzenle
                         </button>}
-                        {isWriter&&(!cashier||r.kind==="sale")&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"copy"))}
+                        {section==="sales"&&isWriter&&(!cashier||r.kind==="sale")&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"copy"))}
                           aria-label={"Kopyala: "+r.invoice_no}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100">
                           <Copy size={14}/> Kopyala
                         </button>}
-                        {isWriter&&canAccount&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"delete"))}
+                        {section==="sales"&&isWriter&&canAccount&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"delete"))}
                           aria-label={"Sil: "+r.invoice_no}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-100">
                           <Trash2 size={14}/> Sil

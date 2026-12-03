@@ -6,7 +6,7 @@ export type EditableInvoiceLine = {
 export type SalesInvoiceRevision = {
   storeId:number; invoiceId:number; actorId:number; expectedRevision:number;
   action:"edit"|"delete";
-  payload?:{partyId:number;date?:string;kind:"sale"|"sale_return";lines:EditableInvoiceLine[];shippingType?:string};
+  payload?:{partyId:number;date?:string;kind:"sale"|"sale_return"|"purchase"|"purchase_return";lines:EditableInvoiceLine[];shippingType?:string};
 };
 const fail=(message:string,status=409):never=>{
   throw Object.assign(new Error(message),{status});
@@ -26,7 +26,8 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
   );
   if(!original.rowCount)fail("Bu mağazada fatura bulunamadı",404);
   const doc=original.rows[0];
-  if(!["sale","sale_return"].includes(doc.kind))fail("Yalnızca satış belgeleri değiştirilebilir",403);
+  if(!["sale","sale_return","purchase","purchase_return"].includes(doc.kind))fail("Desteklenmeyen fatura türü",403);
+  if(action==="delete"&&!["sale","sale_return"].includes(doc.kind))fail("Alış belgeleri bu işlemle silinemez",403);
   if(doc.status!=="posted")fail("Bu fatura daha önce silinmiş veya iptal edilmiş");
   if(Number(doc.revision)!==expectedRevision)
     fail("Fatura başka bir kullanıcı tarafından değiştirildi. Listeyi yenileyin.");
@@ -48,7 +49,7 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
     const tax=cents(net*line.taxRate/100);
     return {...line,total:cents(net+tax),net,tax};
   });
-  const sign=doc.kind==="sale"?-1:1;
+  const sign=doc.kind==="purchase"||doc.kind==="sale_return"?1:-1;
   const quantities=(lines:Array<{productId:number;quantity:number}>)=>{
     const result=new Map<number,number>();
     for(const line of lines)
@@ -60,6 +61,10 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
   const productIds=[...new Set([...before.keys(),...after.keys()])].sort((a,b)=>a-b);
   for(const productId of productIds){
     const delta=milli(sign*((after.get(productId)||0)-(before.get(productId)||0)));
+    if(after.has(productId)){
+      const eligible=await c.query("SELECT id FROM dukkan_products WHERE store_id=$1 AND id=$2 AND (archived_at IS NULL AND deleted_at IS NULL OR $3::boolean) FOR UPDATE",[storeId,productId,before.has(productId)]);
+      if(!eligible.rowCount)fail("Ürün bu mağazaya ait değil veya aktif değil: "+productId);
+    }
     if(delta===0)continue;
     const updated=await c.query(
       "UPDATE dukkan_products SET stock=stock+$3 WHERE store_id=$1 AND id=$2 AND stock+$3>=0 RETURNING id",
@@ -93,8 +98,8 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
         [storeId,line.productId,sign*line.quantity,doc.kind,invoiceId,actorId]
       );
     }
-    const debit=doc.kind==="sale"?grandTotal:0;
-    const credit=doc.kind==="sale_return"?grandTotal:0;
+    const debit=doc.kind==="sale"||doc.kind==="purchase_return"?grandTotal:0;
+    const credit=doc.kind==="sale_return"||doc.kind==="purchase"?grandTotal:0;
     await c.query(
       "INSERT INTO dukkan_cari_entries(store_id,party_id,debit,credit,description,invoice_id) VALUES($1,$2,$3,$4,$5,$6)",
       [storeId,data!.partyId,debit,credit,doc.kind+" "+doc.invoice_no,invoiceId]

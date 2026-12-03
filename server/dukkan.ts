@@ -304,7 +304,7 @@ const string = z.string().trim().min(1).max(200);
 const money = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const lineSchema = z.object({ productId: id, quantity: qty, unitPrice: z.coerce.number().finite().min(0).max(999999999).refine(twoDecimals), taxRate: z.coerce.number().min(0).max(100).default(20) });
 const docSchema = z.object({ partyId: id, kind: z.enum(["sale", "purchase", "sale_return", "purchase_return"]), number: z.string().optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), requestKey: z.string().uuid(), shippingType: z.string().trim().max(80).optional(), lines: z.array(lineSchema).min(1).max(200) });
-const salesEditSchema = docSchema.omit({requestKey:true}).extend({kind:z.enum(["sale","sale_return"]),expectedRevision:z.coerce.number().int().nonnegative()});
+const salesEditSchema = docSchema.omit({requestKey:true}).extend({expectedRevision:z.coerce.number().int().nonnegative()});
 const deleteInvoiceSchema = z.object({expectedRevision:z.coerce.number().int().nonnegative()});
 const archivedSalesLineSchema=z.object({
   productName:z.string().trim().min(1).max(500),
@@ -1758,8 +1758,8 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       if(!selected.rowCount)
         throw Object.assign(new Error("Arşiv faturası bulunamadı"),{status:404});
       const invoice=selected.rows[0];
-      if(invoice.voided_at||invoice.kind!=="sale")
-        throw Object.assign(new Error("Sadece aktif satış arşivindeki stok kodları eşleştirilebilir"),{status:403});
+      if(invoice.voided_at||!["sale","purchase"].includes(invoice.kind))
+        throw Object.assign(new Error("Sadece aktif alış veya satış arşivindeki stok kodları eşleştirilebilir"),{status:403});
       if(Number(invoice.revision)!==payload.expectedRevision)
         throw Object.assign(new Error("Arşiv faturası başka bir kullanıcı tarafından değiştirildi. Sayfayı yenileyin."),{status:409});
       const previous=await c.query(
@@ -1885,8 +1885,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     res.setHeader("Cache-Control","private, no-store");
     res.json({invoiceNo:String(doc.invoice_no),shippingType:doc.shipping_type,sender:outbound?company:party,receiver:outbound?party:company});
   }));
-  // Internal sales documents only. Financial/stock edits require the accountant role;
-  // archived statement evidence and posted purchases remain read-only here.
+  // Posted purchase and sales revisions require accountant privileges; archival corrections use separate routes.
   app.patch("/api/dukkan/stores/:storeId/invoices/:invoiceId",safe(async(req,res)=>{
     accountant(res);
     const p=salesEditSchema.parse(req.body);

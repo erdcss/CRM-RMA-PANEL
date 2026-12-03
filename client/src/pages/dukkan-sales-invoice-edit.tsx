@@ -55,12 +55,15 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const base="/api/dukkan/stores/"+encodeURIComponent(storeId);
   const canWrite=role!==""&&role!=="viewer";
   const canEdit=["owner","manager","accountant"].includes(role);
-  const canCopy=canWrite;
+  const purchaseDocument=String(details?.invoice.kind||"").startsWith("purchase");
+  const purchaseContext=purchaseDocument||(!details&&params.get("from")==="purchases");
+  const canCopy=canWrite&&!purchaseDocument;
+  const canDelete=canEdit&&!purchaseDocument;
   const archivePath=base+"/invoices/archived/"+encodeURIComponent(numericId);
   const standardPath=base+"/invoices/"+encodeURIComponent(numericId);
   const pdfPath=(archived?archivePath:standardPath)+"/pdf-data";
-  const back=()=>navigate("/dukkan?tab=sales&storeId="+encodeURIComponent(storeId));
-  const urlFor=(value:Mode)=>"/dukkan/faturalar/"+encodeURIComponent(id)+"?storeId="+encodeURIComponent(storeId)+"&mode="+value;
+  const back=()=>navigate("/dukkan?tab="+(purchaseContext?"purchases":"sales")+"&storeId="+encodeURIComponent(storeId));
+  const urlFor=(value:Mode)=>"/dukkan/faturalar/"+encodeURIComponent(id)+"?storeId="+encodeURIComponent(storeId)+"&mode="+value+"&from="+(purchaseContext?"purchases":"sales");
   const switchMode=(value:Mode)=>{
     setMode(value);setError("");setNotice("");setTaxReviewed(false);
     if(details)fromDoc(details,products,value);
@@ -133,7 +136,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   };
   const submit=async(event:FormEvent)=>{
     event.preventDefault();
-    if(!details||busy||!canWrite)return;
+    if(!details||busy||!canWrite||(mode==="copy"&&!canCopy))return;
     if(mode==="edit"&&!canEdit)return;
     if(archived&&mode==="copy"&&!taxReviewed){setError("Arşiv kaynaklı belgede KDV bilgisi kesin değil. Kaydetmeden önce oranları kontrol edip onaylayın.");return;}
     setBusy(true);setError("");setNotice("");
@@ -193,7 +196,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
     finally{setBusy(false);}
   };
   const remove=async()=>{
-    if(!canEdit||!details||busy)return;
+    if(!canDelete||!details||busy)return;
     if(!window.confirm("Belge "+current.invoice_no+" silinsin mi? Cari etkisi geri alınacak, işlemin denetim kaydı korunacaktır."))return;
     setBusy(true);setError("");
     try{
@@ -226,7 +229,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   );
   return <div className="mx-auto h-full min-h-0 max-w-[1300px] overflow-y-auto p-4 pb-20 text-[#172945] sm:p-6">
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <button type="button" className={btn} onClick={back}><ArrowLeft size={17}/> Satış Faturalarına Dön</button>
+      <button type="button" className={btn} onClick={back}><ArrowLeft size={17}/> {purchaseContext?"Alış Faturalarına Dön":"Satış Faturalarına Dön"}</button>
       {details&&<div className="flex flex-wrap gap-2">
         <button type="button" className={btn} onClick={()=>void exportPdf(false)}><Download size={16}/> PDF İndir</button>
         <button type="button" className={btn} onClick={()=>void exportPdf(true)}><FileText size={16}/> Yazdır</button>
@@ -237,7 +240,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
     {loading?<div role="status" className="rounded-xl border bg-white p-8 text-sm">Fatura yükleniyor...</div>:!details?<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-red-800">{error||"Fatura bulunamadı."}</div>:<>
       <div className="mb-5 rounded-[22px] border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><p className="text-xs font-bold uppercase tracking-wider text-sky-700">Çalışkan Dükkan · Satış Faturası</p>
+          <div><p className="text-xs font-bold uppercase tracking-wider text-sky-700">Çalışkan Dükkan · {purchaseDocument?"Alış Faturası":"Satış Faturası"}</p>
             <h1 className="mt-1 text-2xl font-black">Fatura {current.invoice_no}</h1>
             <p className="mt-1 text-sm text-slate-500">{current.party_name} · {str(current.issued_at).slice(0,10)}</p></div>
           <div className="text-right"><div className="text-xs text-slate-500">Fatura tutarı</div><div className="text-xl font-black">{money(current.grand_total)}</div></div>
@@ -253,7 +256,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
         <button className={btn} type="button" onClick={()=>switchMode("view")}>Görüntüle</button>
         {canEdit&&<button className={btn} type="button" onClick={()=>switchMode("edit")}><Pencil size={15}/> Düzenle</button>}
         {canCopy&&<button className={btn} type="button" onClick={()=>switchMode("copy")}><Copy size={15}/> Kopyala</button>}
-        {canEdit&&<button className={btn+" border-rose-200 text-rose-700"} type="button" onClick={()=>switchMode("delete")}><Trash2 size={15}/> Sil</button>}
+        {canDelete&&<button className={btn+" border-rose-200 text-rose-700"} type="button" onClick={()=>switchMode("delete")}><Trash2 size={15}/> Sil</button>}
       </div>
       {error&&<p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-800">{error}</p>}
       {notice&&<p role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={17}/>{notice}</p>}
@@ -262,13 +265,13 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
         <p className="mt-2 text-sm leading-6 text-slate-600">Bu işlem faturayı aktif listeden kaldırır ve cari üzerindeki etkisini geri alır. Normal satış faturalarında stok etkisi de geri alınır. Denetim geçmişi saklanır.</p>
         <div className="mt-5 flex flex-wrap gap-3">
           <button className={btn} onClick={()=>switchMode("view")}>Vazgeç</button>
-          {canEdit&&<button className={primary+" bg-red-700 hover:bg-red-800"} disabled={busy} onClick={()=>void remove()}><Trash2 size={16}/>{busy?"İşleniyor":"Silmeyi Onayla"}</button>}
+          {canDelete&&<button className={primary+" bg-red-700 hover:bg-red-800"} disabled={busy} onClick={()=>void remove()}><Trash2 size={16}/>{busy?"İşleniyor":"Silmeyi Onayla"}</button>}
         </div>
       </section>:readOnly?<><section className="rounded-2xl border border-slate-200 bg-white p-5">
         <div className="mb-4 grid gap-3 sm:grid-cols-3">
           <div><div className="text-xs text-slate-500">Cari hesap</div><strong>{current.party_name}</strong></div>
           <div><div className="text-xs text-slate-500">Tarih</div><strong>{str(current.issued_at).slice(0,10)}</strong></div>
-          <div><div className="text-xs text-slate-500">İşlem türü</div><strong>{current.kind==="sale_return"?"Satış İadesi":"Satış"}</strong></div>
+          <div><div className="text-xs text-slate-500">İşlem türü</div><strong>{({sale:"Satış",sale_return:"Satış İadesi",purchase:"Alış",purchase_return:"Alış İadesi"} as Record<string,string>)[str(current.kind)]||str(current.kind)}</strong></div>
         </div>
         <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead className="bg-slate-100 text-xs text-slate-600"><tr>
           {["Ürün","Stok Kodu","Miktar","Birim Fiyat","KDV","Tutar"].map(x=><th key={x} className="px-3 py-3">{x}</th>)}
@@ -365,7 +368,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
         </label>}
         <div className="flex flex-wrap justify-end gap-3">
           <button className={btn} type="button" onClick={()=>switchMode("view")}>Vazgeç</button>
-          <button className={primary} disabled={busy||!canWrite||(mode==="edit"&&!canEdit)} type="submit"><Save size={16}/>{busy?"Kaydediliyor...":mode==="copy"?"Yeni Fatura Oluştur":"Değişiklikleri Kaydet"}</button>
+          <button className={primary} disabled={busy||!canWrite||(mode==="edit"&&!canEdit)||(mode==="copy"&&!canCopy)} type="submit"><Save size={16}/>{busy?"Kaydediliyor...":mode==="copy"?"Yeni Fatura Oluştur":"Değişiklikleri Kaydet"}</button>
         </div>
       </form>}
     </>}
