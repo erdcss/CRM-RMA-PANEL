@@ -8,7 +8,7 @@ export function renameHomeBrand(config:BrandConfig,oldName:string,newName:string
  if(config.brands.some(brand=>brand!==oldName&&brandNameKey(brand)===brandNameKey(name)))throw Error("Bu marka zaten listede bulunuyor.");
  const images={...config.brandImageIds};
  if(oldName!==name){
-   const image=Object.hasOwn(images,oldName)?images[oldName]:undefined;
+   const image=Object.prototype.hasOwnProperty.call(images,oldName)?images[oldName]:undefined;
    delete images[oldName];
    delete images[name];
    if(image)Object.defineProperty(images,name,{value:image,enumerable:true,writable:true,configurable:true});
