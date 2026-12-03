@@ -37,15 +37,14 @@ export function summarizeWidgetOrders(orders: B2BOrderSummary[]) {
   }
   return result;
 }
+export async function activateOrderWidgetAccount(id: string) {
+  if (!native || activeUser === id) return;
+  generation++;
+  activeUser = id;
+  await serial(() => native.clearSummary());
+}
 export async function refreshOrderWidget(id: string) {
-  if (!native) return;
-  if (activeUser !== id) {
-    const clear = clearOrderWidget();
-    activeUser = id;
-    const transition = generation;
-    await clear;
-    if (activeUser !== id || generation !== transition) return;
-  }
+  if (!native || activeUser !== id) return;
   const ticket = ++generation;
   if (!(await orderWidgetEnabled(id)) || ticket !== generation || activeUser !== id) return;
   const orders = await rmaApi.listB2BOrders();
@@ -57,13 +56,14 @@ export async function refreshOrderWidget(id: string) {
   });
 }
 export async function setOrderWidgetEnabled(id: string, enabled: boolean) {
-  if (!native) throw new Error('Araç takımı bu sürümde kullanılamıyor.');
+  if (!native || activeUser !== id) throw new Error('Araç takımı bu oturumda kullanılamıyor.');
   if (enabled) {
     await AsyncStorage.setItem(preference(id), '1');
     try { await refreshOrderWidget(id); }
-    catch (error) { await AsyncStorage.removeItem(preference(id)); await clearOrderWidget(); throw error; }
+    catch (error) { await AsyncStorage.removeItem(preference(id)); generation++; await serial(() => native.clearSummary()); throw error; }
   } else {
+    generation++;
     await AsyncStorage.removeItem(preference(id));
-    await clearOrderWidget();
+    await serial(() => native.clearSummary());
   }
 }
