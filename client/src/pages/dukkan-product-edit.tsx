@@ -70,9 +70,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
   const dragDepth=useRef(0);
   const imageFileInput=useRef<HTMLInputElement|null>(null);
 
-  const back=()=>{
-    if(saving||addingStock||processingImages||stockInFlight.current||imageInFlight.current)return;
-    if(embedded){embedded.onCancel(changedStock.current);return;}
+  const returnToList=()=>{
     let previous="";
     try{
       const stored=JSON.parse(sessionStorage.getItem("dukkan:last-product-list")||"null");
@@ -86,6 +84,11 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
       if(previous)sessionStorage.setItem("dukkan:restore-scroll","1");
     }catch{ /* storage can be disabled */ }
     navigate(previous||"/dukkan?tab=products&storeId="+encodeURIComponent(storeId));
+  };
+  const back=()=>{
+    if(saving||addingStock||processingImages||stockInFlight.current||imageInFlight.current)return;
+    if(embedded){embedded.onCancel(changedStock.current);return;}
+    returnToList();
   };
 
   useEffect(()=>{
@@ -256,12 +259,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
       });
       setNotice("Ürün kaydedildi. Çalışkan B2B bağlantısı güncellendi.");
       if(embedded)embedded.onSaved(fields.name);
-      else { /* preserve existing list-return navigation after saving */
-        let previous="";
-        try{const stored=JSON.parse(sessionStorage.getItem("dukkan:last-product-list")||"null");if(stored?.storeId===storeId&&typeof stored?.route==="string"&&/^\/dukkan(?:\?[^#]*)?$/.test(stored.route))previous=stored.route;
-          sessionStorage.setItem("dukkan:return-to-products",storeId);if(previous)sessionStorage.setItem("dukkan:restore-scroll","1");}catch{/* fallback */}
-        navigate(previous||"/dukkan?tab=products&storeId="+encodeURIComponent(storeId));
-      }
+      else returnToList();
     }catch(e){setError((e as Error).message);}
     finally{setSaving(false);}
   };
