@@ -56,7 +56,8 @@ const softCard="rounded-[24px] border border-[#e6edf6] bg-white p-5 shadow-[0_8p
 type EmbeddedProductCreate={storeId:string;onCreated:(name:string)=>void;onCancel:()=>void};
 const EmbeddedProductLayout=({children}:{children:ReactNode;selected:Section;onSelect:(next:Section)=>void;cashier:boolean;showSettings:boolean})=><div className="min-w-0">{children}</div>;
 
-export default function Dukkan({embeddedProductCreate}:{embeddedProductCreate?:EmbeddedProductCreate}={}) {
+export default function Dukkan(){return <DukkanWorkspace/>;}
+export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:EmbeddedProductCreate}) {
   const {data:branding}=useBranding();
   const [routePath,navigate]=useLocation();
   // Dedicated browser tab for creating a sale without showing the sales list.
