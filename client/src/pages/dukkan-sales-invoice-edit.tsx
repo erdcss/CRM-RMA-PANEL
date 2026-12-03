@@ -111,6 +111,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const isArchiveEdit=archived&&mode==="edit";
   const itemTotal=(line:InvoiceLine)=>Number(line.quantity||0)*Number(line.unitPrice||0)*(1+Number(line.taxRate||0)/100);
   const total=useMemo(()=>lines.reduce((sum,l)=>sum+itemTotal(l),0),[lines]);
+  const refreshInvoiceProducts=async()=>{const result=await api(base+"/data/products?includeArchived=1");if(!Array.isArray(result))throw Error("Ürün listesi yenilenemedi.");setProducts(result);};
   const changeLine=(index:number,key:keyof InvoiceLine,value:string)=>{
     setLines(rows=>rows.map((row,i)=>{
       if(i!==index)return row;
@@ -335,7 +336,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
                 <input className={field+" mt-1"} value={line.productName} required onChange={e=>changeLine(index,"productName",e.target.value)}/>
               </label>:
               <div className="min-w-0 text-xs font-semibold md:col-span-4">Stoktan ürün seçimi
-                <DukkanInvoicePicker kind="product" items={products} value={line.productId} onChange={v=>changeLine(index,"productId",v)} disabled={busy} className="mt-1" storeId={storeId} partyId={partyId} priceKind={String(current.kind).startsWith("purchase")?"purchase":"sale"}/>
+                <DukkanInvoicePicker kind="product" items={products} value={line.productId} onChange={v=>changeLine(index,"productId",v)} disabled={busy} className="mt-1" storeId={storeId} partyId={partyId} priceKind={String(current.kind).startsWith("purchase")?"purchase":"sale"} onRefreshProducts={["owner","manager"].includes(role)?refreshInvoiceProducts:undefined}/>
                 {archived&&line.productName&&<span className="mt-1 block text-[11px] text-amber-800">Kaynak: {line.productName}</span>}
               </div>}
             <label className="text-xs font-semibold md:col-span-2">Miktar
