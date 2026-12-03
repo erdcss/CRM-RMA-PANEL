@@ -58,7 +58,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const purchaseDocument=String(details?.invoice.kind||"").startsWith("purchase");
   const purchaseContext=purchaseDocument||(!details&&params.get("from")==="purchases");
   const canCopy=canWrite&&!purchaseDocument;
-  const canDelete=canEdit&&!purchaseDocument;
+  const canDelete=canEdit;
   const archivePath=base+"/invoices/archived/"+encodeURIComponent(numericId);
   const standardPath=base+"/invoices/"+encodeURIComponent(numericId);
   const pdfPath=(archived?archivePath:standardPath)+"/pdf-data";
@@ -197,7 +197,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   };
   const remove=async()=>{
     if(!canDelete||!details||busy)return;
-    if(!window.confirm("Belge "+current.invoice_no+" silinsin mi? Cari etkisi geri alınacak, işlemin denetim kaydı korunacaktır."))return;
+    if(!window.confirm("Belge "+current.invoice_no+" silinsin mi? "+(archived?"Cari etkisi geri alınacak; stok değişmeyecek.":"Stok, bağlantılı B2B stok ve cari etkisi geri alınacak.")+" İşlemin denetim kaydı korunacaktır."))return;
     setBusy(true);setError("");
     try{
       await api(archived?archivePath:standardPath,{
@@ -262,7 +262,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
       {notice&&<p role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={17}/>{notice}</p>}
       {mode==="delete"?<section className="max-w-2xl rounded-2xl border border-red-200 bg-white p-6">
         <h2 className="text-xl font-black text-red-800">Faturayı sil</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">Bu işlem faturayı aktif listeden kaldırır ve cari üzerindeki etkisini geri alır. Normal satış faturalarında stok etkisi de geri alınır. Denetim geçmişi saklanır.</p>
+        <p className="mt-2 text-sm leading-6 text-slate-600">Bu işlem faturayı aktif listeden kaldırır ve cari etkisini geri alır. {archived?"Arşiv belgesi olduğundan stok değişmez.":"Stok ve bağlantılı B2B stok etkisi de geri alınır. Yetersiz stok varsa işlem tamamen iptal edilir."} Bağımsız tahsilat ve ödemeler korunur. Denetim geçmişi saklanır.</p>
         <div className="mt-5 flex flex-wrap gap-3">
           <button className={btn} onClick={()=>switchMode("view")}>Vazgeç</button>
           {canDelete&&<button className={primary+" bg-red-700 hover:bg-red-800"} disabled={busy} onClick={()=>void remove()}><Trash2 size={16}/>{busy?"İşleniyor":"Silmeyi Onayla"}</button>}

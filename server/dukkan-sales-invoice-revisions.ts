@@ -14,7 +14,7 @@ const fail=(message:string,status=409):never=>{
 const cents=(n:number)=>Math.round((n+Number.EPSILON)*100)/100;
 const milli=(n:number)=>Number(n.toFixed(3));
 
-/** Revise a posted, internal sales document in one database transaction.
+/** Revise a posted, internal purchase or sales document in one database transaction.
  * The row lock + revision prevent stale edits. All stock and cari deltas
  * are recalculated, with an immutable before/after audit snapshot.
  */
@@ -27,7 +27,6 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
   if(!original.rowCount)fail("Bu mağazada fatura bulunamadı",404);
   const doc=original.rows[0];
   if(!["sale","sale_return","purchase","purchase_return"].includes(doc.kind))fail("Desteklenmeyen fatura türü",403);
-  if(action==="delete"&&!["sale","sale_return"].includes(doc.kind))fail("Alış belgeleri bu işlemle silinemez",403);
   if(doc.status!=="posted")fail("Bu fatura daha önce silinmiş veya iptal edilmiş");
   if(Number(doc.revision)!==expectedRevision)
     fail("Fatura başka bir kullanıcı tarafından değiştirildi. Listeyi yenileyin.");

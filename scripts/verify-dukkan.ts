@@ -292,7 +292,38 @@ try {
   assert.ok(today.entries.some((e:any)=>e.id==="invoice:"+syncPurchase.id&&e.kind==="purchase"));
   assert.ok(today.entries.some((e:any)=>e.kind==="invoice_revision"));
   assert.ok(today.entries.every((e:any)=>new Date(e.at).toLocaleDateString("en-CA",{timeZone:"Europe/Istanbul"})===new Date().toLocaleDateString("en-CA",{timeZone:"Europe/Istanbul"})));
+  // Cancelling purchases must reverse stock, supplier balance and B2B stock atomically.
+  const deletionProduct=await call("POST",base+"/products",{name:"Silme Test Ürünü",sku:"DEL-003",purchasePrice:50,salePrice:100},201);
+  const deletionStock=async()=>{
+    const r=await pool.query("SELECT d.stock AS local_stock,b.stock AS b2b_stock FROM dukkan_products d JOIN b2b_products b ON b.id::text=d.b2b_product_id WHERE d.store_id=$1 AND d.id=$2",[store.id,deletionProduct.id]);
+    assert.equal(r.rowCount,1);assert.equal(Number(r.rows[0].local_stock),Number(r.rows[0].b2b_stock));return Number(r.rows[0].local_stock);
+  };
+  const supplierBalance=async()=>Number((await call("GET",base+"/data/parties")).find((p:any)=>p.id===supplier.id).balance);
+  const netPurchases=async()=>Number((await call("GET",base+"/report")).purchases);
+  const initialBalance=await supplierBalance(),initialPurchases=await netPurchases();
+  const deletionPurchase=await call("POST",base+"/invoices",{partyId:supplier.id,kind:"purchase",requestKey:randomUUID(),lines:[{productId:deletionProduct.id,quantity:5,unitPrice:50,taxRate:20}]},201);
+  assert.equal(await deletionStock(),5);assert.equal(await supplierBalance(),initialBalance-300);assert.equal(await netPurchases(),initialPurchases+300);
+  const blockingSale=await call("POST",base+"/invoices",{partyId:buyer.id,kind:"sale",requestKey:randomUUID(),lines:[{productId:deletionProduct.id,quantity:1,unitPrice:100,taxRate:20}]},201);
+  await call("DELETE",base+"/invoices/"+deletionPurchase.id,{expectedRevision:0},409);
+  assert.equal(await deletionStock(),4);assert.equal(await supplierBalance(),initialBalance-300);
+  await call("DELETE",base+"/invoices/"+blockingSale.id,{expectedRevision:0});
+  const deletionReturn=await call("POST",base+"/invoices",{partyId:supplier.id,kind:"purchase_return",requestKey:randomUUID(),lines:[{productId:deletionProduct.id,quantity:2,unitPrice:50,taxRate:20}]},201);
+  assert.equal(await deletionStock(),3);assert.equal(await supplierBalance(),initialBalance-180);
+  await call("DELETE",base+"/invoices/"+deletionReturn.id,{expectedRevision:0});
+  assert.equal(await deletionStock(),5);assert.equal(await supplierBalance(),initialBalance-300);
+  const deletedPurchase=await call("DELETE",base+"/invoices/"+deletionPurchase.id,{expectedRevision:0});
+  assert.equal(deletedPurchase.status,"voided");assert.equal(await deletionStock(),0);
+  assert.equal(await supplierBalance(),initialBalance);assert.equal(await netPurchases(),initialPurchases);
+  await call("DELETE",base+"/invoices/"+deletionPurchase.id,{expectedRevision:1},409);
+  await call("GET",base+"/invoices/"+deletionPurchase.id+"/pdf-data",undefined,404);
+  const cancelledAudit=await pool.query("SELECT action FROM dukkan_invoice_audit WHERE store_id=$1 AND invoice_id=$2",[store.id,deletionPurchase.id]);
+  assert.deepEqual(cancelledAudit.rows.map((row:any)=>row.action),["delete"]);
+  const beforeArchiveDelete=await linkedStock(),balanceBeforeArchiveDelete=await supplierBalance();
+  await call("DELETE",base+"/invoices/archived/"+archivePurchaseId,{expectedRevision:1});
+  assert.equal(await linkedStock(),beforeArchiveDelete);assert.equal(await supplierBalance(),balanceBeforeArchiveDelete+110);
+  await call("GET",base+"/invoices/archived/"+archivePurchaseId+"/pdf-data",undefined,404);
   activeUser=outsider;
+  await call("DELETE",base+"/invoices/"+syncPurchase.id,{expectedRevision:1},403);
   await call("GET",base+"/report/today",undefined,403);
   await call("GET",base+"/stock-products/"+product.id+"/history?statement=1",undefined,403);
   await call("PATCH",base+"/invoices/"+purchased.id,{...purchaseEdit,expectedRevision:1},403);
