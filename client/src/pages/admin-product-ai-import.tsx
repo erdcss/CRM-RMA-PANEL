@@ -1,3 +1,4 @@
+import {PreviousPageLink} from "@/components/previous-page-link";
 import { DragEvent, useMemo, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import {
@@ -770,12 +771,12 @@ export default function AdminProductAiImport() {
       <div className="mx-auto max-w-7xl p-5 sm:p-8">
         <div className="mb-6 flex items-center justify-between gap-4">
           <div>
-            <Link
+            <PreviousPageLink
               href="/urunler"
               className="mb-3 inline-flex items-center text-sm text-muted-foreground hover:text-foreground"
             >
               <ArrowLeft className="mr-2 h-4 w-4" /> Ürünlere dön
-            </Link>
+            </PreviousPageLink>
             <h1 className="flex items-center gap-2 text-2xl font-black tracking-tight">
               <Sparkles className="h-6 w-6" /> AI ile Ürün İçeri Aktar
             </h1>
