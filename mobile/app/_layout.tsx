@@ -21,7 +21,7 @@ import { requestMetaEventsConsentOnce } from '@/lib/meta-app-events';
 import { initializeTikTokIfConsented } from '@/lib/tiktok-app-events';
 import { configureStoreNearby, isStoreNearbyEnabled, stopStoreNearby } from '@/lib/store-geofence';
 import { trackMobilePresence } from '@/lib/customer-insights';
-import { clearOrderWidget, refreshOrderWidget, homeWidgetsAvailable } from '@/lib/ios-home-widgets';
+import { activateOrderWidgetAccount, clearOrderWidget, refreshOrderWidget, homeWidgetsAvailable } from '@/lib/ios-home-widgets';
 
 // Prevent the native iOS launch artwork from being dismissed before the
 // admin-managed runtime splash has finished downloading and rendering.
@@ -84,7 +84,7 @@ function AppContent() {
     const refresh = () => {
       if (AppState.currentState === 'active') void refreshOrderWidget(id).catch(() => undefined);
     };
-    refresh();
+    void activateOrderWidgetAccount(id).then(refresh).catch(() => undefined);
     const timer = setInterval(refresh, 300000);
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
     return () => { clearInterval(timer); subscription.remove(); };
