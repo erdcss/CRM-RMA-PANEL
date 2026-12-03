@@ -27,13 +27,14 @@ export async function correctArchivedSalesInvoice(c:PoolClient,input:ArchivedSal
   );
   if(!result.rowCount)error("Bu mağazada arşiv faturası bulunamadı",404);
   const invoice=result.rows[0];
-  if(invoice.kind!=="sale")error("Yalnızca satış arşivi düzenlenebilir",403);
+  if(!["sale","purchase"].includes(invoice.kind))error("Desteklenmeyen arşiv belge türü",403);
+  if(action==="delete"&&invoice.kind!=="sale")error("Alış arşivi bu işlemle silinemez",403);
   if(invoice.voided_at)error("Silinmiş arşiv faturası değiştirilemez");
   if(Number(invoice.revision)!==expectedRevision)error("Arşiv belgesi başka bir kullanıcı tarafından güncellendi. Sayfayı yenileyin.");
   if(action==="edit"&&!input.changes)error("Düzenlenecek alanlar eksik",400);
 
   const rows=await c.query(
-    "SELECT product_name,quantity,unit,unit_price,discounted_unit_price,line_total FROM dukkan_cari_import_lines "+
+    "SELECT product_id,product_name,quantity,unit,unit_price,discounted_unit_price,line_total FROM dukkan_cari_import_lines "+
     "WHERE import_entry_id=$1 ORDER BY line_position,id",[importId]
   );
   const previous={invoice,lines:rows.rows};
@@ -57,7 +58,7 @@ export async function correctArchivedSalesInvoice(c:PoolClient,input:ArchivedSal
       "UPDATE dukkan_cari_entries SET debit=$3,credit=$4,description=$5,created_at=$6::date::timestamp "+
       "WHERE store_id=$1 AND id=$2",
       [storeId,invoice.entry_id,debit,creditAmount,
-        "Arşiv satış · "+invoice.document_no+(changes.description?" · "+changes.description:""),changes.date]
+        (invoice.kind==="purchase"?"Arşiv alış · ":"Arşiv satış · ")+invoice.document_no+(changes.description?" · "+changes.description:""),changes.date]
     );
     await c.query(
       "UPDATE dukkan_cari_import_entries SET document_date=$3::date,source_description=$4,"+
