@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormE
 import {
   ArrowDownCircle, ArrowUpCircle, CalendarDays, ChevronLeft, ChevronRight,
   ClipboardList, History, Package, Plus, RefreshCw, Search, ShoppingBag,
-  SlidersHorizontal, Truck, Wallet, Pencil, Trash2, ShieldCheck, AlertTriangle, X, Check, FileClock,
+  SlidersHorizontal, Truck, Wallet, Pencil, Trash2, ShieldCheck, AlertTriangle, X, Check, FileClock, Download,
 } from "lucide-react";
 import { normalizeProductSearch } from "@/lib/dukkan-product-toolbar";
 
@@ -25,6 +25,7 @@ type HistoryEntry = {
   reason: string;
   note?: string | null;
   invoice_no?: string | null;
+  invoice_id?: string | number | null;
   issued_at?: string | null;
   party_name?: string | null;
   quantity?: string | number | null;
@@ -116,6 +117,7 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, onCha
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [exporting,setExporting]=useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -197,6 +199,13 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, onCha
     }
   };
 
+  const exportStatement=async()=>{
+    if(!selectedId||exporting)return;
+    setExporting(true);setError("");
+    try{const data=await stockRequest(base+"/stock-products/"+encodeURIComponent(selectedId)+"/history?statement=1") as Ledger;
+      const pdf=await import("@/lib/dukkan-stock-statement-pdf");pdf.downloadDukkanStockStatement(data);
+    }catch(e){setError((e as Error).message);}finally{setExporting(false);}
+  };
   const adjust = async (event: FormEvent) => {
     event.preventDefault();
     if (!canManage || !selectedId || busy) return;
@@ -399,10 +408,11 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, onCha
                     <h3 className="mt-1 text-lg font-black text-[#112e52]">{ledger?.product.name || selected?.name || "Ürün"}</h3>
                     <p className="mt-1 text-xs text-slate-500">Stok kodu: {ledger?.product.sku || selected?.sku || "—"}</p>
                   </div>
+                  <div className="flex flex-wrap gap-2"><button type="button" onClick={()=>void exportStatement()} disabled={exporting||loading} className="inline-flex items-center gap-2 rounded-xl bg-[#122a51] px-3 py-2.5 text-xs font-bold text-white disabled:opacity-50"><Download size={15}/> {exporting?"PDF hazırlanıyor…":"Stok Hareket Ekstresi"}</button>
                   <button type="button" onClick={reload} disabled={loading}
                     className="inline-flex items-center gap-2 rounded-xl border border-[#dce7f4] bg-white px-3 py-2.5 text-xs font-semibold text-[#235d91] disabled:opacity-50">
                     <RefreshCw size={15}/> Yenile
-                  </button>
+                  </button></div>
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <Metric label="Güncel Stok" value={qty(ledger?.product.stock ?? selected?.stock)} icon={<Package size={17}/>} />
@@ -496,7 +506,7 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, onCha
                     <table className="min-w-[690px] w-full text-left text-xs">
                       <thead className="bg-[#f0f5fb] text-[#617991]">
                         <tr>
-                          {["Tarih / Saat", "İşlem Türü", "Stok Değişimi", "Birim Fiyat", "Tutar", "Belge / Açıklama"].map(header =>
+                          {["Tarih / Saat", "İşlem Türü", "Stok Değişimi", "Birim Fiyat", "KDV", "Tutar", "Belge / Açıklama"].map(header =>
                             <th key={header} className="px-3.5 py-3.5 font-bold">{header}</th>)}
                           <th className="sticky right-0 z-10 min-w-[162px] bg-[#f0f5fb] px-3.5 py-3.5 font-bold">Düzenle / Sil</th>
                         </tr>
@@ -520,11 +530,12 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, onCha
                               <td className="whitespace-nowrap px-3.5 py-3.5 text-[#18385b]">
                                 {item.unit_price == null ? "—" : money(item.unit_price)}
                               </td>
+                              <td className="whitespace-nowrap px-3.5 py-3.5 text-[#18385b]">{item.tax_rate==null?"—":"%"+qty(item.tax_rate)}</td>
                               <td className="whitespace-nowrap px-3.5 py-3.5 font-semibold text-[#18385b]">
                                 {item.line_total == null ? "—" : money(item.line_total)}
                               </td>
                               <td className="max-w-[270px] px-3.5 py-3.5 text-[#546f89]">
-                                {item.invoice_no && <div className="font-bold text-[#234f7e]">Fatura #{item.invoice_no}</div>}
+                                {item.invoice_no && <div className="font-bold text-[#234f7e]">{item.invoice_id?<a className="hover:underline" href={"/dukkan/faturalar/"+encodeURIComponent(String(item.invoice_id))+"?storeId="+encodeURIComponent(storeId)+"&mode=view&from="+(item.reason.startsWith("purchase")?"purchases":"sales")}>Fatura #{item.invoice_no}</a>:<>Fatura #{item.invoice_no}</>}</div>}
                                 {item.party_name && <div className="mt-0.5">{item.party_name}</div>}
                                 {item.issued_at && <div className="mt-0.5 text-[10px] text-slate-400">Belge tarihi: {String(item.issued_at).slice(0,10)}</div>}
                                 {item.note && <div className="mt-0.5 break-words">{item.note}</div>}
@@ -557,7 +568,7 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, onCha
                               </td>
                             </tr>
                             {editing?.id===String(item.id)&&<tr className="border-t border-sky-100 bg-[#f1f8ff]">
-                              <td colSpan={7} className="px-3 py-4">
+                              <td colSpan={8} className="px-3 py-4">
                                 <form onSubmit={saveEditedMovement} className="space-y-3">
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <p className="text-xs font-extrabold text-[#15385c]">Manuel hareketi düzenle</p>
@@ -587,7 +598,7 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, onCha
                               </td>
                             </tr>}
                             {auditMovementId===String(item.id)&&<tr className="border-t border-slate-100 bg-[#f8fafd]">
-                              <td colSpan={7} className="px-4 py-4">
+                              <td colSpan={8} className="px-4 py-4">
                                 <p className="mb-2 flex items-center gap-2 text-xs font-extrabold text-[#284c72]">
                                   <ShieldCheck size={14}/> Değişiklik / Silme Denetim Kaydı
                                 </p>

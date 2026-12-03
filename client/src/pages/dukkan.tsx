@@ -13,6 +13,7 @@ import {DukkanProductToolbar} from "@/components/dukkan-product-toolbar";
 import {DukkanImageRecovery} from "@/components/dukkan-image-recovery";
 import {DukkanProductThumbnailDrop} from "@/components/dukkan-product-thumbnail-drop";
 import {DukkanStockWorkspace,type StockProduct} from "@/components/dukkan-stock-workspace";
+import {DukkanTodayActivity} from "@/components/dukkan-today-activity";
 import { DukkanCariSearchPicker } from "@/components/dukkan-cari-search-picker";
 import {DukkanInvoicePicker} from "@/components/dukkan-invoice-picker";
 import {DukkanShippingType,DukkanShippingLabelDialog} from "@/components/dukkan-shipping";
@@ -860,6 +861,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                 <p className="mt-3 truncate text-xl font-black tabular-nums tracking-tight text-[#142b4e]">{value}</p>
                </div>)}
           </div>}
+          {!embeddedProductCreate&&section==="overview"&&["owner","manager","accountant"].includes(String(currentStore?.role))&&<DukkanTodayActivity key={storeId} base={base} refresh={refresh}/>}
           {section==="reports"&&canAccount&&<section className={softCard+" mb-4"} aria-label="Cari hesap Excel raporları">
             <h2 className="text-lg font-extrabold text-[#142b4e]">Cari Hesap Bakiye Raporları</h2>
             <p className="mb-4 mt-1 text-sm text-slate-500">Güncel hareketlerden hesaplanan borçlu ve alacaklı carileri ayrı Excel (.xlsx) dosyaları olarak indirin. Sıfır bakiyeliler dahil edilmez.</p>
