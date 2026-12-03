@@ -39,6 +39,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npx tsx scripts/verify-category-grouping.ts
+      - run: npx tsx scripts/verify-b2b-quick-order.ts
       - run: npm run build
       - run: npx tsx scripts/verify-dukkan.ts
   mobile-typecheck:
