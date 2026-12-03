@@ -3,13 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useEffect } from "react";
 import { trackSearch } from "@/lib/analytics";
-import { Search, Package, BadgeCheck, Store, X, Truck, Boxes, ShieldCheck, Headphones } from "lucide-react";
+import { Search, Package, BadgeCheck, Store, X, Truck, Boxes, ShieldCheck, Headphones, Laptop, Wrench, Zap, CookingPot, Shirt, ToyBrick, ChevronRight } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { B2BHeader } from "@/components/b2b-header";
 import { B2BFooter, B2BDesktopAppBanners } from "@/components/b2b-footer";
 import { B2BProductRail } from "@/components/b2b-product-rail";
 import { loadApprovedSupplierProducts, type UnifiedB2BProduct } from "@/lib/b2b-marketplace-products";
-import { loadB2BHomepageCategories, b2bCategoryImage, type HomeBanner, type B2BHomepageCategories } from "@/lib/b2b-categories";
+import { loadB2BHomepageCategories, b2bCategoryImage, b2bCategoryHref, type HomeBanner, type B2BHomepageCategories } from "@/lib/b2b-categories";
 import { B2BCategoryTiles } from "@/components/b2b-category-tiles";
 import { availableProductsFirst, splitHomepageProducts, nextHomepageArrivalExpiry } from "@/lib/b2b-homepage-products";
 import {B2BRoundCampaignButton} from "@/components/b2b-round-campaign-button";
@@ -181,6 +181,7 @@ export default function B2BStorefront() {
 
       <HomepageBanners homepage={homepage}/>
       <HomepageBenefits />
+      <WebFeaturedCategories />
       </>}
 
       <main className={`mx-auto max-w-6xl px-4 ${isSearching ? "py-4 sm:py-6" : "py-5 sm:py-6"}`}>
@@ -310,6 +311,24 @@ export default function B2BStorefront() {
   );
 }
 
+function WebFeaturedCategories(){
+  const {data}=useQuery<{categories:string[]}>({
+    queryKey:["/api/public/web-featured-categories"],
+    queryFn:async()=>{const r=await fetch("/api/public/web-featured-categories",{cache:"no-store"});if(!r.ok)throw Error("Vitrin kategorileri yüklenemedi");return r.json();},
+    staleTime:0,refetchInterval:30000,refetchOnWindowFocus:true,
+  });
+  const categories=Array.isArray(data?.categories)?data.categories:[];
+  if(!categories.length)return null;
+  const iconFor=(name:string)=>{const s=name.toLocaleLowerCase("tr-TR");if(/elektronik|bilgisayar|uydu/.test(s))return Laptop;if(/hırdavat|el alet|nalbur/.test(s))return Wrench;if(/elektrik|aydınlatma/.test(s))return Zap;if(/züccaciye|mutfak|çay|tencere/.test(s))return CookingPot;if(/tekstil|giyim/.test(s))return Shirt;if(/oyuncak/.test(s))return ToyBrick;return Package;};
+  return <section aria-label="Seçili ürün kategorileri" className="mx-auto max-w-6xl px-4 pb-1 pt-4 sm:pt-5">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6 sm:gap-3">
+      {categories.map(name=>{const Icon=iconFor(name);return <Link key={name} href={b2bCategoryHref(name)} className="group flex min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-transparent px-2.5 py-3 text-slate-950 transition hover:border-[#ffcc00] hover:bg-amber-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 sm:px-3 sm:py-4">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-amber-100/70 text-amber-600"><Icon size={20}/></span>
+        <span className="min-w-0 flex-1 break-words text-xs font-bold">{name}</span><ChevronRight size={14} className="shrink-0 text-amber-500"/>
+      </Link>;})}
+    </div>
+  </section>;
+}
 const homepageBenefits = [
   { icon: Truck, title: "Toptan Alım Avantajı", subtitle: "Rekabetçi fiyatlar" },
   { icon: Boxes, title: "Geniş Ürün Çeşidi", subtitle: "Farklı kategoriler, tek platform" },
