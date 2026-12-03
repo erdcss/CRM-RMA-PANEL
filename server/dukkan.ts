@@ -8,6 +8,7 @@ import type { PoolClient } from "pg";
 import { backfillExistingDukkanProducts, ensureDukkanB2BBridge, importAllB2BToDukkan, syncDukkanToB2B, unpublishDukkanProduct, validateDukkanImages } from "./dukkan-b2b-sync";
 import { notifyMetaCatalogChange } from "./meta-catalog-sync";
 import { dukkanStockTotalsSql, dukkanStockHistorySql } from "./dukkan-stock-ledger";
+import {dukkanTodaySql} from "./dukkan-today-activity";
 import {createManualStockMovement,changeManualStockMovement} from "./dukkan-stock-adjustments";
 import {seedRequestedLorenzoKurutmalik} from "./dukkan-lorenzo-import";
 import {seedRequestedLorenzo23} from "./dukkan-lorenzo-23-import";
@@ -516,6 +517,14 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     );
     res.setHeader("Cache-Control","private, no-store");
     res.json(result.rows);
+  }));
+  app.get("/api/dukkan/stores/:storeId/report/today",safe(async(req,res)=>{
+    accountant(res);
+    const sid=store(req),page=z.coerce.number().int().min(1).max(10000).default(1).parse(req.query.page);
+    const db=await ready();
+    const result=await db.query(dukkanTodaySql,[sid,100,(page-1)*100]);
+    res.setHeader("Cache-Control","private, no-store");
+    res.json({entries:result.rows.map(({total_count,...row})=>row),total:Number(result.rows[0]?.total_count||0),page});
   }));
   app.get("/api/dukkan/stores/:storeId/report",safe(async(req,res)=>{
     if(res.locals.dukkanRole==="cashier")deny("Rapor yetkisi gerekiyor");
@@ -1600,6 +1609,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const paging=z.object({
       page:z.coerce.number().int().min(1).max(100000).default(1),
       pageSize:z.coerce.number().int().min(10).max(100).default(50),
+      statement:z.enum(["1"]).optional(),
     }).parse(req.query);
     const db=await ready();
     const p=await db.query(
@@ -1610,9 +1620,10 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     if(!p.rows[0])return res.status(404).json({error:"Bu mağazada ürün bulunamadı"});
     const [totals,history,historyCount]=await Promise.all([
       db.query(dukkanStockTotalsSql,[sid,productId]),
-      db.query(dukkanStockHistorySql,[sid,productId,paging.pageSize,(paging.page-1)*paging.pageSize]),
+      db.query(dukkanStockHistorySql,[sid,productId,paging.statement?10001:paging.pageSize,paging.statement?0:(paging.page-1)*paging.pageSize]),
       db.query("SELECT COUNT(*)::integer AS total FROM dukkan_stock_movements WHERE store_id=$1 AND product_id=$2",[sid,productId]),
     ]);
+    if(paging.statement&&(history.rows.length>10000||Number(historyCount.rows[0]?.total||0)>10000))return res.status(413).json({error:"10.000 hareketi aşan ekstre için tarih aralığı desteği gerekiyor."});
     const stats=totals.rows[0];
     const canSeePurchasePrices=["owner","manager","accountant"].includes(String(res.locals.dukkanRole));
     const product=p.rows[0];
