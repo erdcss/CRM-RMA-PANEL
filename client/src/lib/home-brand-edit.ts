@@ -19,3 +19,19 @@ export function removeHomeBrand(config:BrandConfig,name:string):BrandConfig{
  const images={...config.brandImageIds};delete images[name];
  return {brands:config.brands.filter(brand=>brand!==name),brandImageIds:images};
 }
+
+/** Count unique catalog product records, including inactive and private products.
+ * Brand aliases differing only in case or whitespace share the same count. */
+export function catalogBrandCounts(products:readonly {id:string|number;brand?:string|null}[]){
+ const groups=new Map<string,{key:string;name:string;count:number}>();
+ const seen=new Set<string>();
+ for(const product of products){
+   const name=cleanBrandName(product.brand||""),key=brandNameKey(name),id=String(product.id).trim();
+   if(!key||!id||seen.has(id))continue;
+   seen.add(id);
+   const group=groups.get(key);
+   if(group)group.count++;
+   else groups.set(key,{key,name,count:1});
+ }
+ return [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name,"tr-TR",{sensitivity:"base"}));
+}

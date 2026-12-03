@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Trash2, Zap, Repeat2, Coins, Tag, Pencil, Check, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2, Zap, Repeat2, Coins, Tag, Pencil, Check, X, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {brandNameKey,cleanBrandName,renameHomeBrand,removeHomeBrand} from "@/lib/home-brand-edit";
+import {brandNameKey,cleanBrandName,renameHomeBrand,removeHomeBrand,catalogBrandCounts} from "@/lib/home-brand-edit";
 import { findCampaignProducts, type CampaignProductOption } from "@/lib/campaign-product-picker";
 
 export type HomeSectionId = "actions" | "flash" | "special" | "reorder" | "videos" | "bestsellers" | "brands";
@@ -28,7 +28,7 @@ export const DEFAULT_HOME_SECTIONS: HomeSection[] = definitions.map(d=>({
 
 export function AdminHomeSections({
   sections, onChange, header, onHeaderChange, products, uploadBrandLogo, uploadActionIcon, removeActionIcon, uploadReorderBanner, uploadFlashBanner,
-  refreshAnimationImageId,uploadRefreshGif,removeRefreshGif,uploading
+  refreshAnimationImageId,uploadRefreshGif,removeRefreshGif,uploading,productsLoading=false,productsError=false,onRetryProducts
 }:{
   sections: HomeSection[];
   onChange: (next: HomeSection[])=>void;
@@ -44,6 +44,9 @@ export function AdminHomeSections({
   uploadRefreshGif: (file:File)=>void;
   removeRefreshGif: ()=>void;
   uploading: boolean;
+  productsLoading?:boolean;
+  productsError?:boolean;
+  onRetryProducts?:()=>void;
 }) {
   const [search,setSearch]=useState("");
   const [brandEntry,setBrandEntry]=useState("");
@@ -54,10 +57,16 @@ export function AdminHomeSections({
     try{update(section.id,renameHomeBrand(section,brandEdit.original,brandEdit.name));setBrandEdit(null);setBrandError("");}
     catch(e){setBrandError((e as Error).message);}
   };
-  const brandOptions=useMemo(
-    ()=>[...new Set(products.map(p=>(p.brand||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"tr-TR")).slice(0,250),
-    [products]
-  );
+  const brandOptions=useMemo(()=>catalogBrandCounts(products),[products]);
+  const brandCounts=useMemo(()=>new Map(brandOptions.map(brand=>[brand.key,brand.count])),[brandOptions]);
+  const matchingBrands=useMemo(()=>brandOptions.filter(brand=>brand.key.includes(brandNameKey(brandEntry))),[brandOptions,brandEntry]);
+  const addBrand=(section:HomeSection,value:string)=>{
+    const clean=cleanBrandName(value);
+    if(uploading||brandEdit||section.brands.length>=24||!clean||clean.length>64)return;
+    if(section.brands.some(x=>brandNameKey(x)===brandNameKey(clean))){setBrandError("Bu marka zaten listede bulunuyor.");return;}
+    update(section.id,{brands:[...section.brands,clean].slice(0,24)});
+    setBrandEntry("");setBrandError("");
+  };
   const update=(id:HomeSectionId,patch:Partial<HomeSection>)=>
     onChange(sections.map(section=>section.id===id?{...section,...patch}:section));
   // Actions + Flash + Special are one movable block; their relative order is fixed.
@@ -206,27 +215,25 @@ export function AdminHomeSections({
           </div>
         </div>}
         {section.id==="brands"&&<div className="space-y-2">
-          <label className="block text-xs font-bold">Gösterilecek markalar (boşsa katalogdaki markalar)
-            <div className="mt-1 flex max-w-lg gap-2">
-              <Input value={brandEntry} maxLength={64} list="b2b-home-brands"
-                placeholder="Marka seç veya yaz"
-                onChange={e=>setBrandEntry(e.target.value)}/>
-              <Button type="button" variant="outline" disabled={uploading||!!brandEdit||!brandEntry.trim()||section.brands.length>=24}
-                onClick={()=>{
-                  const clean=cleanBrandName(brandEntry);
-                  if(!clean||clean.length>64)return;
-                  if(section.brands.some(x=>brandNameKey(x)===brandNameKey(clean))){setBrandError("Bu marka zaten listede bulunuyor.");return;}
-                  update(section.id,{brands:[...section.brands,clean].slice(0,24)});
-                  setBrandEntry("");setBrandError("");
-                }}>Ekle</Button>
+          <div className="space-y-2">
+            <label htmlFor="homepage-brand-search" className="block text-xs font-bold">Gösterilecek markalar (boşsa katalogdaki markalar)</label>
+            <div className="flex gap-2">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"/>
+                <Input id="homepage-brand-search" className="pl-9" value={brandEntry} maxLength={64} placeholder="Marka ara veya yaz" disabled={uploading||!!brandEdit} onChange={e=>{setBrandEntry(e.target.value);setBrandError("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();addBrand(section,brandEntry);}}}/>
+              </div>
+              <Button type="button" variant="outline" disabled={uploading||!!brandEdit||!brandEntry.trim()||section.brands.length>=24} onClick={()=>addBrand(section,brandEntry)}>Ekle</Button>
             </div>
-            <datalist id="b2b-home-brands">
-              {brandOptions.map(b=><option value={b} key={b}/>)}
-            </datalist>
-          </label>
+            <div className="overflow-hidden rounded-xl border border-border bg-background">
+              <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2 text-xs font-semibold text-muted-foreground"><span>Katalog markaları · {productsLoading||productsError?"—":matchingBrands.length} marka</span><span>{section.brands.length}/24 seçili</span></div>
+              {productsLoading?<p className="p-3 text-xs text-muted-foreground">Markalar yükleniyor...</p>:productsError?<div role="alert" className="flex items-center justify-between gap-2 p-3 text-xs text-destructive">Ürün sayıları alınamadı.<Button type="button" size="sm" variant="outline" onClick={onRetryProducts}>Tekrar dene</Button></div>:matchingBrands.length?<div className="max-h-64 overflow-y-auto overscroll-contain divide-y divide-border" role="region" aria-label="Katalog markaları">
+                {matchingBrands.map(brand=>{const selected=section.brands.some(name=>brandNameKey(name)===brand.key);return <button key={brand.key} type="button" disabled={uploading||!!brandEdit||selected||section.brands.length>=24} onClick={()=>addBrand(section,brand.name)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-amber-50/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 disabled:cursor-default disabled:hover:bg-transparent"><span className="min-w-0 flex-1 break-words font-semibold">{brand.name}</span><span className="shrink-0 rounded-md bg-muted px-2 py-1 text-xs tabular-nums text-muted-foreground">{brand.count.toLocaleString("tr-TR")} ürün</span><span className={"inline-flex w-16 shrink-0 items-center justify-end gap-1 text-xs font-semibold "+(selected?"text-emerald-600":"text-amber-700")}>{selected?<><Check className="h-3.5 w-3.5"/> Seçili</>:<><Plus className="h-3.5 w-3.5"/> Ekle</>}</span></button>;})}
+              </div>:<p className="p-3 text-xs text-muted-foreground">Marka bulunamadı. İsterseniz yeni bir marka adı yazıp Ekle'ye basabilirsiniz.</p>}
+            </div>
+          </div>
           <p className="text-xs text-muted-foreground">Düzenle ile marka adını değiştirebilir veya mevcut logoyu yenileyebilirsiniz. Ürünlerin marka kayıtları değişmez. Yayınlamak için üstte Değişiklikleri Kaydet butonunu kullanın.</p>
           {brandError&&<p role="alert" className="text-xs font-semibold text-red-600">{brandError}</p>}
-          {brandEdit&&<div className="flex flex-wrap items-end gap-2 rounded-xl border border-amber-300 bg-amber-50/50 p-3"><label className="min-w-[180px] flex-1 text-xs font-bold">Marka adı<Input className="mt-1" autoFocus list="b2b-home-brands" maxLength={64} value={brandEdit.name} disabled={uploading} onChange={e=>{setBrandEdit({...brandEdit,name:e.target.value});setBrandError("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();commitBrandEdit(section);}if(e.key==="Escape"){e.preventDefault();setBrandEdit(null);setBrandError("");}}}/></label><Button type="button" disabled={uploading||!brandEdit.name.trim()} onClick={()=>commitBrandEdit(section)}><Check className="mr-1 h-4 w-4"/> Onayla</Button><Button type="button" variant="outline" disabled={uploading} onClick={()=>{setBrandEdit(null);setBrandError("");}}><X className="mr-1 h-4 w-4"/> Vazgeç</Button></div>}
+          {brandEdit&&<div className="flex flex-wrap items-end gap-2 rounded-xl border border-amber-300 bg-amber-50/50 p-3"><label className="min-w-[180px] flex-1 text-xs font-bold">Marka adı<Input className="mt-1" autoFocus maxLength={64} value={brandEdit.name} disabled={uploading} onChange={e=>{setBrandEdit({...brandEdit,name:e.target.value});setBrandError("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();commitBrandEdit(section);}if(e.key==="Escape"){e.preventDefault();setBrandEdit(null);setBrandError("");}}}/></label><Button type="button" disabled={uploading||!brandEdit.name.trim()} onClick={()=>commitBrandEdit(section)}><Check className="mr-1 h-4 w-4"/> Onayla</Button><Button type="button" variant="outline" disabled={uploading} onClick={()=>{setBrandEdit(null);setBrandError("");}}><X className="mr-1 h-4 w-4"/> Vazgeç</Button></div>}
           <div className="flex flex-wrap gap-2">
             {section.brands.map(brand=>
               <span key={brand} className="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs">
@@ -234,7 +241,7 @@ export function AdminHomeSections({
                   ? <img src={`/api/public/homepage/media/${section.brandImageIds[brand]}`}
                       alt={brand+" logosu"} className="h-8 w-16 object-contain"/>
                   : null}
-                <span className="max-w-[160px] break-words font-semibold">{brand}</span>
+                <span className="max-w-[160px] break-words font-semibold">{brand}</span><span className="shrink-0 rounded-md bg-muted px-1.5 py-1 text-[10px] tabular-nums text-muted-foreground">{productsLoading||productsError?"—":(brandCounts.get(brandNameKey(brand))||0).toLocaleString("tr-TR")} ürün</span>
                 <button type="button" disabled={uploading||!!brandEdit} aria-label={brand+" düzenle"} onClick={()=>{setBrandEdit({original:brand,name:brand});setBrandError("");}} className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-bold disabled:opacity-40"><Pencil className="h-3 w-3"/> Düzenle</button>
                 <label className="cursor-pointer rounded-lg bg-amber-100 px-2 py-1 font-bold text-amber-950">
                   {section.brandImageIds?.[brand]?"Logo değiştir":"Logo yükle"}
