@@ -40,11 +40,14 @@ export function summarizeWidgetOrders(orders: B2BOrderSummary[]) {
 export async function refreshOrderWidget(id: string) {
   if (!native) return;
   if (activeUser !== id) {
-    await clearOrderWidget();
+    const clear = clearOrderWidget();
     activeUser = id;
+    const transition = generation;
+    await clear;
+    if (activeUser !== id || generation !== transition) return;
   }
   const ticket = ++generation;
-  if (!(await orderWidgetEnabled(id))) return;
+  if (!(await orderWidgetEnabled(id)) || ticket !== generation || activeUser !== id) return;
   const orders = await rmaApi.listB2BOrders();
   if (!Array.isArray(orders)) return;
   await serial(async () => {
