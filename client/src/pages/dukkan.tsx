@@ -10,6 +10,7 @@ import {DukkanTextSizeSettings} from "@/components/dukkan-text-size-settings";
 import {DukkanAiDocumentImport,type AiDocumentDraft} from "@/components/dukkan-ai-document-import";
 import {fileToCompressedDataUrl} from "@/lib/compress-image";
 import {DukkanProductToolbar} from "@/components/dukkan-product-toolbar";
+import {DukkanProductCategories,categoryKey} from "@/components/dukkan-product-categories";
 import {DukkanImageRecovery} from "@/components/dukkan-image-recovery";
 import {DukkanProductThumbnailDrop} from "@/components/dukkan-product-thumbnail-drop";
 import {DukkanStockWorkspace,type StockProduct} from "@/components/dukkan-stock-workspace";
@@ -55,7 +56,7 @@ const inputClass="w-full min-w-0 rounded-xl border border-[#dbe5f0] bg-white px-
 const softCard="rounded-[24px] border border-[#e6edf6] bg-white p-5 shadow-[0_8px_30px_rgba(15,23,42,0.035)] sm:p-6";
 
 type EmbeddedProductCreate={storeId:string;onCreated:(name:string)=>void;onCancel:()=>void};
-const EmbeddedProductLayout=({children}:{children:ReactNode;selected:Section;onSelect:(next:Section)=>void;cashier:boolean;showSettings:boolean})=><div className="min-w-0">{children}</div>;
+const EmbeddedProductLayout=({children}:{children:ReactNode;selected:Section;onSelect:(next:Section)=>void;cashier:boolean;showSettings:boolean;showCategories?:boolean;onCategories?:()=>void})=><div className="min-w-0">{children}</div>;
 
 export default function Dukkan(){return <DukkanWorkspace/>;}
 export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:EmbeddedProductCreate}) {
@@ -109,6 +110,10 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   });
   const toolbarStore=useRef(new URLSearchParams(window.location.search).get("storeId")||"");
   const [rows,setRows]=useState<Entry[]>([]);
+  const [showCategories,setShowCategories]=useState(()=>!embeddedProductCreate&&new URLSearchParams(window.location.search).get("view")==="categories");
+  const [selectedCategory,setSelectedCategory]=useState<{key:string;name:string}|null>(null);
+  const [categoryDataStore,setCategoryDataStore]=useState("");
+  useEffect(()=>{setSelectedCategory(null);},[storeId]);
   const [parties,setParties]=useState<Entry[]>([]);
   const [products,setProducts]=useState<Entry[]>([]);
   const [productCounts,setProductCounts]=useState<{storeId:string;publishedB2B:number;dukkanTotal:number}|null>(null);
@@ -273,6 +278,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
       ]:result;
       pageCache.current.set(storeId+":"+section,nextRows);
       setRows(nextRows);
+      if(section==="products")setCategoryDataStore(storeId);
       lastLoadedStore.current=storeId;
       setError(warning);
     }catch(e){
@@ -819,7 +825,8 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     }catch(error){setError((error as Error).message);}
     finally{setBulkCariBusy(false);}
   };
-  const matchingProducts=useMemo(()=>selectDukkanProducts(rows,productToolbar),[rows,productToolbar]);
+  const categoryRows=useMemo(()=>rows.filter(row=>row._source==="dukkan"&&String(row.store_id)===storeId),[rows,storeId]);
+  const matchingProducts=useMemo(()=>selectDukkanProducts(selectedCategory?categoryRows.filter(row=>categoryKey(row.category)===selectedCategory.key):rows,productToolbar),[rows,categoryRows,selectedCategory,productToolbar]);
   const pagedProducts=useMemo(()=>paginateDukkanProducts(matchingProducts,productToolbar.page,productToolbar.pageSize),[matchingProducts,productToolbar.page,productToolbar.pageSize]);
   const tableRows=section==="products"?pagedProducts.rows:displayed;
   const typeLabel:Record<string,string>={sale:"Satış",purchase:"Alış",sale_return:"Satış İadesi",purchase_return:"Alış İadesi",received:"Alınan",issued:"Verilen",pending:"Bekliyor",settled:"Tahsil/Ödendi",bounced:"Karşılıksız",cancelled:"İptal"};
@@ -834,7 +841,10 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
         {showNewStore&&<form onSubmit={createStore} className={softCard+" mb-4 flex flex-wrap gap-2"}><input className={inputClass+" flex-1"} placeholder="Yeni mağaza adı" required value={newStoreName} onChange={e=>setNewStoreName(e.target.value)}/><button className={buttonClass} disabled={busy}>Oluştur</button></form>}
         {!storeId?<div className={softCard+" text-center"}><Building2 className="mx-auto mb-3 text-slate-400" size={34}/><h2 className="font-bold">Henüz erişilebilir mağaza yok</h2><p className="mt-2 text-sm text-slate-500">Çalışkan Admin yöneticisi mağaza oluşturup kullanıcıları mağazaya atayabilir.</p>{embeddedProductCreate&&<button type="button" onClick={embeddedProductCreate.onCancel} className="mt-4 rounded-xl border bg-white px-4 py-2 text-sm font-bold">Ürün Seçimine Dön</button>}</div>:<>
           <WorkspaceLayout selected={section}
+            showCategories={section==="products"&&showCategories}
+            onCategories={embeddedProductCreate?undefined:()=>{setSection("products");setShowCategories(true);setSelectedCategory(null);setSelectedProductIds(new Set());if(standaloneProductCreate||standaloneSalesCreate)navigate("/dukkan?tab=products&view=categories&storeId="+encodeURIComponent(storeId));}}
             onSelect={next=>{
+              setShowCategories(false);setSelectedCategory(null);
               if(standaloneProductCreate){
                 setSection(next);
                 navigate("/dukkan?tab="+next+"&storeId="+encodeURIComponent(storeId));
@@ -844,7 +854,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
           {section==="overview"&&<div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
              {([{title:"Yeni Satış",subtitle:"Hızlı fatura oluştur",icon:ReceiptText,key:"sales"},{title:"Ürün Yönetimi",subtitle:"Stok kartlarına eriş",icon:Package,key:"products"},
                {title:"Cari Hesaplar",subtitle:"Tahsilat ve alacaklar",icon:Users,key:"parties"},{title:"Rapor Merkezi",subtitle:"İşletme performansı",icon:BarChart3,key:"reports"}] as const)
-              .filter(item=>!cashier||["sales","parties"].includes(item.key)).map(action=><button key={action.key} onClick={()=>{setSection(action.key);setShowForm(false);}}
+              .filter(item=>!cashier||["sales","parties"].includes(item.key)).map(action=><button key={action.key} onClick={()=>{setShowCategories(false);setSelectedCategory(null);setSection(action.key);setShowForm(false);}}
                className="group flex items-center gap-3 rounded-[22px] border border-[#e2eaf5] bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-sky-200 hover:shadow-md">
                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#e9f3ff] text-[#145595]"><action.icon size={20}/></span>
                <span className="min-w-0 flex-1"><strong className="block text-sm font-bold text-[#102a4a]">{action.title}</strong><span className="mt-0.5 block text-[11px] text-slate-500">{action.subtitle}</span></span>
@@ -923,7 +933,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
               <p className="mt-4 text-xs leading-6 text-slate-600">Personel yetkileri yalnızca seçili mağaza için geçerlidir. Süper yönetici ise tüm Çalışkan Admin modüllerine erişebilen yüksek yetkili bir hesaptır.</p>
             </div>
           </div>}
-          {section!=="settings"&&<div className={softCard}>
+          {section==="products"&&showCategories&&!standaloneProductCreate?<DukkanProductCategories key={storeId} rows={categoryRows} loading={categoryDataStore!==storeId} onAll={()=>{setShowCategories(false);setSelectedCategory(null);setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}} onSelect={(key,name)=>{setSelectedCategory({key,name});setShowCategories(false);setSelectedProductIds(new Set());setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}}/>:section!=="settings"&&<div className={softCard}>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#277ab5]">YÖNETİM MODÜLÜ</span>
@@ -1221,9 +1231,10 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                 ürün
               </span>
             </div>}
+            {section==="products"&&!standaloneProductCreate&&selectedCategory&&<div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-[#174777]"><span><strong>Kategori:</strong> {selectedCategory.name} · {matchingProducts.length} ürün</span><div className="flex gap-3"><button type="button" className="text-xs font-bold underline" onClick={()=>{setShowCategories(true);setSelectedCategory(null);setSelectedProductIds(new Set());}}>Kategorilere Dön</button><button type="button" className="text-xs font-bold underline" onClick={()=>{setSelectedCategory(null);setSelectedProductIds(new Set());changeToolbar({page:1});}}>Tüm Ürünler</button></div></div>}
             {section==="products"&&!standaloneProductCreate&&<DukkanProductToolbar value={productToolbar} onChange={changeToolbar}
               onClear={()=>setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR})}
-              page={pagedProducts} totalProducts={rows.length}/>}
+              page={pagedProducts} totalProducts={selectedCategory?categoryRows.filter(row=>categoryKey(row.category)===selectedCategory.key).length:rows.length}/>}
             {section==="products"&&!standaloneProductCreate&&canManage&&<DukkanImageRecovery base={base}
               onChanged={()=>{setNotice("Ürün görseli güncellendi, fiyat ve stok korunuyor.");setRefresh(v=>v+1);}}/>}
             {section==="products"&&!standaloneProductCreate&&canManage&&<div aria-label="Toplu ürün işlemleri"
