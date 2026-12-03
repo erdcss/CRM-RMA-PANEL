@@ -4,7 +4,7 @@ import {Search,ChevronDown,Check,Package,Users,X,ImageOff,ChevronLeft,ChevronRig
 
 import {DukkanPartyProductHistory} from "./dukkan-party-product-history";
 
-const ProductCreate=lazy(()=>import("@/pages/dukkan"));
+const ProductCreate=lazy(()=>import("@/pages/dukkan").then(module=>({default:module.DukkanWorkspace})));
 
 type Entry=Record<string,any>;
 type Props={kind:"product"|"party";items:Entry[];value:string;onChange:(value:string)=>void;disabled?:boolean;className?:string;priceKind?:"sale"|"purchase";storeId?:string;partyId?:string;onRefreshProducts?:()=>Promise<void>};
