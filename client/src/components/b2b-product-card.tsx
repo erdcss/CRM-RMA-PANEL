@@ -26,7 +26,7 @@ export function B2BProductCard({
     inFlight.current=true;setBusy(true);
     try{
       const item=await quickAddB2BOrder(product);
-      toast({title:"Siparişlere eklendi",description:item.name+" · "+item.quantity+" koli · "+(item.quantity*item.pack)+" adet",className:"border-emerald-300 bg-white text-slate-950",duration:3000});
+      toast({title:"Siparişlere eklendi",productImage:item.image,description:item.name+" · "+item.quantity+" koli · "+(item.quantity*item.pack)+" adet",className:"border-emerald-300 bg-white text-slate-950",duration:3000});
       try{trackMetaEvent("AddToCart",{content_ids:[item.id],content_type:"product",currency:"TRY",contents:[{id:item.id,quantity:item.quantity}],value:item.price*item.pack*item.quantity});}catch{/* Analytics never changes cart outcome. */}
     }catch(error){toast({title:"Siparişlere eklenemedi",description:error instanceof Error?error.message:"Lütfen tekrar deneyin.",variant:"destructive"});}
     finally{inFlight.current=false;setBusy(false);}

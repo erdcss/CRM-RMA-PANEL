@@ -424,7 +424,7 @@ export default function B2BProductPage() {
                               contents:[{id:String(product.id),quantity:effectiveQuantity}],
                               ...(Number(product.price)>0?{value:Number(product.price)*effectiveQuantity}:{})
                             });
-                            toast({title:"Siparişlere eklendi",description:product.name + " · " + effectiveQuantity + " koli"});
+                            toast({title:"Siparişlere eklendi",productImage:image,description:product.name + " · " + effectiveQuantity + " koli"});
                           } catch (error) {
                             toast({title:"Siparişlere eklenemedi",description:error instanceof Error ? error.message : "Lütfen tekrar deneyin.",variant:"destructive"});
                           } finally { setBusy(false); }
@@ -449,6 +449,7 @@ export default function B2BProductPage() {
                         });
                         toast({
                           title: "Siparişlere eklendi",
+                          productImage: image,
                           description: `${product.name || "Ürün"} · ${effectiveQuantity} koli · ${effectiveQuantity * pack} adet`,
                         });
                       }}
