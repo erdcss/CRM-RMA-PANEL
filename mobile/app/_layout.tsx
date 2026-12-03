@@ -21,6 +21,7 @@ import { requestMetaEventsConsentOnce } from '@/lib/meta-app-events';
 import { initializeTikTokIfConsented } from '@/lib/tiktok-app-events';
 import { configureStoreNearby, isStoreNearbyEnabled, stopStoreNearby } from '@/lib/store-geofence';
 import { trackMobilePresence } from '@/lib/customer-insights';
+import { clearOrderWidget, refreshOrderWidget, homeWidgetsAvailable } from '@/lib/ios-home-widgets';
 
 // Prevent the native iOS launch artwork from being dismissed before the
 // admin-managed runtime splash has finished downloading and rendering.
@@ -75,6 +76,19 @@ function AppContent() {
       .catch(error=>console.warn('[push] Previous tap unavailable',error));
     return ()=>subscription.remove();
   },[]);
+
+  useEffect(() => {
+    if (!homeWidgetsAvailable || loading) return;
+    const id = session?.user?.role === 'b2b_customer' && session.user.isActive && !session.user.mustChangePassword ? String(session.user.id) : null;
+    if (!id) { void clearOrderWidget().catch(() => undefined); return; }
+    const refresh = () => {
+      if (AppState.currentState === 'active') void refreshOrderWidget(id).catch(() => undefined);
+    };
+    refresh();
+    const timer = setInterval(refresh, 300000);
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
+    return () => { clearInterval(timer); subscription.remove(); };
+  }, [loading,session?.user?.id,session?.user?.role,session?.user?.isActive,session?.user?.mustChangePassword]);
 
   // End any active geofence as soon as a customer signs out.
   useEffect(() => {
