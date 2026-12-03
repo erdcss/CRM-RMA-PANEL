@@ -1,18 +1,36 @@
 import { Link } from "wouter";
+import {useRef,useState} from "react";
+import {toast} from "@/hooks/use-toast";
+import {quickAddB2BOrder} from "@/lib/b2b-quick-order";
+import {trackMetaEvent} from "@/lib/meta-pixel";
 import { B2BNewArrivalBadge } from "@/components/b2b-new-arrival-badge";
 import { B2BTimedOffer } from "@/components/b2b-timed-offer";
-import { BadgeCheck, Ban, Package, PackageX } from "lucide-react";
+import { BadgeCheck, Ban, Package, PackageX, ShoppingBag, Loader2 } from "lucide-react";
 import { type UnifiedB2BProduct, unifiedProductHref } from "@/lib/b2b-marketplace-products";
 
 export function B2BProductCard({
   product,
   loggedIn,
   showPrice = true,
+  quickOrder = false,
 }: {
   product: UnifiedB2BProduct;
   loggedIn: boolean;
   showPrice?: boolean;
+  quickOrder?: boolean;
 }) {
+  const [busy,setBusy]=useState(false);
+  const inFlight=useRef(false);
+  const add=async()=>{
+    if(inFlight.current||!loggedIn)return;
+    inFlight.current=true;setBusy(true);
+    try{
+      const item=await quickAddB2BOrder(product);
+      toast({title:"Siparişlere eklendi",description:item.name+" · "+item.quantity+" koli · "+(item.quantity*item.pack)+" adet",className:"border-emerald-300 bg-white text-slate-950",duration:3000});
+      try{trackMetaEvent("AddToCart",{content_ids:[item.id],content_type:"product",currency:"TRY",contents:[{id:item.id,quantity:item.quantity}],value:item.price*item.pack*item.quantity});}catch{/* Analytics never changes cart outcome. */}
+    }catch(error){toast({title:"Siparişlere eklenemedi",description:error instanceof Error?error.message:"Lütfen tekrar deneyin.",variant:"destructive"});}
+    finally{inFlight.current=false;setBusy(false);}
+  };
   const image = product.image_data || product.image_url || (Array.isArray(product.images) ? product.images[0] : null);
   const visiblePrice = showPrice && loggedIn && product.price !== null && product.price !== undefined;
   const hasCampaign = visiblePrice && product.original_price != null && Number(product.original_price) > Number(product.price);
@@ -29,10 +47,11 @@ export function B2BProductCard({
     : "ÇALIŞKAN";
 
   return (
+    <div className={quickOrder?"group flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-shadow hover:border-amber-300 hover:shadow-md sm:rounded-2xl":"h-full min-w-0"}>
     <Link
       href={unifiedProductHref(product)}
       aria-label={`${product.name || "Ürün"}${cannotOrder ? soldOut ? " - Stoklar tükenmiştir" : " - Sipariş için yeterli stok yok" : ""}`}
-      className={`group block h-full min-w-0 overflow-hidden rounded-xl border bg-white shadow-sm transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-amber-400/40 sm:rounded-2xl ${
+      className={quickOrder?"block min-w-0 flex-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400":`group block h-full min-w-0 overflow-hidden rounded-xl border bg-white shadow-sm transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-amber-400/40 sm:rounded-2xl ${
         cannotOrder ? "border-slate-200 hover:border-rose-200" : "border-slate-200 hover:border-amber-300 hover:shadow-md"
       }`}
     >
@@ -89,5 +108,9 @@ export function B2BProductCard({
         </div>
       </article>
     </Link>
+    {quickOrder&&<div className="grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none [@media(hover:hover)_and_(pointer:fine)]:grid-rows-[0fr] [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:grid-rows-[1fr] [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-focus-within:grid-rows-[1fr] [@media(hover:hover)_and_(pointer:fine)]:group-focus-within:opacity-100">
+      <div className="min-h-0 overflow-hidden"><div className="px-2 pb-2 sm:px-3 sm:pb-3">{loggedIn?<button type="button" disabled={busy||cannotOrder||!visiblePrice||!(Number(product.price)>0)} onClick={()=>void add()} aria-label={(product.name||"Ürün")+" siparişlere ekle"} className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-[#ffcc00] px-2 py-2 text-center text-[11px] font-extrabold text-slate-950 transition-colors hover:bg-[#efbc00] focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-900 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 sm:text-xs">{busy?<Loader2 className="h-4 w-4 shrink-0 animate-spin"/>:<ShoppingBag className="h-4 w-4 shrink-0"/>}{busy?"Ekleniyor…":cannotOrder?"Stok yetersiz":"Siparişlere Ekle"}</button>:<Link href="/uye-girisi" className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-[#ffcc00] px-2 py-2 text-center text-[11px] font-extrabold text-slate-950 hover:bg-[#efbc00] sm:text-xs"><ShoppingBag className="h-4 w-4 shrink-0"/> Sipariş için giriş yapın</Link>}</div></div>
+    </div>}
+    </div>
   );
 }

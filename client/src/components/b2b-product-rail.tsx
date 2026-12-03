@@ -19,12 +19,13 @@ const MANUAL_SCROLL_PAUSE_MS = 8000;
  * viewport (never scroll the whole document). Other rails remain unchanged.
  */
 function B2BProductGrid({
-  products, loggedIn, title, autoScroll = false,
+  products, loggedIn, title, autoScroll = false, quickOrder = false,
 }: {
   products: UnifiedB2BProduct[];
   loggedIn: boolean;
   title?: string;
   autoScroll?: boolean;
+  quickOrder?: boolean;
 }) {
   const canAutoScroll = autoScroll && products.length > 2;
   const pageSize = canAutoScroll ? AUTO_SCROLL_PAGE_SIZE : PAGE_SIZE;
@@ -284,7 +285,7 @@ function B2BProductGrid({
         >
           {products.slice(0, visibleCount).map(product => (
             <div key={String(product.id)} className="min-w-0 w-full">
-              <B2BProductCard product={product} loggedIn={loggedIn} />
+              <B2BProductCard product={product} loggedIn={loggedIn} quickOrder={quickOrder} />
             </div>
           ))}
         </div>
@@ -307,10 +308,10 @@ function B2BProductGrid({
   );
 }
 
-export function B2BProductRail(props: {products: UnifiedB2BProduct[]; loggedIn:boolean; title?:string; autoScroll?:boolean}) {
+export function B2BProductRail(props: {products: UnifiedB2BProduct[]; loggedIn:boolean; title?:string; autoScroll?:boolean; quickOrder?:boolean}) {
   return props.autoScroll ? <HorizontalProducts {...props}/> : <B2BProductGrid {...props}/>;
 }
-function HorizontalProducts({products,loggedIn,title}: {products:UnifiedB2BProduct[];loggedIn:boolean;title?:string}) {
+function HorizontalProducts({products,loggedIn,title,quickOrder}: {products:UnifiedB2BProduct[];loggedIn:boolean;title?:string;quickOrder?:boolean}) {
   const rail = useRef<HTMLDivElement>(null);
   const pauseUntil = useRef(0);
   const [playing,setPlaying] = useState(true);
@@ -350,7 +351,7 @@ function HorizontalProducts({products,loggedIn,title}: {products:UnifiedB2BProdu
       <button type="button" aria-label="Sonraki ürün" onClick={()=>{pause();move(1);}} className="rounded-lg border bg-white px-3 py-2 text-sm">›</button>
     </div>
     <div ref={rail} role="region" aria-label={title||"Ürün sliderı"} onTouchStart={pause} onPointerDown={pause} onWheel={pause} className="relative flex min-w-0 snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {products.map((product,index)=><div key={String(product.id)+"-"+index} className="w-[calc((100%-8px)/2)] min-w-0 shrink-0 snap-start sm:w-[calc((100%-16px)/3)] lg:w-[calc((100%-24px)/4)] xl:w-[calc((100%-32px)/5)]"><B2BProductCard product={product} loggedIn={loggedIn}/></div>)}
+      {products.map((product,index)=><div key={String(product.id)+"-"+index} className="w-[calc((100%-8px)/2)] min-w-0 shrink-0 snap-start sm:w-[calc((100%-16px)/3)] lg:w-[calc((100%-24px)/4)] xl:w-[calc((100%-32px)/5)]"><B2BProductCard product={product} loggedIn={loggedIn} quickOrder={quickOrder}/></div>)}
     </div>
   </div>;
 }

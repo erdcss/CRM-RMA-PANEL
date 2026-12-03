@@ -1,3 +1,4 @@
+import { useLocation } from "wouter"
 import { useToast } from "@/hooks/use-toast"
 import {
   Toast,
@@ -10,6 +11,8 @@ import {
 
 export function Toaster() {
   const { toasts } = useToast()
+  const [location] = useLocation()
+  const isCategory = location.startsWith("/kategori/")
 
   return (
     <ToastProvider duration={3000}>
@@ -27,7 +30,7 @@ export function Toaster() {
           </Toast>
         )
       })}
-      <ToastViewport />
+      <ToastViewport className={isCategory ? "!bottom-auto !top-[max(1rem,env(safe-area-inset-top))]" : undefined} />
     </ToastProvider>
   )
 }
