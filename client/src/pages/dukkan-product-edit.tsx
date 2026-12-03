@@ -41,10 +41,12 @@ async function request(path:string, options?:RequestInit){
 }
 
 /** A dedicated, deep-linkable Dükkan editor that returns to the previous product list. */
-export default function DukkanProductEdit({id}:{id:string}){
+type EmbeddedProductEdit={storeId:string;onSaved:(name:string)=>void;onCancel:(changed:boolean)=>void};
+export default function DukkanProductEdit({id}:{id:string}){return <DukkanProductEditor id={id}/>;}
+export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedProductEdit}){
   const [,navigate]=useLocation();
   const query=new URLSearchParams(window.location.search);
-  const storeId=query.get("storeId")||"";
+  const storeId=embedded?.storeId||query.get("storeId")||"";
   const [data,setData]=useState<Product|null>(null);
   const [fields,setFields]=useState<Fields>(EMPTY);
   const [images,setImages]=useState<string[]>([]);
@@ -60,6 +62,7 @@ export default function DukkanProductEdit({id}:{id:string}){
   const [stockNote,setStockNote]=useState("Ürün kartından stok girişi");
   const [addingStock,setAddingStock]=useState(false);
   const stockInFlight=useRef(false);
+  const changedStock=useRef(false);
   const stockRequestKey=useRef<string|null>(null);
   const [draggingImages,setDraggingImages]=useState(false);
   const [processingImages,setProcessingImages]=useState(false);
@@ -68,6 +71,8 @@ export default function DukkanProductEdit({id}:{id:string}){
   const imageFileInput=useRef<HTMLInputElement|null>(null);
 
   const back=()=>{
+    if(saving||addingStock||processingImages||stockInFlight.current||imageInFlight.current)return;
+    if(embedded){embedded.onCancel(changedStock.current);return;}
     let previous="";
     try{
       const stored=JSON.parse(sessionStorage.getItem("dukkan:last-product-list")||"null");
@@ -216,6 +221,7 @@ export default function DukkanProductEdit({id}:{id:string}){
           }),
         }
       );
+      changedStock.current=true;
       setData(current=>current?{...current,stock:saved.stock}:current);
       setStockToAdd("");
       stockRequestKey.current=null;
@@ -227,7 +233,7 @@ export default function DukkanProductEdit({id}:{id:string}){
   };
 
   const submit=async(e:FormEvent)=>{
-    e.preventDefault();if(!data||saving)return;
+    e.preventDefault();if(embedded)e.stopPropagation();if(!data||saving||addingStock||stockInFlight.current)return;
     setSaving(true);setError("");setNotice("");
     try{
       if(processingImages||imageInFlight.current)throw new Error("Görseller yüklenirken ürün kaydedilemez.");
@@ -249,8 +255,13 @@ export default function DukkanProductEdit({id}:{id:string}){
         }),
       });
       setNotice("Ürün kaydedildi. Çalışkan B2B bağlantısı güncellendi.");
-      // Return to the same listing rather than showing the editor inline.
-      back();
+      if(embedded)embedded.onSaved(fields.name);
+      else { /* preserve existing list-return navigation after saving */
+        let previous="";
+        try{const stored=JSON.parse(sessionStorage.getItem("dukkan:last-product-list")||"null");if(stored?.storeId===storeId&&typeof stored?.route==="string"&&/^\/dukkan(?:\?[^#]*)?$/.test(stored.route))previous=stored.route;
+          sessionStorage.setItem("dukkan:return-to-products",storeId);if(previous)sessionStorage.setItem("dukkan:restore-scroll","1");}catch{/* fallback */}
+        navigate(previous||"/dukkan?tab=products&storeId="+encodeURIComponent(storeId));
+      }
     }catch(e){setError((e as Error).message);}
     finally{setSaving(false);}
   };
@@ -263,11 +274,11 @@ export default function DukkanProductEdit({id}:{id:string}){
         required={required} value={fields[name]} onChange={e=>update(name,e.target.value)}/>
     </label>;
 
-  return <main className="h-full min-h-0 overflow-y-auto bg-[#f3f7fc] text-[#142b4e]">
-    <div className="mx-auto max-w-[1220px] px-4 py-6 sm:px-8 sm:py-8">
+  return <main className={embedded?"bg-[#f3f7fc] text-[#142b4e]":"h-full min-h-0 overflow-y-auto bg-[#f3f7fc] text-[#142b4e]"}>
+    <div className={embedded?"p-3 sm:p-5":"mx-auto max-w-[1220px] px-4 py-6 sm:px-8 sm:py-8"}>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <button type="button" onClick={back} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-[#17385f] shadow-sm hover:bg-slate-50">
-          <ArrowLeft size={19}/> Geri Dön
+        <button type="button" onClick={back} disabled={saving||addingStock||processingImages} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-[#17385f] shadow-sm hover:bg-slate-50">
+          <ArrowLeft size={19}/> {embedded?"Ürün Seçimine Dön":"Geri Dön"}
         </button>
         <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500">
           <ShieldCheck size={17}/> Çalışkan Dükkân · Ürün Yönetimi
@@ -461,7 +472,7 @@ export default function DukkanProductEdit({id}:{id:string}){
             </label>
           </section>
           <div className="flex flex-wrap justify-end gap-3 pb-12">
-            <button type="button" onClick={back} className="rounded-xl border border-slate-200 bg-white px-6 py-3 text-sm font-bold">Vazgeç</button>
+            <button type="button" onClick={back} disabled={saving||addingStock||processingImages} className="rounded-xl border border-slate-200 bg-white px-6 py-3 text-sm font-bold">Vazgeç</button>
             <button disabled={saving||processingImages||addingStock} type="submit"
               className="inline-flex items-center gap-2 rounded-xl bg-[#122a51] px-6 py-3 text-sm font-bold text-white hover:bg-[#1c4b83] disabled:opacity-50">
               {saving?<Save size={18}/>:<Check size={18}/>} {saving?"Kaydediliyor…":"Değişiklikleri Kaydet"}
