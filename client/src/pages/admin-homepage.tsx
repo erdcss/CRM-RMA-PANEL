@@ -313,6 +313,7 @@ export default function AdminHomepage() {
             uploadRefreshGif={file=>{void uploadMedia(file,id=>setRefreshAnimationImageId(id));}}
             removeRefreshGif={()=>setRefreshAnimationImageId('')}
             header={homeHeader} onHeaderChange={setHomeHeader} products={productOptions}
+            productsLoading={productsLoading} productsError={productsError} onRetryProducts={()=>void refetchProducts()}
             uploadBrandLogo={(file,ready)=>{void uploadMedia(file,ready);}}
             uploadActionIcon={(slot,file)=>{void uploadMedia(file,id=>publishActionIcon(slot,id),undefined,true);}}
             uploadFlashBanner={file=>{void uploadMedia(file,id=>setHomeSections(current=>current.map(section=>section.id==="flash"?{...section,flashBannerImageId:id}:section)),"mobile_banner");}}
