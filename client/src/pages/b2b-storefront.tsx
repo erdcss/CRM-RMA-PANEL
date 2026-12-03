@@ -39,8 +39,10 @@ async function loadSession(): Promise<SessionUser | null> {
 
 async function loadProducts(): Promise<UnifiedB2BProduct[]> {
   const response = await fetch("/api/b2b/products?compact=1", { credentials: "include" });
-  if (!response.ok) return [];
-  return response.json();
+  if (!response.ok) throw new Error("Toptan ürünler yüklenemedi");
+  const result: unknown = await response.json();
+  if (!Array.isArray(result)) throw new Error("Toptan ürün yanıtı geçersiz");
+  return result as UnifiedB2BProduct[];
 }
 
 async function loadVerifiedStores(): Promise<VerifiedStore[]> {
@@ -53,7 +55,7 @@ async function loadVerifiedStores(): Promise<VerifiedStore[]> {
 export default function B2BStorefront() {
   const [query, setQuery] = useState("");
   const [catalogNow, setCatalogNow] = useState(() => Date.now());
-  const { data: session } = useQuery({
+  const { data: session, isPending: sessionPending, isError: sessionError } = useQuery({
     queryKey: ["/api/auth/me"],
     queryFn: loadSession,
     retry: false,
@@ -63,13 +65,13 @@ export default function B2BStorefront() {
     session?.role === "b2b_customer" &&
     session?.isActive === true;
 
-  const { data: ownProducts = [], isLoading: loadingOwn } = useQuery({
+  const { data: ownProducts = [], isPending: ownPending, isError: ownError } = useQuery({
     queryKey: ["/api/b2b/products", loggedIn ? session?.id : "guest"],
     queryFn: loadProducts,
     enabled: session !== undefined,
     staleTime: 30_000,
   });
-  const { data: supplierProducts = [], isLoading: loadingSuppliers } = useQuery({
+  const { data: supplierProducts = [], isPending: suppliersPending, isError: suppliersError } = useQuery({
     queryKey: ["/api/marketplace/products", loggedIn ? "member" : "guest"],
     queryFn: loadApprovedSupplierProducts,
     enabled: session !== undefined,
@@ -87,7 +89,9 @@ export default function B2BStorefront() {
     refetchInterval:30_000,
     staleTime:10_000,
   });
-  const isLoading = loadingOwn || loadingSuppliers;
+  // Disabled product queries are pending, but not fetching, until the session check settles.
+  const isLoading = sessionPending || (session !== undefined && (ownPending || suppliersPending));
+  const catalogFailed = (session === undefined && sessionError) || ownError || suppliersError;
   // Move newly-added products to wholesale exactly after their 24-hour window,
   // even while the homepage remains open.
   useEffect(() => {
@@ -191,12 +195,14 @@ export default function B2BStorefront() {
               <div className="min-w-0">
                 <p className="text-[10px] font-black uppercase tracking-widest text-amber-700">Çalışkan B2B · Ürün arama</p>
                 <h1 id="search-results-title" className="mt-1 break-words text-lg font-black text-slate-950 sm:text-xl">Arama Sonuçları</h1>
-                <p role="status" className="mt-1 break-words text-xs text-slate-600">{isLoading ? "Ürünler aranıyor…" : `${catalogProducts.length} ürün bulundu`} · “{query.trim()}”</p>
+                <p role="status" className="mt-1 break-words text-xs text-slate-600">{isLoading ? "Ürünler aranıyor…" : catalogFailed && catalogProducts.length === 0 ? "Ürünler yüklenemedi" : `${catalogProducts.length} ürün bulundu`} · “{query.trim()}”</p>
               </div>
               <button type="button" onClick={() => setQuery("")} className="shrink-0 rounded-lg bg-[#ffcc00] px-3 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-950">Temizle</button>
             </div>
             {isLoading ? <div className="rounded-xl border bg-white p-8 text-center text-sm text-slate-500" role="status">Ürünler yükleniyor…</div> : catalogProducts.length ? (
               <B2BProductRail products={catalogProducts} loggedIn={loggedIn} title="Arama Sonuçları" />
+            ) : catalogFailed ? (
+              <div className="rounded-xl border bg-white p-8 text-center text-sm text-slate-500" role="status">Arama sonuçları yüklenemedi. Lütfen tekrar deneyin.</div>
             ) : (
               <div className="rounded-2xl border border-amber-200 bg-white p-8 text-center">
                 <Search className="mx-auto h-10 w-10 text-amber-500" aria-hidden="true"/>
@@ -244,12 +250,12 @@ export default function B2BStorefront() {
             ) : null}
           </div>
           {isLoading ? (
-            <div className="rounded-2xl border bg-white p-6 text-center text-sm text-slate-500">Yeni gelen ürünler yükleniyor…</div>
+            <div className="rounded-2xl border bg-white p-6 text-center text-sm text-slate-500" role="status">Yeni gelen ürünler yükleniyor…</div>
           ) : newArrivals.length > 0 ? (
             <B2BProductRail products={newArrivals} loggedIn={loggedIn} title="Yeni Gelen Ürünler" autoScroll />
           ) : (
             <div className="rounded-xl border border-slate-200 bg-white px-5 py-6 text-sm text-slate-500">
-              {query.trim() ? "Aramanızla eşleşen yeni ürün bulunmuyor." : "Son 24 saatte eklenen yeni ürün bulunmuyor."}
+              {catalogFailed ? "Yeni gelen ürünler yüklenemedi. Lütfen tekrar deneyin." : "Son 24 saatte eklenen yeni ürün bulunmuyor."}
             </div>
           )}
         </section>
@@ -290,7 +296,9 @@ export default function B2BStorefront() {
         </div>
 
         {isLoading ? (
-          <div className="rounded-2xl border bg-white p-10 text-center text-slate-500">Ürünler yükleniyor…</div>
+          <div className="rounded-2xl border bg-white p-10 text-center text-slate-500" role="status">Ürünler yükleniyor…</div>
+        ) : catalogFailed && catalogProducts.length === 0 ? (
+          <div className="rounded-2xl border bg-white p-10 text-center text-slate-500" role="status">Toptan ürünler yüklenemedi. Lütfen tekrar deneyin.</div>
         ) : catalogProducts.length === 0 ? (
           <div className="rounded-2xl border bg-white p-10 text-center">
             <Package className="mx-auto h-10 w-10 text-slate-300" />
