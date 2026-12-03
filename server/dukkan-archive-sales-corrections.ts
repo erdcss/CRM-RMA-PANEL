@@ -28,7 +28,6 @@ export async function correctArchivedSalesInvoice(c:PoolClient,input:ArchivedSal
   if(!result.rowCount)error("Bu mağazada arşiv faturası bulunamadı",404);
   const invoice=result.rows[0];
   if(!["sale","purchase"].includes(invoice.kind))error("Desteklenmeyen arşiv belge türü",403);
-  if(action==="delete"&&invoice.kind!=="sale")error("Alış arşivi bu işlemle silinemez",403);
   if(invoice.voided_at)error("Silinmiş arşiv faturası değiştirilemez");
   if(Number(invoice.revision)!==expectedRevision)error("Arşiv belgesi başka bir kullanıcı tarafından güncellendi. Sayfayı yenileyin.");
   if(action==="edit"&&!input.changes)error("Düzenlenecek alanlar eksik",400);
