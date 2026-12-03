@@ -99,6 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       verifyTaxNumber: (taxNumber) => localAuth.verifyTaxNumber(taxNumber),
       forgotPassword: (email) => localAuth.forgotPassword(email),
       async signOut() {
+        await clearOrderWidget().catch(() => undefined);
         // Keep the push-token association only for explicit admin campaigns.
         // Normal account notifications must not expose sensitive details
         // when this device has been signed out.
@@ -108,6 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await clearOrderWidget().catch(() => undefined);
       },
       async deleteAccount() {
+        await clearOrderWidget().catch(() => undefined);
         await rmaApi.deleteAccount();
         await localAuth.signOut();
         setSession(null);
