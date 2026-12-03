@@ -890,6 +890,45 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
     }
   });
 
+  // Separate web-only selection: existing homepage/mobile category settings stay intact.
+  const webCategoryKey=(value:unknown)=>String(value??"").normalize("NFKC").trim().replace(/\s+/g," ").toLocaleLowerCase("tr-TR");
+  const webCategoryOptions=async()=>{
+    if(!pool)throw Error("Veritabanı bağlantısı yok");
+    await ensurePrivateProductSchema();
+    const result=await pool.query("SELECT DISTINCT TRIM(category) AS category FROM b2b_products WHERE is_active=TRUE AND assigned_customer_id IS NULL AND COALESCE(TRIM(category),'')<>'' ORDER BY TRIM(category)");
+    const names=new Map<string,string>();
+    for(const row of result.rows){const key=webCategoryKey(row.category);if(key&&!names.has(key))names.set(key,String(row.category).trim().replace(/\s+/g," "));}
+    return names;
+  };
+  const readWebCategorySelection=async(options:Map<string,string>)=>{
+    if(!pool)throw Error("Veritabanı bağlantısı yok");
+    const result=await pool.query("SELECT value FROM platform_settings WHERE key='b2b_web_featured_categories'");
+    let saved:unknown;try{saved=JSON.parse(String(result.rows[0]?.value||"[]"));}catch{saved=[];}
+    const keys=Array.isArray(saved)?[...new Set(saved.filter((v):v is string=>typeof v==="string").map(webCategoryKey))]:[];
+    return keys.filter(k=>options.has(k)).map(k=>options.get(k)!);
+  };
+  app.get("/api/public/web-featured-categories",async(_req,res)=>{
+    res.setHeader("Cache-Control","no-store, max-age=0");
+    try{return res.json({categories:await readWebCategorySelection(await webCategoryOptions())});}
+    catch{return res.status(503).json({error:"Vitrin kategorileri yüklenemedi"});}
+  });
+  app.get("/api/admin/web-featured-categories",requireAdmin,async(_req,res)=>{
+    res.setHeader("Cache-Control","no-store");
+    try{const options=await webCategoryOptions();return res.json({categories:await readWebCategorySelection(options),available:[...options.values()]});}
+    catch{return res.status(503).json({error:"Vitrin ayarları yüklenemedi"});}
+  });
+  app.put("/api/admin/web-featured-categories",requireAdmin,async(req,res)=>{
+    if(!pool)return res.status(503).json({error:"Veritabanı bağlantısı yok"});
+    const input=req.body?.categories;
+    if(!Array.isArray(input)||input.length>50||input.some(v=>typeof v!=="string"||!v.trim()||v.length>250))return res.status(400).json({error:"En fazla 50 geçerli kategori seçin."});
+    try{
+      const options=await webCategoryOptions(),keys=[...new Set<string>(input.map(webCategoryKey))];
+      if(keys.some(key=>!options.has(key)))return res.status(400).json({error:"Yalnız herkese açık aktif B2B ürünü bulunan kategoriler yayınlanabilir."});
+      await pool.query("INSERT INTO platform_settings(key,value,updated_at) VALUES ('b2b_web_featured_categories',$1,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[JSON.stringify(keys)]);
+      return res.json({categories:keys.map(k=>options.get(k)!),available:[...options.values()]});
+    }catch{return res.status(500).json({error:"Vitrin ayarları kaydedilemedi"});}
+  });
+
   app.get("/api/public/homepage", async (_req, res) => {
     try {
       const config = await homepageConfig();
