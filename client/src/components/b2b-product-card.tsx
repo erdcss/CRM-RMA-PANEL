@@ -5,7 +5,7 @@ import {quickAddB2BOrder} from "@/lib/b2b-quick-order";
 import {trackMetaEvent} from "@/lib/meta-pixel";
 import { B2BNewArrivalBadge } from "@/components/b2b-new-arrival-badge";
 import { B2BTimedOffer } from "@/components/b2b-timed-offer";
-import { BadgeCheck, Ban, Package, PackageX, ShoppingBag, CheckCircle2, Loader2 } from "lucide-react";
+import { BadgeCheck, Ban, Package, PackageX, ShoppingBag, Loader2 } from "lucide-react";
 import { type UnifiedB2BProduct, unifiedProductHref } from "@/lib/b2b-marketplace-products";
 
 export function B2BProductCard({
@@ -26,7 +26,7 @@ export function B2BProductCard({
     inFlight.current=true;setBusy(true);
     try{
       const item=await quickAddB2BOrder(product);
-      toast({title:<span className="flex items-center gap-2"><CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600"/> Siparişlere eklendi</span>,description:item.name+" · "+item.quantity+" koli · "+(item.quantity*item.pack)+" adet",className:"border-emerald-300 bg-white text-slate-950",duration:3000});
+      toast({title:"Siparişlere eklendi",description:item.name+" · "+item.quantity+" koli · "+(item.quantity*item.pack)+" adet",className:"border-emerald-300 bg-white text-slate-950",duration:3000});
       try{trackMetaEvent("AddToCart",{content_ids:[item.id],content_type:"product",currency:"TRY",contents:[{id:item.id,quantity:item.quantity}],value:item.price*item.pack*item.quantity});}catch{/* Analytics never changes cart outcome. */}
     }catch(error){toast({title:"Siparişlere eklenemedi",description:error instanceof Error?error.message:"Lütfen tekrar deneyin.",variant:"destructive"});}
     finally{inFlight.current=false;setBusy(false);}
