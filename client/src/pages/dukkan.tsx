@@ -1,3 +1,4 @@
+import {groupedCategoryName} from "@shared/category-grouping";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent, FormEvent, ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
@@ -208,7 +209,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     setSection(next);
     if(params.get("storeId"))setStoreId(params.get("storeId")!);
     setShowCategories(next==="products"&&params.get("view")==="categories");
-    setSelectedCategory(next==="products"&&params.has("category")?{key:params.get("category")!,name:params.get("categoryName")||params.get("category")||"Kategorisiz"}:null);
+    setSelectedCategory(next==="products"&&params.has("category")?{key:categoryKey(params.get("category")),name:groupedCategoryName(params.get("categoryName")||params.get("category"))||"Kategorisiz"}:null);
   },[routeSearch,routePath,standaloneProductCreate,standaloneSalesCreate,embeddedProductCreate?.storeId]);
   useLayoutEffect(()=>{
     if(embeddedProductCreate)return;
