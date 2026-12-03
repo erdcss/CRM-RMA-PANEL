@@ -1,3 +1,4 @@
+import {backOr} from "@/lib/navigation-history";
 import {useCallback,useEffect,useMemo,useState,type FormEvent} from "react";
 import {useLocation} from "wouter";
 import {DukkanInvoicePicker} from "@/components/dukkan-invoice-picker";
@@ -62,12 +63,12 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const archivePath=base+"/invoices/archived/"+encodeURIComponent(numericId);
   const standardPath=base+"/invoices/"+encodeURIComponent(numericId);
   const pdfPath=(archived?archivePath:standardPath)+"/pdf-data";
-  const back=()=>navigate("/dukkan?tab="+(purchaseContext?"purchases":"sales")+"&storeId="+encodeURIComponent(storeId));
+  const back=()=>backOr(()=>navigate("/dukkan?tab="+(purchaseContext?"purchases":"sales")+"&storeId="+encodeURIComponent(storeId),{replace:true}));
   const urlFor=(value:Mode)=>"/dukkan/faturalar/"+encodeURIComponent(id)+"?storeId="+encodeURIComponent(storeId)+"&mode="+value+"&from="+(purchaseContext?"purchases":"sales");
   const switchMode=(value:Mode)=>{
     setMode(value);setError("");setNotice("");setTaxReviewed(false);
     if(details)fromDoc(details,products,value);
-    navigate(urlFor(value));
+    navigate(urlFor(value),{replace:true});
   };
   const fromDoc=useCallback((doc:DocumentData,productRows:Entry[],target:Mode)=>{
     const inv=doc.invoice;
@@ -167,10 +168,10 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
         });
       }
       if(mode==="copy"){
-        navigate("/dukkan/faturalar/"+encodeURIComponent(str(saved.id))+"?storeId="+encodeURIComponent(storeId)+"&mode=view");
+        navigate("/dukkan/faturalar/"+encodeURIComponent(str(saved.id))+"?storeId="+encodeURIComponent(storeId)+"&mode=view",{replace:true});
       }else{
         setMode("view");
-        navigate(urlFor("view"));
+        navigate(urlFor("view"),{replace:true});
         await load();
         setNotice("Fatura değişiklikleri kaydedildi.");
       }
