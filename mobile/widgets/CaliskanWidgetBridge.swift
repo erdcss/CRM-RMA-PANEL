@@ -14,6 +14,7 @@ final class CaliskanWidgetBridge: NSObject {
               Set(obj.keys) == Set(["preparing","shipped","delivered","updatedAt"]),
               ["preparing","shipped","delivered"].allSatisfy({ (obj[$0] as? Int).map { $0 >= 0 && $0 <= 1000000 } ?? false }),
               let updated = obj["updatedAt"] as? Double, updated.isFinite,
+              FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil,
               let defaults = UserDefaults(suiteName: group) else {
             reject("WIDGET_DATA", "Araç takımı verisi kaydedilemedi.", nil); return
         }
@@ -23,7 +24,8 @@ final class CaliskanWidgetBridge: NSObject {
     }
     @objc(clearSummary:rejecter:)
     func clearSummary(_ resolve: @escaping RCTPromiseResolveBlock, rejecter reject: @escaping RCTPromiseRejectBlock) {
-        guard let defaults = UserDefaults(suiteName: group) else { reject("WIDGET_GROUP","Araç takımı erişimi yok.",nil); return }
+        guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil,
+              let defaults = UserDefaults(suiteName: group) else { reject("WIDGET_GROUP","Araç takımı erişimi yok.",nil); return }
         defaults.removeObject(forKey: key)
         WidgetCenter.shared.reloadTimelines(ofKind: "caliskan.orders")
         resolve(true)
