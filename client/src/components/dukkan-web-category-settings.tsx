@@ -1,8 +1,9 @@
+import {groupedCategoryKey} from "@shared/category-grouping";
 import {useEffect,useMemo,useState} from "react";
 import {Globe,Check,Save,ArrowUp,ArrowDown} from "lucide-react";
 type Group={key:string;name:string;published:number};
 type Config={categories:string[];available:string[]};
-const keyOf=(v:string)=>v.normalize("NFKC").trim().replace(/\s+/g," ").toLocaleLowerCase("tr-TR");
+const keyOf=groupedCategoryKey;
 const endpoint="/api/admin/web-featured-categories";
 export function DukkanWebCategorySettings({groups}:{groups:Group[]}){
  const [config,setConfig]=useState<Config|null>(null),[selection,setSelection]=useState<string[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
