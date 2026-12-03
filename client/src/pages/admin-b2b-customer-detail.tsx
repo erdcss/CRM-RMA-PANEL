@@ -1,3 +1,4 @@
+import {PreviousPageLink} from "@/components/previous-page-link";
 import {useEffect,useMemo,useState} from "react";
 import {useQuery,useMutation} from "@tanstack/react-query";
 import {Link,useLocation} from "wouter";
@@ -273,9 +274,9 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
   const approved=customer.applicationStatus==="approved";
   return <div className="h-full overflow-y-auto bg-muted/20">
     <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-7">
-      <Link href={back} className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground">
+      <PreviousPageLink href={back} className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-4 w-4"/> {source==="application"?"Başvurulara dön":"B2B Müşterilere dön"}
-      </Link>
+      </PreviousPageLink>
       <div className="overflow-hidden rounded-2xl border bg-background shadow-sm">
         <div className="bg-slate-950 p-5 text-white sm:p-7">
           <div className="flex flex-wrap items-start gap-4">
