@@ -1434,7 +1434,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100">
                           <Copy size={14}/> Kopyala
                         </button>}
-                        {section==="sales"&&isWriter&&canAccount&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"delete"))}
+                        {["owner","manager","accountant"].includes(String(currentStore?.role))&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"delete"))}
                           aria-label={"Sil: "+r.invoice_no}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-100">
                           <Trash2 size={14}/> Sil
