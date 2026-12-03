@@ -1,3 +1,4 @@
+import {TEA_CATEGORY_NAME,isTeaCategory} from "@shared/category-grouping";
 import type { UnifiedB2BProduct } from "@/lib/b2b-marketplace-products";
 
 export type B2BSubcategory = { id: string; name: string; imageId?: string; tags: string[]; titleKeywords?: string[] };
@@ -79,6 +80,7 @@ export function b2bCategoryHref(category: string) {
 export function matchesB2BCategory(product: UnifiedB2BProduct, name: string, card?: B2BCategoryCard) {
   const expected = normalize(name);
   if (!expected) return true;
+  if (expected === normalize(TEA_CATEGORY_NAME) && isTeaCategory(product.category)) return true;
   if (normalize(product.category) === expected || normalize(product.collection_name) === expected) return true;
   // A category also includes products matched by any title-based subcategory.
   if ((card?.subcategories || []).some(item => matchesB2BSubcategory(product, item))) return true;
