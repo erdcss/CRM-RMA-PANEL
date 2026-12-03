@@ -105,7 +105,7 @@ private struct Provider: TimelineProvider {
             let entry = await load(now)
             var entries = [entry]
             let refresh = now.addingTimeInterval(30 * 60)
-            if let expiry = entry.expires, expiry > now, expiry <= refresh {
+            if let expiry = entry.expires, expiry > now {
                 entries.append(.empty(expiry))
             }
             completion(Timeline(entries: entries, policy: .after(refresh)))
