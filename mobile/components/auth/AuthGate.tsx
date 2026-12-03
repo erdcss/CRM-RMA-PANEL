@@ -57,6 +57,7 @@ export function RootStack() {
         animation: 'slide_from_right',
       }}
     >
+      <Stack.Screen name="widget-entry" options={{ animation: "fade" }} />
       <Stack.Screen name="my-orders" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="my-orders/[id]" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="ledger/index" options={{ animation: 'slide_from_right' }} />

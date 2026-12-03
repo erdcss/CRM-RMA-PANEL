@@ -16,6 +16,7 @@ import {
   type TaxVerification,
 } from '@/lib/supabase';
 import { rmaApi } from '@/lib/api';
+import { clearOrderWidget } from '@/lib/ios-home-widgets';
 import { markB2BPushSignedOut } from '@/lib/push';
 import { AppState } from 'react-native';
 import { trackMobileSession } from '@/lib/customer-insights';
@@ -84,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: session?.user ?? null,
       loading,
       async signIn(email, password) {
+        await clearOrderWidget().catch(() => undefined);
         const next = await localAuth.signIn(email, password);
         setSession(next);
         return next;
@@ -97,17 +99,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       verifyTaxNumber: (taxNumber) => localAuth.verifyTaxNumber(taxNumber),
       forgotPassword: (email) => localAuth.forgotPassword(email),
       async signOut() {
+        await clearOrderWidget().catch(() => undefined);
         // Keep the push-token association only for explicit admin campaigns.
         // Normal account notifications must not expose sensitive details
         // when this device has been signed out.
         if(session?.access_token)await markB2BPushSignedOut(session.access_token);
         await localAuth.signOut();
         setSession(null);
+        await clearOrderWidget().catch(() => undefined);
       },
       async deleteAccount() {
+        await clearOrderWidget().catch(() => undefined);
         await rmaApi.deleteAccount();
         await localAuth.signOut();
         setSession(null);
+        await clearOrderWidget().catch(() => undefined);
       },
     }),
     [session, loading],
