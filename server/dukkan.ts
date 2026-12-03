@@ -531,7 +531,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const db=await ready();const sid=store(req);
     const [sales,purchases,stock,receivables,banks,overdue]=await Promise.all([
       db.query("SELECT COALESCE(SUM(CASE WHEN kind='sale' THEN grand_total WHEN kind='sale_return' THEN -grand_total ELSE 0 END),0) AS total FROM dukkan_invoices WHERE store_id=$1 AND status='posted'",[sid]),
-      db.query("SELECT COALESCE(SUM(CASE WHEN kind='purchase' THEN grand_total WHEN kind='purchase_return' THEN -grand_total ELSE 0 END),0) AS total FROM dukkan_invoices WHERE store_id=$1",[sid]),
+      db.query("SELECT COALESCE(SUM(CASE WHEN kind='purchase' THEN grand_total WHEN kind='purchase_return' THEN -grand_total ELSE 0 END),0) AS total FROM dukkan_invoices WHERE store_id=$1 AND status='posted'",[sid]),
       db.query("SELECT COUNT(*)::int AS product_count,COALESCE(SUM(stock*purchase_price),0) AS stock_cost FROM dukkan_products WHERE store_id=$1 AND deleted_at IS NULL",[sid]),
       db.query("SELECT COALESCE(SUM(debit-credit),0) AS net_balance FROM dukkan_cari_entries WHERE store_id=$1",[sid]),
       db.query("SELECT COALESCE(SUM(amount),0) AS bank_balance FROM dukkan_bank_movements WHERE store_id=$1",[sid]),
