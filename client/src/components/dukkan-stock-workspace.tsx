@@ -64,6 +64,7 @@ type Props = {
   base: string;
   products: StockProduct[];
   canManage: boolean;
+  canReconcile?:boolean;
   onChanged: () => void;
   onError?: (error: string) => void;
 };
@@ -109,7 +110,7 @@ async function stockRequest(url: string, options?: RequestInit, signal?: AbortSi
   return json;
 }
 
-export function DukkanStockWorkspace({ storeId, base, products, canManage, onChanged, onError }: Props) {
+export function DukkanStockWorkspace({ storeId, base, products, canManage, canReconcile=false, onChanged, onError }: Props) {
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(40);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -118,6 +119,9 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, onCha
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const [exporting,setExporting]=useState(false);
+  const [documents,setDocuments]=useState<Array<{document_id:string;document_no:string;kind:string;document_date:string;party_name:string;quantity:string;line_total:string;product_id:string;source:string;revision:number}>>([]);
+  const [documentError,setDocumentError]=useState("");
+  const [documentBusy,setDocumentBusy]=useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -185,6 +189,22 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, onCha
     return () => window.clearInterval(interval);
   }, [selectedId, reload]);
 
+  useEffect(()=>{
+    setDocuments([]);setDocumentError("");
+    if(!selectedId||!canReconcile)return;
+    const controller=new AbortController();
+    void stockRequest(base+"/stock-products/"+encodeURIComponent(selectedId)+"/document-gaps",undefined,controller.signal).then(data=>{
+      if(!controller.signal.aborted)setDocuments(data.documents||[]);
+    }).catch(e=>{if(!controller.signal.aborted)setDocumentError(e.message);});
+    return ()=>controller.abort();
+  },[base,selectedId,refresh,canReconcile]);
+  const reconcileDocument=async(doc:typeof documents[number],applyStock:boolean)=>{
+    if(!selectedId||documentBusy||doc.source!=="missing_movement")return;
+    if(!window.confirm(applyStock?"Faturanın "+qty(doc.quantity)+" adet stok etkisinin daha önce İŞLENMEDİĞİNİ doğruluyor musunuz? Dükkan ve B2B stoku güncellenecek; cari değişmeyecek.":"Stok etkisinin daha önce TAMAMEN işlendiğini doğruluyor musunuz? Yalnız eksik hareket kaydı oluşturulacak, stok miktarı değişmeyecek."))return;
+    setDocumentBusy(true);setDocumentError("");
+    try{await stockRequest(base+"/stock-products/"+encodeURIComponent(selectedId)+"/reconcile-invoice",{method:"POST",body:JSON.stringify({invoiceId:Number(doc.document_id),expectedRevision:Number(doc.revision),applyStock})});setNotice("Eksik fatura stok kaydı tamamlandı.");reload();onChanged();}
+    catch(e){setDocumentError((e as Error).message);}finally{setDocumentBusy(false);}
+  };
   const chooseProduct = (id: string | number) => {
     const next = String(id);
     if (selectedId !== next) {
@@ -479,6 +499,17 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, onCha
                 </form>
               )}
 
+              {canReconcile&&(documents.length>0||documentError)&&<section className={cardStyle+" p-4 space-y-3"} aria-label="Fatura stok mutabakatı">
+                <h4 className="flex items-center gap-2 text-sm font-bold text-amber-800"><AlertTriangle size={17}/> Fatura / Stok Mutabakatı</h4>
+                <p className="text-xs text-slate-600">Bu belgeler seçili ürünün aktif stok hareketlerine dahil değil. Kontrol etmeden tekrar stok eklemeyin.</p>
+                {documentError&&<p role="alert" className="text-xs text-red-700">{documentError}</p>}
+                {documents.map(doc=><div key={doc.source+":"+doc.document_id+":"+doc.product_id} className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><a className="font-bold text-[#174777] underline" href={"/dukkan/faturalar/"+encodeURIComponent((doc.source==="archive"?"archive-":"")+doc.document_id)+"?storeId="+encodeURIComponent(storeId)+"&mode=view&from="+(doc.kind.startsWith("purchase")?"purchases":"sales")}>Fatura #{doc.document_no}</a><span>{doc.document_date} · {doc.kind.startsWith("purchase")?"Alış":"Satış"}</span></div>
+                  <p>{doc.party_name} · {qty(doc.quantity)} birim · {money(doc.line_total)}</p>
+                  <p className="font-semibold text-amber-800">{doc.source==="archive"?"Arşiv belgesi: stok etkisi yok. Fiziksel stoğu doğrulayarak gerekiyorsa manuel düzeltme yapın.":doc.source==="other_product"?"Aynı stok kodunun başka ürün kartına bağlı faturası. Faturadan doğru ürün bağlantısını kontrol edin.":"Fatura mevcut; stok hareket kaydı eksik."}</p>
+                  {doc.source==="missing_movement"&&<div className="flex flex-wrap gap-2"><button type="button" disabled={documentBusy||loading} onClick={()=>void reconcileDocument(doc,true)} className="rounded-lg bg-[#122a51] px-3 py-2 font-bold text-white disabled:opacity-40">Stok işlenmedi — tamamla</button><button type="button" disabled={documentBusy||loading} onClick={()=>void reconcileDocument(doc,false)} className="rounded-lg border border-sky-200 bg-white px-3 py-2 font-bold text-sky-800 disabled:opacity-40">Stok işlendi — yalnız kaydı tamamla</button></div>}
+                </div>)}
+              </section>}
               <div className={cardStyle + " overflow-hidden"}>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e7edf6] px-4 py-4 sm:px-5">
                   <h4 className="flex items-center gap-2 text-sm font-extrabold text-[#18385f]">
