@@ -1,10 +1,12 @@
 import {lazy,Suspense,useMemo,useRef,useState} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import {Search,ChevronDown,Check,Package,Users,X,ImageOff,ChevronLeft,ChevronRight,History,Plus} from "lucide-react";
+import {Search,ChevronDown,Check,Package,Users,X,ImageOff,ChevronLeft,ChevronRight,History,Plus,Pencil} from "lucide-react";
 
 import {DukkanPartyProductHistory} from "./dukkan-party-product-history";
 
 const ProductCreate=lazy(()=>import("@/pages/dukkan").then(module=>({default:module.DukkanWorkspace})));
+
+const ProductEdit=lazy(()=>import("@/pages/dukkan-product-edit").then(module=>({default:module.DukkanProductEditor})));
 
 type Entry=Record<string,any>;
 type Props={kind:"product"|"party";items:Entry[];value:string;onChange:(value:string)=>void;disabled?:boolean;className?:string;priceKind?:"sale"|"purchase";storeId?:string;partyId?:string;onRefreshProducts?:()=>Promise<void>};
@@ -34,9 +36,13 @@ export function DukkanInvoicePicker({kind,items,value,onChange,disabled,classNam
   const [open,setOpen]=useState(false),[query,setQuery]=useState(""),[page,setPage]=useState(0);
   const [history,setHistory]=useState<Entry|null>(null);
   const [creating,setCreating]=useState(false),[refreshing,setRefreshing]=useState(false);
+  const [editingProduct,setEditingProduct]=useState<string|null>(null);
+  const editorOpen=creating||editingProduct!==null;
   const [refreshError,setRefreshError]=useState(""),[createdNotice,setCreatedNotice]=useState("");
   const refreshProducts=async()=>{if(!onRefreshProducts)return;setRefreshing(true);setRefreshError("");try{await onRefreshProducts();}catch(e){setRefreshError("Ürün kaydedildi ancak liste yenilenemedi: "+(e instanceof Error?e.message:"Tekrar deneyin."));}finally{setRefreshing(false);}};
   const productCreated=(name:string)=>{setCreating(false);setQuery(name);setPage(0);setCreatedNotice(name?name+" kaydedildi. Ürünü listeden seçebilirsiniz.":"Ürün kayıtları tamamlandı. Listeden seçim yapabilirsiniz.");void refreshProducts();};
+  const productEdited=(name:string)=>{setEditingProduct(null);setQuery(name);setPage(0);setCreatedNotice("Ürün güncellendi. Yeni fiyatı faturaya almak için ürünü tekrar seçin.");void refreshProducts();};
+  const cancelProductEdit=(changed:boolean)=>{setEditingProduct(null);if(changed)void refreshProducts();};
   const searchRef=useRef<HTMLInputElement>(null);
   const showHistory=product&&priceKind==="sale"&&Boolean(storeId);
   const selected=items.find(item=>txt(item.id)===value);
@@ -46,21 +52,21 @@ export function DukkanInvoicePicker({kind,items,value,onChange,disabled,classNam
   },[items,query,kind]);
   const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE)),activePage=Math.min(page,pages-1);
   const visible=filtered.slice(activePage*PAGE_SIZE,(activePage+1)*PAGE_SIZE);
-  const changeOpen=(next:boolean)=>{if(!next&&(creating||refreshing))return;setHistory(null);if(next){setQuery("");setPage(0);setCreating(false);setCreatedNotice("");setRefreshError("");}setOpen(next);};
-  const choose=(item:Entry)=>{if(refreshing||refreshError)return;onChange(txt(item.id));setOpen(false);};
+  const changeOpen=(next:boolean)=>{if(!next&&(editorOpen||refreshing))return;setHistory(null);if(next){setQuery("");setPage(0);setCreating(false);setEditingProduct(null);setCreatedNotice("");setRefreshError("");}setOpen(next);};
+  const choose=(item:Entry)=>{if(editorOpen||refreshing||refreshError)return;onChange(txt(item.id));setOpen(false);};
   return <Dialog.Root open={open} onOpenChange={changeOpen}>
     <Dialog.Trigger asChild><button type="button" disabled={disabled} aria-label={title} className={"flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-[#dbe5f0] bg-white px-3.5 py-3 text-left text-sm text-[#142b4e] outline-none transition hover:border-sky-400 focus-visible:ring-2 focus-visible:ring-sky-300 disabled:opacity-50 "+className}>
       <span className="min-w-0 flex-1 truncate">{selected?txt(selected.name)+(product&&selected.sku?" · "+selected.sku:""):value?"Seçili kayıt #"+value:title}</span><ChevronDown size={16} className="shrink-0 text-slate-500"/>
     </button></Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[100] bg-[#081b32]/55 backdrop-blur-sm"/>
-      <Dialog.Content onEscapeKeyDown={e=>{if(creating||refreshing)e.preventDefault();}} onPointerDownOutside={e=>{if(creating||refreshing)e.preventDefault();}} onInteractOutside={e=>{if(creating||refreshing)e.preventDefault();}} onOpenAutoFocus={e=>{e.preventDefault();searchRef.current?.focus();}} onKeyDown={e=>{if(e.key==="Enter"&&e.target===searchRef.current){e.preventDefault();e.stopPropagation();if(filtered.length===1)choose(filtered[0]);}}}
+      <Dialog.Content onEscapeKeyDown={e=>{if(editorOpen||refreshing)e.preventDefault();}} onPointerDownOutside={e=>{if(editorOpen||refreshing)e.preventDefault();}} onInteractOutside={e=>{if(editorOpen||refreshing)e.preventDefault();}} onOpenAutoFocus={e=>{e.preventDefault();searchRef.current?.focus();}} onKeyDown={e=>{if(e.key==="Enter"&&e.target===searchRef.current){e.preventDefault();e.stopPropagation();if(filtered.length===1)choose(filtered[0]);}}}
         className="fixed left-1/2 top-1/2 z-[101] flex max-h-[88dvh] w-[calc(100%_-_1.5rem)] max-w-[950px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[22px] border border-[#dce7f4] bg-white text-[#142b4e] shadow-2xl outline-none">
         <div className="flex shrink-0 items-center justify-between gap-3 bg-[#122a51] px-4 py-4 text-white sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">{product?<Package size={23}/>:<Users size={23}/>}<div><Dialog.Title className="text-lg font-black">{creating?"Yeni Ürün Ekle":history?"Ürün Hareketleri":title}</Dialog.Title><Dialog.Description className="mt-1 text-xs text-slate-200">{creating?"Fatura taslağınız korunur.":product?"Stok listesinden fatura kalemi seçin.":"Mevcut cari hesaplardan seçim yapın."}</Dialog.Description></div></div>
-          {!creating&&<Dialog.Close asChild><button type="button" disabled={refreshing} aria-label="Pencereyi kapat" className="rounded-lg bg-white/10 p-2 hover:bg-white/20"><X size={20}/></button></Dialog.Close>}
+          <div className="flex min-w-0 items-center gap-3">{product?<Package size={23}/>:<Users size={23}/>}<div><Dialog.Title className="text-lg font-black">{editingProduct?"Ürün Düzenle":creating?"Yeni Ürün Ekle":history?"Ürün Hareketleri":title}</Dialog.Title><Dialog.Description className="mt-1 text-xs text-slate-200">{editorOpen?"Fatura taslağınız korunur.":product?"Stok listesinden fatura kalemi seçin.":"Mevcut cari hesaplardan seçim yapın."}</Dialog.Description></div></div>
+          {!editorOpen&&<Dialog.Close asChild><button type="button" disabled={refreshing} aria-label="Pencereyi kapat" className="rounded-lg bg-white/10 p-2 hover:bg-white/20"><X size={20}/></button></Dialog.Close>}
         </div>
-        {creating&&storeId?<div className="min-h-0 flex-1 overflow-y-auto" onSubmit={e=>e.stopPropagation()}><Suspense fallback={<p className="p-6 text-sm">Ürün formu yükleniyor...</p>}><ProductCreate embeddedProductCreate={{storeId,onCreated:productCreated,onCancel:()=>setCreating(false)}}/></Suspense></div>:history&&storeId&&partyId?<DukkanPartyProductHistory key={storeId+":"+partyId+":"+txt(history.id)} storeId={storeId} partyId={partyId} product={history} onBack={()=>setHistory(null)}/>:<>
+        {editingProduct&&storeId?<div className="min-h-0 flex-1 overflow-y-auto" onSubmit={e=>e.stopPropagation()}><Suspense fallback={<p className="p-6 text-sm">Ürün bilgileri yükleniyor...</p>}><ProductEdit key={storeId+":"+editingProduct} id={editingProduct} embedded={{storeId,onSaved:productEdited,onCancel:cancelProductEdit}}/></Suspense></div>:creating&&storeId?<div className="min-h-0 flex-1 overflow-y-auto" onSubmit={e=>e.stopPropagation()}><Suspense fallback={<p className="p-6 text-sm">Ürün formu yükleniyor...</p>}><ProductCreate embeddedProductCreate={{storeId,onCreated:productCreated,onCancel:()=>setCreating(false)}}/></Suspense></div>:history&&storeId&&partyId?<DukkanPartyProductHistory key={storeId+":"+partyId+":"+txt(history.id)} storeId={storeId} partyId={partyId} product={history} onBack={()=>setHistory(null)}/>:<>
         <div className="shrink-0 border-b border-slate-200 bg-[#f3f8ff] p-4">
           <div className="flex items-center gap-2"><div className="relative min-w-0 flex-1"><Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"/>
             <input ref={searchRef} type="search" autoComplete="off" aria-label={product?"Ürün ara":"Cari hesap ara"} value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}} placeholder={product?"Ürün adı, stok kodu, barkod, marka...":"Firma adı, hesap kodu, cari no, telefon..."} className="w-full rounded-xl border border-[#dbe5f0] bg-white py-3 pl-10 pr-3 text-sm outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100"/>
@@ -83,6 +89,7 @@ export function DukkanInvoicePicker({kind,items,value,onChange,disabled,classNam
               </span>
               <span className={"flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold "+(active?"bg-[#123d70] text-white":"bg-slate-100 text-[#174777]")}>{active?<><Check size={14}/>Seçili</>:"Seç"}</span>
               </button>
+              {product&&storeId&&onRefreshProducts&&/^\d+$/.test(txt(item.id))&&<button type="button" disabled={disabled||refreshing||Boolean(refreshError)} aria-label={txt(item.name)+" düzenle"} onClick={()=>{setEditingProduct(txt(item.id));setCreatedNotice("");}} className="flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-[#174777] hover:bg-sky-50 disabled:opacity-50"><Pencil size={15}/>Düzenle</button>}
               {showHistory&&<button type="button" onClick={()=>setHistory(item)} disabled={!partyId} title={partyId?"Bu cariye ait geçmiş satışları göster":"Önce cari hesap seçin"} className="flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-2 text-xs font-bold text-[#174777] hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"><History size={15}/>Ürün Hareketleri</button>}
             </div>;
           })}</div>:<p className="py-14 text-center text-sm text-slate-500">Eşleşen {product?"ürün":"cari hesap"} bulunamadı.</p>}
