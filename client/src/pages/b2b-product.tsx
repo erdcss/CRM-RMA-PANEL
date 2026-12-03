@@ -1,3 +1,4 @@
+import {PreviousPageLink} from "@/components/previous-page-link";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { trackProductView, trackMetaProductView, trackCustomerProductVisit, trackCustomerProductDuration } from "@/lib/analytics";
 import { metaConsent, trackMetaEvent } from "@/lib/meta-pixel";
@@ -208,9 +209,9 @@ export default function B2BProductPage() {
       <B2BHeader />
 
       <main className="mx-auto max-w-6xl px-4 py-4 sm:py-6">
-        <Link href="/" className="mb-4 inline-flex items-center text-sm font-medium text-slate-500 hover:text-slate-950">
+        <PreviousPageLink href="/" className="mb-4 inline-flex items-center text-sm font-medium text-slate-500 hover:text-slate-950">
           <ArrowLeft className="mr-2 h-4 w-4" /> Ürünlere dön
-        </Link>
+        </PreviousPageLink>
 
         <div className="grid gap-5 lg:grid-cols-[minmax(0,42%)_minmax(0,58%)] lg:gap-6">
           {/* Keep the image card compact rather than stretching it to the details column.
