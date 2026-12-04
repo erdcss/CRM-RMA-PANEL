@@ -10,10 +10,11 @@ export type SearchableCari = {
   city?: string | null;
 };
 
-export function DukkanCariSearchPicker({ parties, value, onChange }: {
+export function DukkanCariSearchPicker({ parties, value, onChange, showInternalId=false }: {
   parties: SearchableCari[];
   value: string;
   onChange: (value: string) => void;
+  showInternalId?:boolean;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -24,11 +25,11 @@ export function DukkanCariSearchPicker({ parties, value, onChange }: {
   const matches = useMemo(() => {
     const words = query.trim().toLocaleLowerCase("tr-TR").split(/\s+/).filter(Boolean);
     return parties.filter(item => {
-      const haystack = [item.name, item.account_code, item.source_cari_no, item.phone, item.city]
+      const haystack = [item.name, item.account_code, item.source_cari_no, item.phone, item.city, showInternalId?String(item.id):null]
         .filter(Boolean).join(" ").toLocaleLowerCase("tr-TR");
       return words.every(word => haystack.includes(word));
     }).slice(0, 12);
-  }, [parties, query]);
+  }, [parties, query,showInternalId]);
 
   const choose = (item: SearchableCari) => {
     onChange(String(item.id));
@@ -94,7 +95,7 @@ export function DukkanCariSearchPicker({ parties, value, onChange }: {
         <span className="block truncate text-sm font-semibold">{item.name}</span>
         <span className="block truncate text-[11px] text-slate-500">
           {[item.account_code && "Kod: " + item.account_code,
-            item.source_cari_no && "No: " + item.source_cari_no, item.phone]
+            item.source_cari_no && "No: " + item.source_cari_no, showInternalId&&"Kart #"+item.id,item.phone]
             .filter(Boolean).join(" · ") || "Cari hesap"}
         </span>
       </button>) : <p className="px-3 py-3 text-sm text-slate-500">Eşleşen cari hesap bulunamadı.</p>}

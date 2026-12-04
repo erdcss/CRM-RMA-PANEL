@@ -26,7 +26,7 @@ import {correctArchivedSalesInvoice} from "./dukkan-archive-sales-corrections";
 import {resolveArchiveStockCodes} from "./dukkan-archive-stock-codes";
 import {dukkanPhotoAt} from "./dukkan-product-images";
 import {extractPositionedPdfWords,parsePositionedCariStatement,importedStatementSchema} from "./dukkan-cari-statement-parser";
-import {documentSha256,postImportedStatement,summarizeImportedStatement} from "./dukkan-cari-import";
+import {documentSha256,postImportedStatement,summarizeImportedStatement,selectedStatementIdentity} from "./dukkan-cari-import";
 import {defaultInvoiceForm,invoiceFormSchema,resolveInvoiceForm,resolveInvoiceFormForStore,type InvoiceFormKind} from "../shared/dukkan-invoice-forms";
 
 // Store records stay owner-scoped. B2B integration is an explicit mapped catalog bridge.
@@ -577,25 +577,30 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const payload=z.object({
       filename:z.string().trim().min(1).max(180),
       mimeType:z.literal("application/pdf"),
+      partyId:id.optional(),
       base64:z.string().min(20).max(11_000_000).regex(/^[a-zA-Z0-9+/]+={0,2}$/),
     }).parse(req.body);
     const sid=store(req);
+    const db=await ready();
+    const selected=payload.partyId?await db.query("SELECT id,name,source_cari_no,account_code FROM dukkan_parties WHERE store_id=$1 AND id=$2",[sid,payload.partyId]):null;
+    if(payload.partyId&&!selected?.rows[0])return res.status(404).json({error:"Seçilen cari hesap bu mağazada bulunamadı."});
     const bytes=Buffer.from(payload.base64,"base64");
     if(bytes.length<64||bytes.length>8_000_000||bytes.subarray(0,5).toString()!=="%PDF-")
       return res.status(400).json({error:"Geçerli, en fazla 8 MB büyüklüğünde PDF yükleyin."});
     const pages=await extractPositionedPdfWords(bytes);
     const statement=parsePositionedCariStatement(pages);
     const summary=summarizeImportedStatement(statement);
-    const db=await ready();
-    const existing=await db.query(
+    const matched=await db.query(
       "SELECT id,name,source_cari_no FROM dukkan_parties "+
       "WHERE store_id=$1 AND source_cari_no=$2",
       [sid,statement.party.sourceCariNo],
     );
+    const existing=selected||matched;
+    const identity=selected?selectedStatementIdentity(statement,selected.rows[0],matched.rows):null;
     const alreadyImported=existing.rows[0]?await db.query(
       "SELECT id,imported_at FROM dukkan_cari_import_batches "+
-      "WHERE store_id=$1 AND party_id=$2 AND source_sha256=$3",
-      [sid,existing.rows[0].id,documentSha256(bytes)],
+      "WHERE store_id=$1 AND source_sha256=$3 AND ($4::boolean OR party_id=$2)",
+      [sid,existing.rows[0].id,documentSha256(bytes),Boolean(selected)],
     ): {rows:[]};
     const ledger=existing.rows[0]?await db.query(
       "SELECT COUNT(*)::integer AS count,COALESCE(SUM(debit-credit),0) AS balance, "+
@@ -610,6 +615,8 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     res.json({
       statement,summary,sha256:documentSha256(bytes),filename:payload.filename,
       existingParty:existing.rows[0]||null,
+      identityMismatch:identity?.mismatch||false,
+      identityConflict:identity?.conflicting||false,
       existingLedger:{
         count:Number(ledgerInfo?.count||0),
         balance:Number(ledgerInfo?.balance||0),
@@ -625,6 +632,8 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       sha256:z.string().regex(/^[a-f0-9]{64}$/),
       filename:z.string().trim().min(1).max(180),
       partyId:z.number().int().positive().optional(),
+      selectedParty:z.boolean().optional(),
+      confirmIdentityMismatch:z.boolean().optional(),
       confirmExisting:z.boolean().optional(),
       replaceOpening:z.boolean().optional(),
       statement:importedStatementSchema,
@@ -634,6 +643,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const saved=await transaction(async c=>postImportedStatement(c,{
       storeId:sid,actor:user(res),sha256:input.sha256,filename:input.filename,
       partyId:input.partyId,statement:input.statement,
+      selectedParty:input.selectedParty,confirmIdentityMismatch:input.confirmIdentityMismatch,
       confirmExisting:input.confirmExisting,replaceOpening:input.replaceOpening,
     }));
     res.setHeader("Cache-Control","no-store");
