@@ -53,10 +53,24 @@ export function summarizeImportedStatement(raw:ImportedStatement){
     latest:document.entries.map(x=>x.date).sort().at(-1)||"",
   };
 }
+export function selectedStatementIdentity(
+  statement:ImportedStatement,
+  selected:{id:unknown;name:string;source_cari_no?:string|null},
+  matches:Array<{id:unknown}>,
+){
+  const number=String(selected.source_cari_no||"").trim();
+  const documentNumber=statement.party.sourceCariNo.trim();
+  const nameMismatch=String(selected.name).trim().toLocaleLowerCase("tr-TR")!==statement.party.name.trim().toLocaleLowerCase("tr-TR");
+  const numberMismatch=Boolean(number&&number!==documentNumber);
+  // A duplicated legacy number may be disambiguated by the explicit card ID.
+  // Never redirect to another card; a number known only on another card blocks the import.
+  const conflicting=matches.length>0&&!matches.some(row=>String(row.id)===String(selected.id));
+  return {mismatch:nameMismatch||numberMismatch,conflicting};
+}
 export async function postImportedStatement(
   c:PoolClient,
   args:{storeId:number;actor:number;sha256:string;filename:string;statement:ImportedStatement;
-    partyId?:number;confirmExisting?:boolean;replaceOpening?:boolean},
+    partyId?:number;confirmExisting?:boolean;replaceOpening?:boolean;selectedParty?:boolean;confirmIdentityMismatch?:boolean},
 ){
   const {storeId,actor,sha256,filename}=args;
   const statement=importedStatementSchema.parse(args.statement);
@@ -68,23 +82,31 @@ export async function postImportedStatement(
     throw error("Bu mağaza yalnız TL hesap tutarlarını işliyor; farklı dövizli ekstre otomatik aktarılamaz.",422);
   // Store-scoped advisory lock closes duplicate-document races across uploads.
   await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",["dukkan_cari_"+storeId+"_"+statement.party.sourceCariNo]);
+  await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",["dukkan_cari_pdf_"+storeId+"_"+sha256]);
+  if(args.selectedParty&&!args.partyId)throw error("Aktarılacak cari hesabı seçin.",400);
   const existing=await c.query(
-    "SELECT id,name,source_cari_no FROM dukkan_parties WHERE store_id=$1 AND source_cari_no=$2 LIMIT 2",
+    "SELECT id,name,source_cari_no FROM dukkan_parties WHERE store_id=$1 AND source_cari_no=$2 ORDER BY id",
     [storeId,statement.party.sourceCariNo],
   );
   const byId=args.partyId?await c.query(
-    "SELECT id,name,source_cari_no FROM dukkan_parties WHERE store_id=$1 AND id=$2",
+    "SELECT id,name,source_cari_no FROM dukkan_parties WHERE store_id=$1 AND id=$2 FOR UPDATE",
     [storeId,args.partyId],
   ):null;
   if(args.partyId&&!byId?.rows[0])throw error("Seçilen cari hesap bu mağazada bulunamadı.",404);
-  if(existing.rows[0]&&byId?.rows[0]&&Number(existing.rows[0].id)!==Number(byId.rows[0].id))
-    throw error("Belgedeki cari numarası başka bir hesaba ait. Yanlış cari hesaba aktarmak engellendi.");
   const found=byId?.rows[0]||existing.rows[0]||null;
-  if(found?.source_cari_no&&found.source_cari_no!==statement.party.sourceCariNo)
-    throw error("Cari numarası eşleşmiyor; başka hesaba hareket aktarılamaz.");
-  if(found&&String(found.name).trim().toLocaleLowerCase("tr-TR")!==
-    statement.party.name.trim().toLocaleLowerCase("tr-TR"))
-    throw error("Belgedeki cari adı mevcut cari kartıyla farklı. Önce cari kartını doğrulayın.");
+  if(args.selectedParty){
+    const identity=selectedStatementIdentity(statement,byId!.rows[0],existing.rows);
+    if(identity.conflicting)throw error("Belgedeki cari numarası başka bir hesaba ait. Seçilen kartı kontrol edin.");
+    if(identity.mismatch&&!args.confirmIdentityMismatch)
+      throw error("Belgedeki cari bilgileri seçilen kartla farklı. Aktarım hedefini ayrıca doğrulayın.");
+  }else{
+    if(existing.rows[0]&&byId?.rows[0]&&Number(existing.rows[0].id)!==Number(byId.rows[0].id))
+      throw error("Belgedeki cari numarası başka bir hesaba ait. Yanlış cari hesaba aktarmak engellendi.");
+    if(found?.source_cari_no&&found.source_cari_no!==statement.party.sourceCariNo)
+      throw error("Cari numarası eşleşmiyor; başka hesaba hareket aktarılamaz.");
+    if(found&&String(found.name).trim().toLocaleLowerCase("tr-TR")!==statement.party.name.trim().toLocaleLowerCase("tr-TR"))
+      throw error("Belgedeki cari adı mevcut cari kartıyla farklı. Önce cari kartını doğrulayın.");
+  }
   let partyId:number;
   let created=false;
   if(found)partyId=Number(found.id);
@@ -98,8 +120,8 @@ export async function postImportedStatement(
     created=true;
   }
   const dupBatch=await c.query(
-    "SELECT id FROM dukkan_cari_import_batches WHERE store_id=$1 AND party_id=$2 AND source_sha256=$3",
-    [storeId,partyId,sha256],
+    "SELECT id FROM dukkan_cari_import_batches WHERE store_id=$1 AND source_sha256=$3 AND ($4::boolean OR party_id=$2)",
+    [storeId,partyId,sha256,Boolean(args.selectedParty)],
   );
   if(dupBatch.rows.length)
     throw error("Bu PDF zaten içe aktarılmış. Aynı dosya tekrar işlenmedi.");
