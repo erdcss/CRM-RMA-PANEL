@@ -1074,38 +1074,51 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     res.json(result);
   }));
 
-  // Hard-deletion is allowed only for a completely untouched account. A zero
-  // balance is NOT sufficient: invoices/orders/cheques/ledger entries block it.
+  // Never delete a financial document or movement when deleting an empty card.
+  // Lock all selected cards first, then validate every card before deleting any.
+  const deleteEmptyCariCards=async(c:PoolClient,sid:number,partyIds:number[],confirmName?:string)=>{
+    const parties=await c.query("SELECT id,name FROM dukkan_parties WHERE store_id=$1 AND id=ANY($2::bigint[]) ORDER BY id FOR UPDATE",[sid,partyIds]);
+    if(parties.rows.length!==partyIds.length)
+      throw Object.assign(new Error("Seçilen cari hesap bulunamadı. Listeyi yenileyin."),{status:404});
+    if(confirmName!==undefined&&confirmName!==parties.rows[0].name)
+      throw Object.assign(new Error("Son onay için firma adını doğru girin."),{status:400});
+    const checks=[
+      "dukkan_cari_entries","dukkan_invoices","dukkan_orders","dukkan_payments",
+      "dukkan_instruments","dukkan_cari_openings","dukkan_cari_import_batches","dukkan_cari_import_entries"
+    ] as const;
+    for(const table of checks){
+      const linked=await c.query("SELECT DISTINCT party_id FROM "+table+" WHERE store_id=$1 AND party_id=ANY($2::bigint[])",[sid,partyIds]);
+      if(linked.rowCount){
+        const blocked=new Set(linked.rows.map(row=>String(row.party_id)));
+        const names=parties.rows.filter(row=>blocked.has(String(row.id))).map(row=>row.name).join(", ");
+        throw Object.assign(new Error("İşlem veya belge bulunan cari kartlar silinemez: "+names+". Hiçbir kart silinmedi."),{status:409});
+      }
+    }
+    try{
+      const deleted=await c.query("DELETE FROM dukkan_parties WHERE store_id=$1 AND id=ANY($2::bigint[]) RETURNING id",[sid,partyIds]);
+      return {deleted:true,deletedIds:deleted.rows.map(row=>String(row.id)),partyCount:deleted.rowCount};
+    }catch(error){
+      if((error as {code?:string}).code==="23503")
+        throw Object.assign(new Error("Seçili cari başka bir belgeye bağlı. Hiçbir kart silinmedi."),{status:409});
+      throw error;
+    }
+  };
   app.delete("/api/dukkan/stores/:storeId/parties/:partyId",safe(async(req,res)=>{
     manager(res);
     const sid=store(req),partyId=id.parse(req.params.partyId);
-    const confirm=z.object({confirmName:z.string().trim().min(1)}).parse(req.body);
-    await transaction(async c=>{
-      const party=await c.query(
-        "SELECT name FROM dukkan_parties WHERE store_id=$1 AND id=$2 FOR UPDATE",[sid,partyId]
-      );
-      if(!party.rowCount)throw Object.assign(new Error("Cari hesap bulunamadı."),{status:404});
-      if(confirm.confirmName!==party.rows[0].name)
-        throw Object.assign(new Error("Son onay için firma adını doğru girin."),{status:400});
-      const checks=[
-        "dukkan_cari_entries","dukkan_invoices","dukkan_orders",
-        "dukkan_payments","dukkan_instruments","dukkan_cari_openings"
-      ] as const;
-      for(const table of checks){
-        const existsRow=await c.query("SELECT 1 FROM "+table+" WHERE store_id=$1 AND party_id=$2 LIMIT 1",[sid,partyId]);
-        if(existsRow.rowCount)throw Object.assign(
-          new Error("Cari hesapta işlem/hareket bulunduğu için silinemez. Hareketler korunmalıdır."),{status:409}
-        );
-      }
-      try{
-        await c.query("DELETE FROM dukkan_parties WHERE store_id=$1 AND id=$2",[sid,partyId]);
-      }catch(error){
-        if((error as {code?:string}).code==="23503")
-          throw Object.assign(new Error("Bu cari başka bir belgeye bağlı olduğu için silinemez."),{status:409});
-        throw error;
-      }
-    });
-    res.json({deleted:true});
+    const confirm=z.object({confirmName:z.string().min(1)}).parse(req.body);
+    const result=await transaction(c=>deleteEmptyCariCards(c,sid,[partyId],confirm.confirmName));
+    res.setHeader("Cache-Control","private,no-store");res.json(result);
+  }));
+  app.post("/api/dukkan/stores/:storeId/parties/bulk-delete",safe(async(req,res)=>{
+    manager(res);
+    const sid=store(req);
+    const payload=z.object({
+      partyIds:z.array(id).min(1).max(500).refine(ids=>new Set(ids).size===ids.length,"Aynı cari iki defa seçilemez."),
+      confirmation:z.literal("SİL"),
+    }).parse(req.body);
+    const result=await transaction(c=>deleteEmptyCariCards(c,sid,payload.partyIds));
+    res.setHeader("Cache-Control","private,no-store");res.json(result);
   }));
 
   // The original sale price remains; a campaign price is optional and always lower.
