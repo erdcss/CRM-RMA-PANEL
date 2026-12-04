@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useState} from "react";
+import {DukkanCariSearchPicker,type SearchableCari} from "./dukkan-cari-search-picker";
 import {AlertTriangle,CheckCircle2,ChevronDown,FileText,FileUp,Loader2,ShieldCheck} from "lucide-react";
 
 export type LegacyLine={
@@ -18,7 +19,8 @@ export type LegacyStatement={
 };
 type Preview={
   sha256:string;filename:string;statement:LegacyStatement;duplicate:boolean;
-  existingParty:{id:number;name:string;source_cari_no:string}|null;
+  existingParty:{id:number|string;name:string;source_cari_no:string|null;account_code?:string|null}|null;
+  identityMismatch?:boolean;identityConflict?:boolean;
   existingLedger:{count:number;balance:number;canReplaceOpening:boolean};
   summary:{entryCount:number;invoiceCount:number;invoiceLineCount:number;
     debit:number;credit:number;balance:number;reportedBalance:number|null;
@@ -51,6 +53,12 @@ async function asBase64(file:File):Promise<string>{
 }
 export function DukkanCariStatementImport({base,onImported}:Props){
   const [file,setFile]=useState<File|null>(null);
+  const [parties,setParties]=useState<SearchableCari[]>([]);
+  const [partyId,setPartyId]=useState("");
+  const [partiesLoading,setPartiesLoading]=useState(true);
+  const [partiesError,setPartiesError]=useState("");
+  const [retry,setRetry]=useState(0);
+  const [confirmIdentityMismatch,setConfirmIdentityMismatch]=useState(false);
   const [url,setUrl]=useState("");
   const [preview,setPreview]=useState<Preview|null>(null);
   const [busy,setBusy]=useState(false);
@@ -65,6 +73,20 @@ export function DukkanCariStatementImport({base,onImported}:Props){
     const obj=URL.createObjectURL(file);setUrl(obj);
     return()=>URL.revokeObjectURL(obj);
   },[file]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setPartiesLoading(true);setPartiesError("");setParties([]);setPartyId("");setPreview(null);
+    void fetch(base+"/data/parties",{credentials:"include",cache:"no-store",signal:controller.signal})
+      .then(async res=>{const data=await res.json();if(!res.ok||!Array.isArray(data))throw Error(data.error||"Cari hesaplar alınamadı.");if(!controller.signal.aborted)setParties(data);})
+      .catch(e=>{if(!controller.signal.aborted)setPartiesError(e.message);})
+      .finally(()=>{if(!controller.signal.aborted)setPartiesLoading(false);});
+    return()=>controller.abort();
+  },[base,retry]);
+  const selectedParty=parties.find(p=>String(p.id)===partyId);
+  const changeParty=(id:string)=>{
+    setPartyId(id);setPreview(null);setConfirmed(false);setConfirmExisting(false);
+    setReplaceOpening(false);setConfirmIdentityMismatch(false);setError("");setSuccess("");
+  };
   const document=preview?.statement;
   const summary=useMemo(()=>{
     if(!document)return null;
@@ -103,16 +125,17 @@ export function DukkanCariStatementImport({base,onImported}:Props){
       lineCount:invoices.reduce((a,e)=>a+e.lines.length,0),mismatches,movementChecks};
   },[document]);
   const analyze=async()=>{
-    if(!file)return;
+    if(!file||!selectedParty||busy)return;
     if(file.type!=="application/pdf"||file.size>8_000_000||file.size<64){
       setError("PDF seçin; dosya 8 MB sınırını aşmamalıdır.");return;
     }
     setBusy(true);setError("");setSuccess("");setPreview(null);setConfirmed(false);
-    setConfirmExisting(false);setReplaceOpening(false);
+    setConfirmExisting(false);setReplaceOpening(false);setConfirmIdentityMismatch(false);
     try{
       const data=await request(base+"/ai-documents/preview-cari-statement",{
-        filename:file.name,mimeType:"application/pdf",base64:await asBase64(file),
+        filename:file.name,mimeType:"application/pdf",base64:await asBase64(file),partyId:Number(partyId),
       }) as Preview;
+      if(String(data.existingParty?.id)!==partyId)throw Error("Analiz hedefi seçilen cari ile eşleşmiyor.");
       setPreview(data);
     }catch(e){setError((e as Error).message);}
     finally{setBusy(false);}
@@ -120,7 +143,7 @@ export function DukkanCariStatementImport({base,onImported}:Props){
   const editParty=(field:"name"|"sourceCariNo",value:string)=>{
     setPreview(p=>p?{...p,statement:{...p.statement,
       party:{...p.statement.party,[field]:value}}}:p);
-    setConfirmed(false);
+    setConfirmed(false);setConfirmIdentityMismatch(false);
   };
   const editRow=(i:number,patch:Partial<LegacyEntry>)=>{
     setPreview(p=>p?{...p,statement:{...p.statement,
@@ -145,20 +168,21 @@ export function DukkanCariStatementImport({base,onImported}:Props){
     editRow(row,{lines:entry.lines.filter((_,i)=>i!==line)});
   };
   const importData=async()=>{
-    if(!preview||!document||!summary||busy||preview.duplicate||summary.mismatches.length)return;
+    if(!preview||!document||!summary||busy||preview.duplicate||summary.mismatches.length||!selectedParty||String(preview.existingParty?.id)!==partyId||preview.identityConflict)return;
+    if(identityMismatch&&!confirmIdentityMismatch){setError("Belge ile seçili cari arasındaki farkı ayrıca onaylayın.");return;}
     if(!confirmed){setError("İçe aktarmadan önce kontrol ve onay kutusunu işaretleyin.");return;}
     if(preview.existingLedger.count>0&&!confirmExisting){
       setError("Mevcut cari hareketlerinin etkileneceğini ayrıca onaylamalısınız.");return;
     }
     if(document.entries.some(e=>!valid(e.debit)||!valid(e.credit)||((e.debit===0)===(e.credit===0))))
       {setError("Borç / alacak alanları geçerli ve yalnızca bir tanesi dolu olmalı.");return;}
-    if(!window.confirm(document.entries.length+" tarihli cari hareket ve "+summary.lineCount+
+    if(!window.confirm(selectedParty.name+" (#"+partyId+") hesabına "+document.entries.length+" tarihli cari hareket ve "+summary.lineCount+
       " fatura ürün satırı kaydedilecek. Bu işlem güncel cari bakiyeyi etkiler. Onaylıyor musunuz?"))return;
     setBusy(true);setError("");
     try{
       const result=await request(base+"/ai-documents/import-cari-statement",{
         filename:preview.filename,sha256:preview.sha256,statement:document,
-        partyId:preview.existingParty?.id,confirmed:true,
+        partyId:Number(partyId),selectedParty:true,confirmIdentityMismatch,confirmed:true,
         confirmExisting:confirmExisting,replaceOpening,
       });
       setSuccess("İçe aktarıldı: "+result.entryCount+" hareket, "+
@@ -170,24 +194,33 @@ export function DukkanCariStatementImport({base,onImported}:Props){
     }catch(e){setError((e as Error).message);}
     finally{setBusy(false);}
   };
-  const sameParty=preview?.existingParty?
-    preview.existingParty.name.trim().toLocaleLowerCase("tr-TR")===
-      document?.party.name.trim().toLocaleLowerCase("tr-TR"):true;
+  const identityMismatch=Boolean(preview?.identityMismatch||(
+    preview?.existingParty&&document&&(
+      preview.existingParty.name.trim().toLocaleLowerCase("tr-TR")!==document.party.name.trim().toLocaleLowerCase("tr-TR")||
+      (preview.existingParty.source_cari_no&&preview.existingParty.source_cari_no.trim()!==document.party.sourceCariNo.trim())
+    )));
   return <div className="grid min-h-0 gap-5 overflow-auto p-5 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
     <div className="space-y-3">
       <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs leading-5 text-[#245481]">
         <strong>Detaylı cari hareket aktarımı</strong>
         <p>PDF'deki tüm sayfalar okunur; açılış, satış/alış, tahsilat, ödeme ve fatura ürün satırları tarihleriyle hazırlanır.</p>
       </div>
+      <div className="rounded-xl border border-sky-200 bg-white p-3 space-y-2">
+        <h4 className="text-xs font-black text-[#183b62]">Hareketlerin Aktarılacağı Cari Hesap *</h4>
+        {partiesLoading?<p className="text-xs text-slate-500">Cari hesaplar yükleniyor...</p>:partiesError?
+          <p role="alert" className="text-xs text-red-700">{partiesError} <button type="button" className="underline" onClick={()=>setRetry(n=>n+1)}>Tekrar dene</button></p>:
+          <fieldset disabled={busy} className="min-w-0"><DukkanCariSearchPicker parties={parties} value={partyId} onChange={changeParty} showInternalId/></fieldset>}
+        {selectedParty?<p className="rounded-lg bg-sky-50 p-2 text-xs text-[#245481]"><strong>{selectedParty.name}</strong> · Kart #{partyId}{selectedParty.source_cari_no?" · Cari No: "+selectedParty.source_cari_no:""}</p>:<p className="text-xs text-slate-500">Önce mevcut cari kartı seçin. Yeni cari kartı oluşturulmaz.</p>}
+      </div>
       <label className="flex cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-sky-200 p-4 text-sm font-semibold">
         <FileUp size={20} className="text-[#1676b4]"/>
         <span className="min-w-0 truncate">{file?.name||"Cari hesap ekstresi PDF seçin (en fazla 8 MB)"}</span>
-        <input type="file" accept=".pdf,application/pdf" className="sr-only"
-          onChange={e=>{setFile(e.target.files?.[0]||null);setPreview(null);setConfirmed(false);setError("");setSuccess("");}}/>
+        <input type="file" accept=".pdf,application/pdf" className="sr-only" disabled={busy}
+          onChange={e=>{setFile(e.target.files?.[0]||null);setPreview(null);setConfirmed(false);setConfirmExisting(false);setReplaceOpening(false);setConfirmIdentityMismatch(false);setError("");setSuccess("");}}/>
       </label>
       {url&&<iframe title="Cari hesap ekstresi PDF önizlemesi" src={url}
         className="h-[360px] w-full rounded-xl border border-slate-200"/>}
-      <button type="button" disabled={!file||busy} onClick={()=>void analyze()}
+      <button type="button" disabled={!file||!selectedParty||busy} onClick={()=>void analyze()}
         className="flex w-full min-h-11 items-center justify-center gap-2 rounded-xl bg-[#123d6a] px-4 py-3 text-sm font-bold text-white disabled:opacity-40">
         {busy?<Loader2 size={16} className="animate-spin"/>:<FileText size={17}/>}
         {busy?"İşleniyor…":"PDF'deki Tüm Hareketleri Analiz Et"}
@@ -199,7 +232,7 @@ export function DukkanCariStatementImport({base,onImported}:Props){
     </div>
     <div className="min-w-0 space-y-3">
       {!preview?<div className="rounded-xl border border-[#e3eaf4] bg-white p-5 text-sm text-slate-500">
-        Belgeyi seçip analiz edin. Cari numarası, işlem tarihleri, belge numaraları,
+        Cari hesabı ve belgeyi seçip analiz edin. Cari numarası, işlem tarihleri, belge numaraları,
         tutarlar ve satış faturalarının ürünleri ayrı ayrı listelenecek.
       </div>:<>
         <div className="rounded-xl border border-[#dbe8f5] bg-[#f6faff] p-4">
@@ -222,8 +255,8 @@ export function DukkanCariStatementImport({base,onImported}:Props){
           </p>
           <p className="mt-2 text-xs font-bold text-[#2b5b89]">
             {preview.existingParty?
-              "Eşleşen mevcut cari: "+preview.existingParty.name+" (#"+preview.existingParty.id+")":
-              "Bu cari numarası bulunamadı; onaylanırsa yeni cari kartı açılacak."}
+              "Aktarım hedefi: "+preview.existingParty.name+" (#"+preview.existingParty.id+")":
+              "Cari hesap seçilmedi."}
           </p>
         </div>
         {summary&&<div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -243,9 +276,8 @@ export function DukkanCariStatementImport({base,onImported}:Props){
         {preview.duplicate&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-xs font-bold text-red-700">
           Bu dosya daha önce içe aktarılmış. Yeniden aktarım engellendi.
         </p>}
-        {!sameParty&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
-          Belgedeki cari adı, aynı cari numarasına sahip kayıtlı firmayla farklı. Aktarım öncesi cari bilgilerini doğrulayın.
-        </p>}
+        {preview.identityConflict?<p role="alert" className="rounded-xl bg-red-50 p-3 text-xs font-bold text-red-700">Belgedeki cari numarası başka bir hesaba ait. Aktarım engellendi. Doğru cari kartını seçip yeniden analiz edin.</p>:
+          identityMismatch&&<label className="flex gap-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-800"><input type="checkbox" checked={confirmIdentityMismatch} disabled={busy} onChange={e=>{setConfirmIdentityMismatch(e.target.checked);setConfirmed(false);}}/><span>Belgedeki cari adı veya numarası seçilen kartla farklı. Belgenin <strong>{selectedParty?.name} (#{partyId})</strong> hesabına ait olduğunu ayrıca doğruluyorum.</span></label>}
         {preview.existingLedger.count>0&&summary&&<div className="space-y-3 rounded-xl border border-orange-200 bg-orange-50 p-3 text-xs text-orange-900">
           <h5 className="flex items-center gap-2 font-extrabold">
             <AlertTriangle size={16}/> Bu cari hesapta mevcut finansal kayıtlar var
@@ -369,7 +401,7 @@ export function DukkanCariStatementImport({base,onImported}:Props){
             cari bakiyeyi etkileyeceğini biliyorum.</span>
         </label>
         <button type="button" onClick={()=>void importData()}
-          disabled={busy||!confirmed||(preview.existingLedger.count>0&&!confirmExisting)||preview.duplicate||!sameParty||Boolean(summary?.mismatches.length)}
+          disabled={busy||!confirmed||(preview.existingLedger.count>0&&!confirmExisting)||preview.duplicate||!selectedParty||String(preview.existingParty?.id)!==partyId||preview.identityConflict||(identityMismatch&&!confirmIdentityMismatch)||Boolean(summary?.mismatches.length)}
           className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0e426c] p-3 text-sm font-bold text-white disabled:opacity-40">
           {busy?<Loader2 size={16} className="animate-spin"/>:<ShieldCheck size={17}/>}
           Onayla · {document?.entries.length||0} Hareketi ve {summary?.lineCount||0} Fatura Kalemini İçe Aktar
