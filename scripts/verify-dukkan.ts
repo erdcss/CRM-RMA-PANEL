@@ -387,7 +387,27 @@ try {
   await call("POST",statementImportPath,{...selectedPayload,partyId:Number(target.id),confirmIdentityMismatch:true,confirmExisting:true},409);
   const duplicateOnOther={...selectedPayload,statement:{...selectedStatement,party:{...selectedStatement.party,sourceCariNo:"SELECT-200",name:"Diğer Aktarım Cari"}},partyId:Number(other.id)};
   await call("POST",statementImportPath,duplicateOnOther,409);
+  // A directly imported sales receipt must post the selected customer and stock exactly once.
+  const aiProduct=await call("POST",base+"/products",{name:"AI Fiş Ürünü",sku:"AI-RECEIPT-001",purchasePrice:40,salePrice:100},201);
+  await call("POST",base+"/invoices",{partyId:supplier.id,kind:"purchase",requestKey:randomUUID(),lines:[{productId:aiProduct.id,quantity:10,unitPrice:40,taxRate:0}]},201);
+  const aiStock=async()=>Number((await call("GET",base+"/data/products")).find((p:any)=>String(p.id)===String(aiProduct.id)).stock);
+  const aiBalance=async()=>Number((await call("GET",base+"/data/parties")).find((p:any)=>String(p.id)===String(other.id)).balance);
+  const directReceipt={kind:"sale",partyId:Number(other.id),date:"2026-12-04",requestKey:randomUUID(),sourceDocumentSha256:"d".repeat(64),sourceDocumentNumber:"AI-RECEIPT-0001",expectedTotal:240,lines:[{productId:aiProduct.id,quantity:2,unitPrice:100,taxRate:20}]};
+  await call("POST",base+"/invoices",{...directReceipt,expectedTotal:241},422);
+  assert.equal(await aiStock(),10);assert.equal(await aiBalance(),0);
+  const savedReceipt=await call("POST",base+"/invoices",directReceipt,201);
+  assert.equal(String(savedReceipt.party_id),String(other.id));
+  assert.equal(savedReceipt.source_document_no,"AI-RECEIPT-0001");
+  assert.equal(await aiStock(),8);assert.equal(await aiBalance(),240);
+  const again=await call("POST",base+"/invoices",{...directReceipt,requestKey:randomUUID()},201);
+  assert.equal(String(again.id),String(savedReceipt.id));assert.equal(again.alreadyImported,true);
+  await call("POST",base+"/invoices",{...directReceipt,partyId:Number(target.id),requestKey:randomUUID()},409);
+  await call("POST",base+"/invoices",{...directReceipt,sourceDocumentSha256:"e".repeat(64),requestKey:randomUUID()},409);
+  assert.equal(await aiStock(),8);assert.equal(await aiBalance(),240);
+  const aiHistory=await call("GET",base+"/stock-products/"+aiProduct.id+"/history?statement=1");
+  assert.ok(aiHistory.entries.some((m:any)=>m.reason==="sale"&&Number(m.delta)===-2&&m.party_name==="Diğer Aktarım Cari"));
   activeUser=outsider;
+  await call("POST",base+"/invoices",{...directReceipt,requestKey:randomUUID()},403);
   await call("POST",statementImportPath,{...selectedPayload,partyId:Number(target.id),confirmIdentityMismatch:true},403);
   await call("POST",base+"/parties/bulk-delete",{partyIds:[blank3.id],confirmation:"SİL"},403);
   await call("DELETE",base+"/parties/"+blank3.id,{confirmName:"Boş Cari C"},403);

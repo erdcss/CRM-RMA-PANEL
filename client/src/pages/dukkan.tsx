@@ -1034,7 +1034,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
             </div>
             {!standaloneSalesCreate&&isWriter&&(["products","instruments","parties","sales","purchases"] as string[]).includes(section)&&(!cashier||["parties","sales"].includes(section))&&(!["products","stock"].includes(section)||canManage)&&
                <div className="mb-4"><DukkanAiDocumentImport key={storeId+section} section={section as AiDocumentDraft["section"]} base={base}
-                 onApply={applyAiDocument} onImported={()=>{if(embeddedProductCreate){embeddedProductCreate.onCreated("");return;}setNotice(isCariSection?"Cari hareketleri ve fatura kalemleri içe aktarıldı.":"Belgedeki ürünler kaydedildi.");setRefresh(v=>v+1);}}/></div>}
+                 parties={parties} products={products} onApply={applyAiDocument} onImported={saved=>{if(embeddedProductCreate){embeddedProductCreate.onCreated("");return;}setNotice(saved?(saved.alreadyImported?"Belge daha önce kaydedilmiş. Tekrar işlenmedi. Fatura: ":"Satış fişi seçilen cariye işlendi. Fatura: ")+saved.invoiceNumber:isCariSection?"Cari hareketleri ve fatura kalemleri içe aktarıldı.":"Belgedeki ürünler kaydedildi.");setRefresh(v=>v+1);}}/></div>}
              {standaloneSalesCreate&&section==="sales"&&!showForm&&createdInvoiceNumber&&<div role="status"
                className="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 sm:p-7">
                <div className="flex items-center gap-3 text-emerald-800">

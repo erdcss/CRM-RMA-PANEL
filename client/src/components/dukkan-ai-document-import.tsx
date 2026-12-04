@@ -1,10 +1,13 @@
 import {useEffect,useState} from "react";
 import {FileSpreadsheet,FileUp,Loader2,ScanText,X} from "lucide-react";
 import {DukkanCariStatementImport} from "./dukkan-cari-statement-import";
+import {DukkanCariSearchPicker} from "./dukkan-cari-search-picker";
+import {DukkanAiSaleReview} from "./dukkan-ai-sale-review";
 
 export type DocumentSection="products"|"stock"|"instruments"|"parties"|"sales"|"purchases";
 export type AiDocumentDraft={
  section:DocumentSection;
+ sourceDocumentSha256?:string;
  fields:Record<string,string>;
  lines:Array<{productId:string;productName:string;sku:string;quantity:string;unitPrice:string;taxRate:string}>;
  products:Array<{name:string;sku:string;barcode:string;unit:string;purchasePrice:string;salePrice:string}>;
@@ -31,10 +34,13 @@ function asBase64(file:File):Promise<string>{
   reader.readAsDataURL(file);
  });
 }
-export function DukkanAiDocumentImport({section,base,onApply,onImported}:{
- section:DocumentSection;base:string;onApply:(draft:AiDocumentDraft)=>void;onImported:()=>void;
+export function DukkanAiDocumentImport({section,base,onApply,onImported,parties=[],products=[]}:{
+ section:DocumentSection;base:string;onApply:(draft:AiDocumentDraft)=>void;onImported:(result?:{invoiceNumber:string;alreadyImported?:boolean})=>void;parties?:Record<string,any>[];products?:Record<string,any>[];
 }){
  const [open,setOpen]=useState(false),[file,setFile]=useState<File|null>(null);
+ const [salePartyId,setSalePartyId]=useState("");
+ const saleParties=parties.map(p=>({id:p.id,name:String(p.name||""),account_code:p.account_code,source_cari_no:p.source_cari_no,phone:p.phone,city:p.city}));
+ const saleParty=saleParties.find(p=>String(p.id)===salePartyId);
  const [preview,setPreview]=useState(""),[result,setResult]=useState<AiDocumentDraft|null>(null);
  const [error,setError]=useState(""),[busy,setBusy]=useState(false);
  const [cariMode,setCariMode]=useState<"profile"|"movements">("profile");
@@ -47,12 +53,12 @@ export function DukkanAiDocumentImport({section,base,onApply,onImported}:{
   if(!file||isExcel(file)){setPreview("");return;}
   const url=URL.createObjectURL(file);setPreview(url);return ()=>URL.revokeObjectURL(url);
  },[file]);
- const close=()=>{if(busy)return;setOpen(false);setFile(null);setResult(null);setExcelPreview(null);setExcelConfirmed(false);setExcelDecisions({});setExcelNeedsReview(false);setShowExcelConflictsOnly(false);setError("");};
+ const close=()=>{if(busy)return;setSalePartyId("");setOpen(false);setFile(null);setResult(null);setExcelPreview(null);setExcelConfirmed(false);setExcelDecisions({});setExcelNeedsReview(false);setShowExcelConflictsOnly(false);setError("");};
  const run=async()=>{
-  if(!file)return;
+  if(!file||busy||(section==="sales"&&!saleParty))return;
   if(file.size>8_000_000 || file.size<64){setError("Dosya en fazla 8 MB olabilir.");return;}
   if(!allowed.includes(file.type)&&!isExcel(file)){setError("PDF, JPG, PNG, WEBP veya Excel (.xlsx) yükleyin. Eski .xls dosyalarını Excel ile .xlsx olarak kaydedin.");return;}
-  setBusy(true);setError("");
+  setBusy(true);setError("");setResult(null);
   try{
    const spreadsheet=isExcel(file);
    const previewExcel=section==="parties"&&cariMode==="profile"&&spreadsheet;
@@ -114,7 +120,7 @@ export function DukkanAiDocumentImport({section,base,onApply,onImported}:{
    closeAfterImport();onImported();
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
  };
- const closeAfterImport=()=>{setOpen(false);setFile(null);setResult(null);setExcelPreview(null);setExcelConfirmed(false);setExcelDecisions({});setExcelNeedsReview(false);setShowExcelConflictsOnly(false);setError("");};
+ const closeAfterImport=()=>{setSalePartyId("");setOpen(false);setFile(null);setResult(null);setExcelPreview(null);setExcelConfirmed(false);setExcelDecisions({});setExcelNeedsReview(false);setShowExcelConflictsOnly(false);setError("");};
  return <>
   <button type="button" onClick={()=>setOpen(true)}
    className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-bold text-sky-900 hover:bg-sky-100">
@@ -141,14 +147,19 @@ export function DukkanAiDocumentImport({section,base,onApply,onImported}:{
         onImported={()=>{closeAfterImport();onImported();}}/>:
     <div className="grid min-h-0 flex-1 gap-4 overflow-auto p-5 md:grid-cols-2">
      <div className="space-y-3">
+      {section==="sales"&&<div className="space-y-2 rounded-xl border border-sky-200 bg-white p-3">
+        <h4 className="text-xs font-bold text-sky-900">Fişin Kaydedileceği Cari Hesap *</h4>
+        <fieldset disabled={busy} className="min-w-0"><DukkanCariSearchPicker parties={saleParties} value={salePartyId} showInternalId onChange={id=>{setSalePartyId(id);setError("");}}/></fieldset>
+        {saleParty?<p className="rounded-lg bg-sky-50 p-2 text-xs text-sky-900">{saleParty.name} · Kart #{saleParty.id}</p>:<p className="text-xs text-slate-500">Önce mevcut cari hesabı seçin.</p>}
+      </div>}
       <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-sky-300 bg-sky-50 p-4 text-sm font-semibold">
        {isExcel(file)?<FileSpreadsheet size={20}/>:<FileUp size={20}/>}<span className="min-w-0 break-all">{file?.name||"PDF, görsel veya Excel (.xlsx) seçin (en fazla 8 MB)"}</span>
-       <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx" className="sr-only" onChange={e=>{setFile(e.target.files?.[0]||null);setResult(null);setExcelPreview(null);setExcelConfirmed(false);setExcelDecisions({});setExcelNeedsReview(false);setError("");}}/>
+       <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx" className="sr-only" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);setResult(null);setExcelPreview(null);setExcelConfirmed(false);setExcelDecisions({});setExcelNeedsReview(false);setError("");}}/>
       </label>
       {isExcel(file)&&<div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-xs text-sky-900"><FileSpreadsheet size={24} className="mb-2"/>Excel dosyası seçildi. Cari adı ve bakiye sütunları tabloda analiz edilir, onaydan önce hiçbir muhasebe kaydı oluşturulmaz.</div>}
       {preview&&(file?.type==="application/pdf"?<iframe title="Belge ön izlemesi" src={preview} className="h-[380px] w-full rounded-xl border"/>:
        <img src={preview} alt="İçe aktarılacak belge" className="max-h-[400px] w-full rounded-xl border object-contain"/>)}
-      <button type="button" disabled={!file||busy} onClick={()=>void run()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#123e78] px-4 py-3 text-sm font-bold text-white disabled:opacity-40">
+      <button type="button" disabled={!file||busy||(section==="sales"&&!saleParty)} onClick={()=>void run()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#123e78] px-4 py-3 text-sm font-bold text-white disabled:opacity-40">
        {busy?<Loader2 size={16} className="animate-spin"/>:<ScanText size={16}/>} {busy?"İşleniyor...":"Belgeyi Analiz Et"}
       </button>
       {error&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
@@ -225,6 +236,8 @@ export function DukkanAiDocumentImport({section,base,onApply,onImported}:{
         </button>
       </>:!result?<p className="text-sm text-slate-500">Belge seçip analiz edin. Eksik alanları kayıt formunda düzeltebilirsiniz.</p>:<>
        {result.warnings?.length>0&&<div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{result.warnings.map((w,i)=><p key={i}>{w}</p>)}</div>}
+       {section==="sales"&&result.fields.kind!=="sale_return"?
+         (saleParty?<DukkanAiSaleReview key={salePartyId+":"+result.sourceDocumentSha256} base={base} result={result} party={saleParty} products={products} busy={busy} onBusy={setBusy} onError={setError} onImported={saved=>{closeAfterImport();onImported(saved);}}/>:<p className="text-sm text-slate-500">Kayıt için cari hesap seçin.</p>):<>
        <div className="grid grid-cols-2 gap-2">
         {Object.entries(result.fields).filter(([,v])=>Boolean(v)).map(([key,v])=><div key={key} className="min-w-0 rounded-lg border p-2 text-xs">
          <div className="font-bold text-slate-500">{label[key]||key}</div><div className="break-words">{v}</div>
@@ -243,7 +256,8 @@ export function DukkanAiDocumentImport({section,base,onApply,onImported}:{
        <p className="text-xs text-slate-500">Belge yorumlanması hata içerebilir. Cari/ürün eşleşmesini ve tutarları doğrulayın.</p>
        {section==="products"&&result.products.length>0?
         <button type="button" disabled={busy} onClick={()=>void bulk()} className="w-full rounded-xl bg-[#123e78] p-3 text-sm font-bold text-white disabled:opacity-40">Kontrol Ettim: {result.products.length} Ürünü Kaydet</button>:
-        <button type="button" disabled={busy} onClick={()=>{onApply(result);closeAfterImport();}} className="w-full rounded-xl bg-[#123e78] p-3 text-sm font-bold text-white">Taslağı Forma Aktar ve Düzenle</button>}
+        <button type="button" disabled={busy} onClick={()=>{onApply(section==="sales"?{...result,fields:{...result.fields,partyId:salePartyId}}:result);closeAfterImport();}} className="w-full rounded-xl bg-[#123e78] p-3 text-sm font-bold text-white">Taslağı Forma Aktar ve Düzenle</button>}
+      </>}
       </>}
      </div>
     </div>}

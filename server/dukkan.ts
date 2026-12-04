@@ -60,6 +60,7 @@ const SCHEMA = [
   "CREATE SEQUENCE IF NOT EXISTS dukkan_invoice_number_seq AS BIGINT START WITH 10000000000000 MINVALUE 10000000000000 MAXVALUE 99999999999999 NO CYCLE",
   "CREATE UNIQUE INDEX IF NOT EXISTS dukkan_products_barcode_unique ON dukkan_products(store_id,barcode) WHERE barcode IS NOT NULL",
   "CREATE TABLE IF NOT EXISTS dukkan_invoices (id BIGSERIAL PRIMARY KEY, store_id BIGINT NOT NULL REFERENCES dukkan_stores(id), party_id BIGINT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('sale','purchase','sale_return','purchase_return')), invoice_no TEXT NOT NULL, issued_at DATE NOT NULL DEFAULT CURRENT_DATE, subtotal NUMERIC(18,2) NOT NULL, tax_total NUMERIC(18,2) NOT NULL, grand_total NUMERIC(18,2) NOT NULL, status TEXT NOT NULL DEFAULT 'posted', request_key UUID NOT NULL, created_by INTEGER NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), FOREIGN KEY(store_id,party_id) REFERENCES dukkan_parties(store_id,id), UNIQUE(store_id,kind,invoice_no), UNIQUE(store_id,request_key))",
+  "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS source_document_no TEXT",
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS shipping_type TEXT",
   "CREATE TABLE IF NOT EXISTS dukkan_invoice_audit (id BIGSERIAL PRIMARY KEY,store_id BIGINT NOT NULL REFERENCES dukkan_stores(id),invoice_id BIGINT NOT NULL REFERENCES dukkan_invoices(id),action TEXT NOT NULL CHECK(action IN (\'edit\',\'delete\')),previous_data JSONB NOT NULL,next_data JSONB NOT NULL,changed_by INTEGER NOT NULL REFERENCES users(id),changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
@@ -305,7 +306,7 @@ const qty = z.coerce.number().finite().positive().max(999999999).refine(threeDec
 const string = z.string().trim().min(1).max(200);
 const money = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const lineSchema = z.object({ productId: id, quantity: qty, unitPrice: z.coerce.number().finite().min(0).max(999999999).refine(twoDecimals), taxRate: z.coerce.number().min(0).max(100).default(20) });
-const docSchema = z.object({ partyId: id, kind: z.enum(["sale", "purchase", "sale_return", "purchase_return"]), number: z.string().optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), requestKey: z.string().uuid(), shippingType: z.string().trim().max(80).optional(), lines: z.array(lineSchema).min(1).max(200) });
+const docSchema = z.object({ sourceDocumentSha256:z.string().regex(/^[a-f0-9]{64}$/).optional(), sourceDocumentNumber:z.string().trim().min(1).max(80).optional(), expectedTotal:z.number().finite().positive().max(999999999).refine(twoDecimals).optional(), partyId: id, kind: z.enum(["sale", "purchase", "sale_return", "purchase_return"]), number: z.string().optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), requestKey: z.string().uuid(), shippingType: z.string().trim().max(80).optional(), lines: z.array(lineSchema).min(1).max(200) });
 const salesEditSchema = docSchema.omit({requestKey:true}).extend({expectedRevision:z.coerce.number().int().nonnegative()});
 const deleteInvoiceSchema = z.object({expectedRevision:z.coerce.number().int().nonnegative()});
 const archivedSalesLineSchema=z.object({
@@ -713,7 +714,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const sid=store(req),db=await ready();
     const [parties,products]=await Promise.all([
       db.query("SELECT id,name,tax_number FROM dukkan_parties WHERE store_id=$1 LIMIT 500",[sid]),
-      db.query("SELECT id,name,sku,barcode FROM dukkan_products WHERE store_id=$1 LIMIT 500",[sid])
+      db.query("SELECT id,name,COALESCE(b2b_source_sku,sku) AS sku,COALESCE(b2b_source_barcode,barcode) AS barcode FROM dukkan_products WHERE store_id=$1 AND deleted_at IS NULL AND archived_at IS NULL",[sid])
     ]);
     const prompt=[
       "Sen bir Türkçe ticari belge veri ayıklama sistemisin. Kullanıcının yüklediği belgeyi incele.",
@@ -723,7 +724,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       "Cari belgelerinde cari adı, cari kodu, hesap kodu, adres, il, ilçe, vergi, iletişim, ilgili kişi ve özel kod gibi bulunan bütün alanları fields içine çıkar. Cari no ile vergi no birbirine karıştırılmamalı; belge yoksa boş bırak.",
       "Tarihler YYYY-MM-DD, sayılar noktalı ondalık formatta yazılmalı. Yüzde KDV yalnız oran olarak verilmeli.",
       "Çek veya senet için kind cheque veya promissory, direction received veya issued.",
-      "Satış ve alışta kind sale veya purchase. Fatura satırlarını lines içine yaz.",
+      "Satış ve alışta kind sale veya purchase. Fatura satırlarını lines içine yaz. fields.number belge/fiş numarası, fields.date belge tarihi, fields.amount KDV dahil nihai belge toplamı olmalı. Satış belgesinde vergi oranı okunamıyorsa boş bırak, 20 veya 0 varsayma. Birim fiyat KDV hariç olmalı; KDV dahil fiyat varsa yalnız açıkça belirtilen oranla dönüştür. Belgedeki her ürün satırını çıkar.",
       "Ürün listesi ürünleri products içine, ürün kartı tekse fields içine ekle.",
       "Stok hareketi delta pozitif giriş, negatif çıkış; tahmini miktar üretme.",
       "Ürün ve cari kayıtlarını numara/isim benzerliğine göre tahmin ederek kimlik atama; yalnızca belgedeki bilgileri çıkar."
@@ -744,13 +745,14 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       const response=await fetch("https://api.openai.com/v1/responses",{
         method:"POST",signal:controller.signal,
         headers:{"Authorization":"Bearer "+process.env.OPENAI_API_KEY,"Content-Type":"application/json"},
-        body:JSON.stringify({model:process.env.DUKKAN_DOC_AI_MODEL||"gpt-4.1-mini",max_output_tokens:2500,
+        body:JSON.stringify({model:process.env.DUKKAN_DOC_AI_MODEL||"gpt-4.1-mini",max_output_tokens:payload.section==="sales"?12000:2500,
           input:[{role:"user",content:isExcelDocument?[{type:"input_text",text:prompt+"\\n"+spreadsheetContent}]:[{type:"input_text",text:prompt},media]}]})
       });
       if(!response.ok)throw Object.assign(new Error("Belge analiz hizmetine erişilemiyor"),{status:502});
       result=await response.json();
     }catch(error){if((error as Error).name==="AbortError")throw Object.assign(new Error("Belge analizi zaman aşımına uğradı"),{status:504});throw error;}
     finally{clearTimeout(timeout);}
+    if(result.status==="incomplete")throw Object.assign(new Error("Belge analizi tamamlanamadı. Eksik satırlar kaydedilmedi."),{status:422});
     const output=(result.output||[]).flatMap((o:any)=>o.content||[]).filter((c:any)=>c.type==="output_text").map((c:any)=>c.text).join("\n");
     const match=output.match(/\{[\s\S]*\}/);
     if(!match)throw Object.assign(new Error("Belge okunamadı. Daha net bir belge yükleyin."),{status:422});
@@ -775,14 +777,14 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     if(payload.section==="stock")fields.productId=resolveProduct({productName:fields.name,sku:fields.sku,barcode:fields.barcode});
     const lines=(Array.isArray(extracted.lines)?extracted.lines:[]).slice(0,200).map((v:any)=>({
       productId:resolveProduct(v),productName:clean(v.productName),sku:clean(v.sku),
-      quantity:clean(v.quantity),unitPrice:clean(v.unitPrice),taxRate:clean(v.taxRate||"20")
+      quantity:clean(v.quantity),unitPrice:clean(v.unitPrice),taxRate:payload.section==="sales"?clean(v.taxRate):clean(v.taxRate||"20")
     }));
     const productRows=(Array.isArray(extracted.products)?extracted.products:[]).slice(0,100).map((v:any)=>({
       name:clean(v.name),sku:clean(v.sku),barcode:clean(v.barcode),unit:clean(v.unit||"adet"),
       purchasePrice:clean(v.purchasePrice||"0"),salePrice:clean(v.salePrice||"0")
     }));
     res.setHeader("Cache-Control","no-store");
-    res.json({section:payload.section,fields,lines,products:productRows,warnings});
+    res.json({section:payload.section,fields,lines,products:productRows,warnings,...(payload.section==="sales"?{sourceDocumentSha256:documentSha256(bytes)}:{})});
   }));
 
   // Bulk product approval is atomic: a duplicate SKU/barcode rolls back every row.
@@ -1957,9 +1959,28 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   app.post("/api/dukkan/stores/:storeId/invoices",safe(async(req,res)=>{
     const p=docSchema.parse(req.body);
     if(p.kind!=="sale")accountant(res);const sid=store(req);
+    const imported=Boolean(p.sourceDocumentSha256);
+    if(imported&&(p.kind!=="sale"||!p.date||!p.sourceDocumentNumber||p.expectedTotal===undefined))
+      throw Object.assign(new Error("Belge tarihi, numarası ve onaylanan toplam ile satış kaydı gereklidir."),{status:422});
+    const hash=p.sourceDocumentSha256;
+    const requestKey=hash?hash.slice(0,8)+"-"+hash.slice(8,12)+"-4"+hash.slice(13,16)+"-a"+hash.slice(17,20)+"-"+hash.slice(20,32):p.requestKey;
     const invoice=await transaction(async c=>{
-      const duplicate=await c.query("SELECT * FROM dukkan_invoices WHERE store_id=$1 AND request_key=$2",[sid,p.requestKey]);
-      if(duplicate.rowCount)return duplicate.rows[0];
+      if(imported)await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",["dukkan-sale-import:"+sid+":"+requestKey]);
+      const duplicate=await c.query("SELECT * FROM dukkan_invoices WHERE store_id=$1 AND request_key=$2",[sid,requestKey]);
+      if(duplicate.rowCount){
+        const previous=duplicate.rows[0];
+        if(imported){
+          if(String(previous.party_id)!==String(p.partyId)||previous.kind!=="sale"||previous.status!=="posted")
+            throw Object.assign(new Error("Bu belge daha önce farklı bir cari veya iptal edilmiş fatura için kullanılmış."),{status:409});
+          return {...previous,alreadyImported:true};
+        }
+        return previous;
+      }
+      if(imported){
+        await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",["dukkan-sale-doc:"+sid+":"+p.partyId+":"+p.sourceDocumentNumber]);
+        const existing=await c.query("SELECT id FROM dukkan_invoices WHERE store_id=$1 AND party_id=$2 AND kind='sale' AND status='posted' AND (invoice_no=$3 OR source_document_no=$3) UNION ALL SELECT id FROM dukkan_cari_import_entries WHERE store_id=$1 AND party_id=$2 AND kind='sale' AND document_no=$3 AND voided_at IS NULL LIMIT 1",[sid,p.partyId,p.sourceDocumentNumber]);
+        if(existing.rowCount)throw Object.assign(new Error("Bu belge numarası seçilen carinin satış veya arşiv kayıtlarında zaten var."),{status:409});
+      }
       await exists(c,"dukkan_parties",sid,p.partyId);
       // Invoice line values are calculated only on the server.
       const lines=p.lines.map(l=>{
@@ -1970,7 +1991,8 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       const subtotal=money(lines.reduce((s,l)=>s+l.net,0));
       const taxTotal=money(lines.reduce((s,l)=>s+l.vat,0));
       const grandTotal=money(subtotal+taxTotal);
-      const inserted=await c.query("INSERT INTO dukkan_invoices(store_id,party_id,kind,invoice_no,issued_at,subtotal,tax_total,grand_total,request_key,created_by,shipping_type) VALUES($1,$2,$3,nextval('dukkan_invoice_number_seq')::text,COALESCE($4::date,CURRENT_DATE),$5,$6,$7,$8,$9,$10) RETURNING *",[sid,p.partyId,p.kind,p.date||null,subtotal,taxTotal,grandTotal,p.requestKey,user(res),p.shippingType||null]);
+      if(imported&&Math.round(grandTotal*100)!==Math.round(p.expectedTotal!*100))throw Object.assign(new Error("Fiş toplamı ile hesaplanan satış toplamı eşleşmiyor."),{status:422});
+      const inserted=await c.query("INSERT INTO dukkan_invoices(store_id,party_id,kind,invoice_no,issued_at,subtotal,tax_total,grand_total,request_key,created_by,shipping_type,source_document_no) VALUES($1,$2,$3,nextval('dukkan_invoice_number_seq')::text,COALESCE($4::date,CURRENT_DATE),$5,$6,$7,$8,$9,$10,$11) RETURNING *",[sid,p.partyId,p.kind,p.date||null,subtotal,taxTotal,grandTotal,requestKey,user(res),p.shippingType||null,imported?p.sourceDocumentNumber:null]);
       const doc=inserted.rows[0];
       const sign=(p.kind==="purchase" || p.kind==="sale_return")?1:-1;
       for(const l of lines){
