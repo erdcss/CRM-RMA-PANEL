@@ -840,6 +840,24 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   });
   const visibleCariIds=displayed.map(row=>String(row.id));
   const selectedCariCount=visibleCariIds.filter(cariId=>selectedCariIds.has(cariId)).length;
+  const deleteCariCards=async(cards:Entry[])=>{
+    if(!isManager||!canAccount||!cards.length||bulkCariBusy)return;
+    const ids=cards.map(row=>String(row.id));
+    if(!window.confirm(cards.length===1
+      ?String(cards[0].name)+" (Cari No: "+String(cards[0].source_cari_no||cards[0].id)+") kartı kalıcı olarak silinsin mi? Bağlı hareket veya belge varsa silinmez."
+      :cards.length+" seçili cari kart kalıcı olarak silinsin mi? Herhangi bir kartın hareketi veya belgesi varsa hiçbir kart silinmez."))return;
+    if(window.prompt("Cari kartları silmeyi onaylamak için SİL yazın:")!=="SİL")return;
+    setBulkCariBusy(true);setError("");setNotice("");
+    try{
+      const result=await api(base+"/parties/bulk-delete",{method:"POST",body:JSON.stringify({partyIds:ids.map(Number),confirmation:"SİL"})});
+      const deleted=new Set<string>((result.deletedIds||[]).map(String));
+      setRows(previous=>previous.filter(row=>!deleted.has(String(row.id))));
+      setSelectedCariIds(previous=>new Set([...previous].filter(id=>!deleted.has(id))));
+      setNotice(result.partyCount+" cari kart silindi.");
+      setRefresh(previous=>previous+1);
+    }catch(error){setError((error as Error).message);}
+    finally{setBulkCariBusy(false);}
+  };
   const clearSelectedCariMovements=async()=>{
     const partyIds=visibleCariIds.filter(cariId=>selectedCariIds.has(cariId)).map(Number);
     if(!partyIds.length||bulkCariBusy)return;
@@ -1302,7 +1320,12 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                 className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-800 disabled:opacity-40">
                 {bulkCariBusy?"Temizleniyor...":"Seçilenlerin Cari Hareketlerini Temizle"}
               </button>
-              <span className="text-xs text-slate-500">Cari kartları ve faturalar silinmez.</span>
+              <button type="button" disabled={!selectedCariCount||bulkCariBusy}
+                onClick={()=>void deleteCariCards(displayed.filter(row=>selectedCariIds.has(String(row.id))))}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-800 hover:bg-red-100 disabled:opacity-40">
+                <Trash2 size={14}/> Seçili Cari Kartları Sil
+              </button>
+              <span className="text-xs text-slate-500">Kart silme yalnızca hareketi ve belgesi olmayan cariler için geçerlidir.</span>
             </div>}
             {section==="stock"&&<DukkanStockWorkspace
               key={storeId}
@@ -1508,6 +1531,12 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                       className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl bg-[#122a51] px-3 py-2 text-xs font-bold text-white shadow-sm transition-all duration-300 ease-out hover:bg-[#1c4f8b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 md:translate-x-2 md:opacity-0 md:group-hover:translate-x-0 md:group-hover:opacity-100 md:group-focus-within:translate-x-0 md:group-focus-within:opacity-100">
                       İşlem Yap <ChevronRight size={14}/>
                     </button>
+                    {isManager&&<button type="button" disabled={bulkCariBusy}
+                      aria-label={String(r.name)+" cari kartını sil"} title="Cari kartı sil"
+                      onClick={event=>{event.stopPropagation();void deleteCariCards([r]);}}
+                      className="ml-1 inline-flex min-h-9 items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-2.5 py-2 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-40">
+                      <Trash2 size={14}/> Sil
+                    </button>}
                   </td>}
                   {section==="instruments"&&<td className="px-3 py-3">{r.status==="pending"&&isWriter?<select className="rounded-md border p-1 text-xs" defaultValue="" onChange={e=>void updateInstrument(r,e.target.value)}><option value="" disabled>Durum değiştir</option><option value="settled">Tahsil/Ödendi</option><option value="bounced">Karşılıksız</option><option value="cancelled">İptal</option></select>:null}</td>}
                 </tr>)}</tbody>
