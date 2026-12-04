@@ -350,7 +350,24 @@ try {
   await call("DELETE",base+"/invoices/archived/"+archivePurchaseId,{expectedRevision:1});
   assert.equal(await linkedStock(),beforeArchiveDelete);assert.equal(await supplierBalance(),balanceBeforeArchiveDelete+110);
   await call("GET",base+"/invoices/archived/"+archivePurchaseId+"/pdf-data",undefined,404);
+  // A zero balance does not authorize removal of a historical account.
+  const blank1=await call("POST",base+"/parties",{name:"Boş Cari A",type:"both"},201);
+  const blank2=await call("POST",base+"/parties",{name:"Boş Cari B",type:"customer"},201);
+  const blank3=await call("POST",base+"/parties",{name:"Boş Cari C",type:"supplier"},201);
+  await call("POST",base+"/parties/bulk-delete",{partyIds:[blank1.id,buyer.id],confirmation:"SİL"},409);
+  await call("GET",base+"/parties/"+blank1.id);
+  await call("POST",base+"/parties/bulk-delete",{partyIds:[blank1.id,blank2.id],confirmation:"wrong"},400);
+  const deletedCards=await call("POST",base+"/parties/bulk-delete",{partyIds:[blank1.id,blank2.id],confirmation:"SİL"});
+  assert.equal(deletedCards.partyCount,2);
+  assert.deepEqual(new Set(deletedCards.deletedIds),new Set([String(blank1.id),String(blank2.id)]));
+  await call("GET",base+"/parties/"+blank1.id,undefined,404);
+  await call("GET",base+"/parties/"+blank2.id,undefined,404);
+  await call("DELETE",base+"/parties/"+buyer.id,{confirmName:"Test Müşteri"},409);
+  await call("DELETE",base+"/parties/"+blank3.id,{confirmName:"Yanlış"},400);
+  await call("GET",base+"/parties/"+blank3.id);
   activeUser=outsider;
+  await call("POST",base+"/parties/bulk-delete",{partyIds:[blank3.id],confirmation:"SİL"},403);
+  await call("DELETE",base+"/parties/"+blank3.id,{confirmName:"Boş Cari C"},403);
   await call("GET",fixBase+"/document-gaps",undefined,403);
   await call("POST",fixBase+"/reconcile-invoice",{invoiceId:Number(missingInvoice.id),expectedRevision:0,applyStock:true},403);
   await call("DELETE",base+"/invoices/"+syncPurchase.id,{expectedRevision:1},403);
