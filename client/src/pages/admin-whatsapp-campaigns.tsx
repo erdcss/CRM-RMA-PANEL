@@ -41,6 +41,9 @@ function CampaignPanel(){
   const [success,setSuccess]=useState("");
   const [title,setTitle]=useState("");
   const [templateName,setTemplateName]=useState("");
+  const [approvedTemplates,setApprovedTemplates]=useState<{name:string;language:string;sendable:boolean}[]>([]);
+  const [templateError,setTemplateError]=useState("");
+  const [templateLoading,setTemplateLoading]=useState(false);
   const [language,setLanguage]=useState("tr");
   const [segment,setSegment]=useState("all");
   async function reload(){
@@ -48,7 +51,13 @@ function CampaignPanel(){
     catch(e){setError(e instanceof Error?e.message:"Bağlantı hatası");}
     finally{setLoading(false);}
   }
-  useEffect(()=>{void reload();const interval=window.setInterval(()=>{void reload();},30000);return ()=>window.clearInterval(interval);},[]);
+  async function loadTemplates(){
+    setTemplateLoading(true);setTemplateError("");
+    try{const response=await fetch("/api/admin/b2b-whatsapp-inbox/templates",{credentials:"include",cache:"no-store"});const data=await response.json();if(!response.ok)throw Error(data.error||"Şablonlar alınamadı");setApprovedTemplates((data.templates||[]).filter((x:any)=>x.sendable===true));if(data.hasMore)setTemplateError("İlk 100 şablon listeleniyor.");}
+    catch(e){setTemplateError(e instanceof Error?e.message:"Şablonlar alınamadı");setApprovedTemplates([]);}
+    finally{setTemplateLoading(false);}
+  }
+  useEffect(()=>{void reload();void loadTemplates();const interval=window.setInterval(()=>{void reload();},30000);return ()=>window.clearInterval(interval);},[]);
   async function create(){
     if(busy)return;
     setBusy(true);setError("");setSuccess("");
@@ -79,7 +88,7 @@ function CampaignPanel(){
     <div className="mx-auto max-w-6xl space-y-5 p-4 sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-black"><Megaphone className="h-7 w-7"/> WhatsApp Kampanya Yönetimi</h1>
+          <h1 className="flex items-center gap-2 text-2xl font-black"><Megaphone className="h-7 w-7"/> WhatsApp Toplu Mesaj</h1>
           <p className="mt-2 text-sm text-muted-foreground">Başvuru sonrası tanıtım ve Meta onaylı şablonlarla toplu kampanya bildirimi.</p>
         </div>
         <Button variant="outline" onClick={()=>void reload()} disabled={loading}><RefreshCw className="mr-2 h-4 w-4"/>Yenile</Button>
@@ -123,15 +132,15 @@ function CampaignPanel(){
       <section className="rounded-xl border bg-background p-5 space-y-4">
         <div>
           <h2 className="font-bold text-lg">Yeni WhatsApp kampanyası</h2>
-          <p className="text-sm text-muted-foreground">Kampanya içeriği önce Meta WhatsApp Manager'da Marketing şablonu olarak onaylatılmalıdır. Burada onaylı şablonun teknik adını girin.</p>
+          <p className="text-sm text-muted-foreground">Kampanya içeriği önce Meta WhatsApp Manager'da Marketing şablonu olarak onaylatılmalıdır. Burada Meta tarafından onaylanmış, parametre gerektirmeyen şablonları seçin.</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1.5 text-sm"><span className="font-semibold">Kampanya adı</span>
             <Input value={title} onChange={e=>setTitle(e.target.value)} maxLength={120} placeholder="Kasım ayı yeni ürün fırsatları"/></label>
           <label className="space-y-1.5 text-sm"><span className="font-semibold">Meta şablon adı</span>
-            <Input value={templateName} onChange={e=>setTemplateName(e.target.value.toLowerCase())} maxLength={128} placeholder="kasim_kampanya_2026"/></label>
+            <select className="h-10 w-full rounded-md border bg-background px-3" value={templateName?templateName+"|"+language:""} onChange={e=>{const [n,l]=e.target.value.split("|");setTemplateName(n||"");setLanguage(l||"tr");}}><option value="">{templateLoading?"Yükleniyor...":"Onaylı şablon seç"}</option>{approvedTemplates.map(x=><option key={x.name+"|"+x.language} value={x.name+"|"+x.language}>{x.name} ({x.language})</option>)}</select><Button size="sm" variant="outline" type="button" disabled={templateLoading} onClick={()=>void loadTemplates()}>Şablonları yenile</Button>{templateError&&<span className="block text-xs text-muted-foreground">{templateError}</span>}</label>
           <label className="space-y-1.5 text-sm"><span className="font-semibold">Şablon dili</span>
-            <Input value={language} onChange={e=>setLanguage(e.target.value)} placeholder="tr"/></label>
+            <Input value={language} readOnly/></label>
           <label className="space-y-1.5 text-sm"><span className="font-semibold">Hedef kitle</span>
             <select className="h-10 w-full rounded-md border bg-background px-3" value={segment} onChange={e=>setSegment(e.target.value)}>
               <option value="all">Tüm izinli firmalar</option>
@@ -140,7 +149,7 @@ function CampaignPanel(){
             </select>
           </label>
         </div>
-        <Button disabled={busy||title.trim().length<3||!templateName.trim()} onClick={()=>void create()}>
+        <Button disabled={busy||title.trim().length<3||!approvedTemplates.some(x=>x.name===templateName&&x.language===language)} onClick={()=>void create()}>
           {busy?<Loader2 className="mr-2 h-4 w-4 animate-spin"/>:<Megaphone className="mr-2 h-4 w-4"/>}Kampanya taslağı oluştur
         </Button>
       </section>

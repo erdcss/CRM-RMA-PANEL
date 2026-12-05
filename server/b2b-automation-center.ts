@@ -76,7 +76,7 @@ export function startCredentialReminderWorker(mail:(input:{to:string;subject:str
     try{
       const setting=await automationState("email_reminder");if(!setting.enabled||!setting.since)return;
       const rows=await pool!.query(`SELECT id,email,approved_at FROM users WHERE role='b2b_customer' AND is_active=1 AND application_status='approved' AND must_change_password=1
-        AND credentials_sent_at < now()-interval '24 hours' AND credentials_sent_at > now()-interval '7 days' AND approved_at >= $1 AND email IS NOT NULL
+        AND coalesce(company_name,'') NOT IN ('Çalışkan B2B - Apple İnceleme','Çalışkan B2B - Google Play İnceleme') AND credentials_sent_at < now()-interval '24 hours' AND credentials_sent_at > now()-interval '7 days' AND approved_at >= $1 AND email IS NOT NULL
         AND NOT EXISTS(SELECT 1 FROM b2b_automation_runs ar WHERE ar.key='email_reminder' AND ar.ref=users.id::text||':'||extract(epoch from users.approved_at)::text)
         ORDER BY approved_at LIMIT 5`,[setting.since]);
       for(const row of rows.rows){

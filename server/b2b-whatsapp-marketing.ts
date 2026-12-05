@@ -1,6 +1,7 @@
 import type {Express, Request, RequestHandler} from "express";
 import {createHmac, timingSafeEqual} from "node:crypto";
 import {pool} from "./db";
+import {staticMarketingTemplate} from "./b2b-automation-rules";
 import {automationEnabled} from "./b2b-automation-center";
 import {applyApprovalWhatsAppWebhook} from "./b2b-approval-whatsapp";
 import {ingestWhatsAppInbox,registerWhatsAppInboxRoutes} from "./b2b-whatsapp-inbox";
@@ -268,6 +269,15 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
     try{
       if(!await automationEnabled("bulk"))return res.status(409).json({error:"Toplu mesaj otomasyonu kapalı"});
       await ensureMarketingSchema();
+      const draft=await pool!.query("SELECT template_name,language FROM b2b_wa_marketing_campaigns WHERE id=$1 AND status='draft'",[id]);
+      if(!draft.rowCount)return res.status(409).json({error:"Kampanya taslağı bulunamadı"});
+      const cfg=config()!,waba=(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID||"").trim();
+      if(!/^\d{5,25}$/.test(waba))return res.status(409).json({error:"WhatsApp işletme hesabı ID eksik"});
+      const templateQuery=new URLSearchParams({name:draft.rows[0].template_name,fields:"name,status,category,language,components",limit:"100"});
+      const meta=await fetch("https://graph.facebook.com/"+cfg.version+"/"+waba+"/message_templates?"+templateQuery.toString(),{headers:{Authorization:"Bearer "+cfg.token},signal:AbortSignal.timeout(12000)});
+      const templates=await meta.json().catch(()=>({})) as any;
+      if(!meta.ok||!Array.isArray(templates.data))return res.status(502).json({error:"Meta şablon onayı doğrulanamadı. Gönderim başlatılmadı."});
+      if(!templates.data.some((t:any)=>t.name===draft.rows[0].template_name&&t.language===draft.rows[0].language&&staticMarketingTemplate(t)))return res.status(409).json({error:"Seçilen şablon onaylı, parametresiz Marketing şablonu değil. Gönderim başlatılmadı."});
       const client=await pool!.connect();
       try{
         await client.query("BEGIN");

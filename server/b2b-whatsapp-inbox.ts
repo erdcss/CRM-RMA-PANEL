@@ -1,5 +1,6 @@
 import type { Express, RequestHandler } from "express";
 import { pool } from "./db";
+import {staticMarketingTemplate} from "./b2b-automation-rules";
 import {automationDefaults,automationEnabled,automationState,automationOverview,setAutomation,publicProducts,buildSalesDraft,localIntent,claimAutomation,finishAutomation,type AutomationKey} from "./b2b-automation-center";
 import { normalizeWaId, waTimestamp, isWaWindowOpen, waBody } from "./b2b-whatsapp-inbox-helpers";
 
@@ -202,10 +203,10 @@ export function registerWhatsAppInboxRoutes(app:Express,requireAdmin:RequestHand
     const c=cfg(),waba=(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID||"").trim();
     if(!c||!/^\d{5,25}$/.test(waba))return res.status(409).json({error:"WhatsApp işletme hesabı ayarı eksik"});
     try{
-      const g=await graph(c,"/message_templates?fields=id,name,status,category,language&limit=100",undefined,waba);
+      const g=await graph(c,"/message_templates?fields=id,name,status,category,language,components&limit=100",undefined,waba);
       if(!g.ok)return res.status(502).json({error:diagnostic(g)});
       if(!Array.isArray(g.result?.data))return res.status(502).json({error:"Meta şablon listesi okunamadı"});
-      return res.json({templates:g.result.data.map((t:any)=>({id:String(t.id||""),name:String(t.name||""),status:String(t.status||""),category:String(t.category||""),language:String(t.language||"")})),hasMore:!!g.result?.paging?.next});
+      return res.json({templates:g.result.data.map((t:any)=>({id:String(t.id||""),name:String(t.name||""),status:String(t.status||""),category:String(t.category||""),language:String(t.language||""),sendable:staticMarketingTemplate(t)})),hasMore:!!g.result?.paging?.next});
     }catch{return res.status(502).json({error:"Şablonlar alınamadı"});}
   });
   app.get(base+"/messages",requireAdmin,async(req,res)=>{
@@ -276,7 +277,9 @@ export function startWhatsAppSalesWorker(){
         FROM b2b_wa_inbox_messages m
         WHERE m.sender_id=$1 AND m.direction='in' AND m.kind='text' AND m.event_at>now()-interval '10 minutes'
         AND NOT EXISTS(SELECT 1 FROM b2b_wa_inbox_messages newer WHERE newer.sender_id=m.sender_id AND newer.contact_id=m.contact_id AND (newer.event_at>m.event_at OR(newer.event_at=m.event_at AND newer.id>m.id)))
-        AND NOT EXISTS(SELECT 1 FROM b2b_automation_runs ar WHERE ar.key IN ('ai_auto','wa_welcome') AND ar.ref=m.sender_id||':'||m.id::text)
+        AND NOT EXISTS(SELECT 1 FROM b2b_automation_runs ar WHERE ar.key IN ('wa_dispatch','ai_auto','wa_welcome') AND ar.ref=m.sender_id||':'||m.id::text)
+        AND NOT EXISTS(SELECT 1 FROM b2b_wa_contact_workspace w WHERE w.sender_id=m.sender_id AND w.contact_id=m.contact_id AND w.stage='waiting')
+        AND NOT EXISTS(SELECT 1 FROM b2b_wa_inbox_messages prev WHERE prev.sender_id=m.sender_id AND prev.contact_id=m.contact_id AND prev.request_id LIKE 'auto:%' AND prev.event_at>now()-interval '1 minute')
         ORDER BY m.contact_id,m.event_at DESC,m.id DESC LIMIT 10`,[c.sender]);
       for(const row of rows.rows){
         const intent=localIntent(row.body);
@@ -295,8 +298,8 @@ export function startWhatsAppSalesWorker(){
             await finishAutomation(key,ref,"handoff");continue;
           }
           // Recheck manual response, newer inbound, switch, and current service window immediately before sending.
-          const current=await pool!.query("SELECT id,event_at,direction FROM b2b_wa_inbox_messages WHERE sender_id=$1 AND contact_id=$2 ORDER BY event_at DESC,id DESC LIMIT 1",[c.sender,row.contact_id]);
-          if(!answer.text||!await automationEnabled(key)||String(current.rows[0]?.id)!==String(row.id)||!isWaWindowOpen(current.rows[0]?.event_at)){await finishAutomation(key,ref,"skipped");continue;}
+          const current=await pool!.query("SELECT m.id,m.event_at,m.direction,COALESCE(w.stage,'open') AS stage FROM b2b_wa_inbox_messages m LEFT JOIN b2b_wa_contact_workspace w ON w.sender_id=m.sender_id AND w.contact_id=m.contact_id WHERE m.sender_id=$1 AND m.contact_id=$2 ORDER BY m.event_at DESC,m.id DESC LIMIT 1",[c.sender,row.contact_id]);
+          if(!answer.text||!await automationEnabled(key)||current.rows[0]?.stage==="waiting"||String(current.rows[0]?.id)!==String(row.id)||!isWaWindowOpen(current.rows[0]?.event_at)){await finishAutomation(key,ref,"skipped");continue;}
           const claim=await pool!.query(`INSERT INTO b2b_wa_inbox_messages(sender_id,contact_id,direction,kind,body,request_id,status,event_at) VALUES($1,$2,'out','text',$3,$4,'sending',now()) ON CONFLICT(sender_id,request_id) DO NOTHING RETURNING id`,[c.sender,row.contact_id,answer.text,"auto:"+ref]);
           msgId=claim.rows[0]?.id;if(!msgId){await finishAutomation(key,ref,"skipped");continue;}
           const g=await graph(c,"/messages",{messaging_product:"whatsapp",to:row.contact_id,type:"text",text:{body:answer.text,preview_url:false}});
