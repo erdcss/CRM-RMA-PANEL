@@ -58,13 +58,26 @@ export async function ingestWhatsAppInbox(value: any) {
       [sender,id,status,at]);
   }
 }
-async function graph(c:NonNullable<ReturnType<typeof cfg>>,suffix:string,body?:unknown){
-  const response=await fetch("https://graph.facebook.com/"+c.version+"/"+c.sender+suffix,{
+async function graph(c:NonNullable<ReturnType<typeof cfg>>,suffix:string,body?:unknown,objectId=c.sender){
+  const response=await fetch("https://graph.facebook.com/"+c.version+"/"+objectId+suffix,{
     method:body?"POST":"GET",headers:{Authorization:"Bearer "+c.token,"Content-Type":"application/json"},
     signal:AbortSignal.timeout(15000),...(body?{body:JSON.stringify(body)}:{})
   });
   const result=await response.json().catch(()=>({})) as any;
   return {ok:response.ok,result,code:"meta_http_"+response.status+"_error_"+String(result?.error?.code??"unknown").slice(0,20)};
+}
+function diagnostic(g:Awaited<ReturnType<typeof graph>>):string{
+  const e=g.result?.error;
+  const code=Number(e?.code), sub=Number(e?.error_subcode);
+  const label=g.code+(Number.isSafeInteger(sub)&&sub>0?" / alt kod "+sub:"");
+  let detail=typeof e?.message==="string"?e.message.slice(0,800):"";
+  for(const key of ["WHATSAPP_ACCESS_TOKEN","WHATSAPP_APP_SECRET","WHATSAPP_WEBHOOK_VERIFY_TOKEN"]){
+    const secret=process.env[key]?.trim();
+    if(secret)detail=detail.split(secret).join("[gizli]");
+  }
+  detail=detail.replace(/(?:access_token|appsecret_proof|client_secret)=[^\s&]+/gi,"[gizli]").replace(/\bBearer\s+\S+/gi,"[gizli]").replace(/\bEAA[A-Za-z0-9_-]{20,}\b/g,"[gizli]").slice(0,350);
+  const hint=code===190?"Token geçersiz veya süresi dolmuş.":code===200||code===10||sub===33?"Sistem kullanıcısının WhatsApp hesabı varlık erişimini ve whatsapp_business_management iznini kontrol edin.":code===100?"Numara/hesap ID ve izinleri kontrol edin.":"";
+  return [label,detail,hint].filter(Boolean).join(" — ");
 }
 export function registerWhatsAppInboxRoutes(app:Express,requireAdmin:RequestHandler){
   const base="/api/admin/b2b-whatsapp-inbox";
@@ -77,8 +90,19 @@ export function registerWhatsAppInboxRoutes(app:Express,requireAdmin:RequestHand
     const c=cfg();if(!c)return res.status(409).json({error:"Meta erişim ayarları eksik"});
     try{
       const g=await graph(c,"?fields=id,display_phone_number,verified_name");
-      if(!g.ok)return res.status(502).json({error:g.code});
-      return res.json({ok:true,phone:String(g.result.display_phone_number||""),name:String(g.result.verified_name||"")});
+      if(g.ok&&String(g.result?.id)===c.sender)return res.json({ok:true,phone:String(g.result.display_phone_number||""),name:String(g.result.verified_name||""),method:"phone"});
+      const waba=(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID||"").trim();
+      if(/^\d{5,25}$/.test(waba)){
+        const list=await graph(c,"/phone_numbers?fields=id,display_phone_number,verified_name&limit=100",undefined,waba);
+        if(list.ok&&Array.isArray(list.result?.data)){
+          const item=list.result.data.find((x:any)=>String(x?.id)===c.sender);
+          if(item)return res.json({ok:true,phone:String(item.display_phone_number||""),name:String(item.verified_name||""),method:"waba"});
+          const ids=list.result.data.map((x:any)=>String(x?.id||"")).filter((id:string)=>/^\d{5,25}$/.test(id)).join(", ");
+          return res.status(409).json({error:"WhatsApp hesabı erişilebilir ancak yapılandırılan numara ilk numara listesinde bulunamadı. Görünen Phone Number ID: "+(ids||"yok")+". Meta WhatsApp Manager üzerinden kontrol edin. "+diagnostic(g)});
+        }
+        return res.status(502).json({error:"Numara sorgusu: "+diagnostic(g)+" | İşletme hesabı sorgusu: "+diagnostic(list)});
+      }
+      return res.status(502).json({error:diagnostic(g)+" | WHATSAPP_BUSINESS_ACCOUNT_ID eksik veya geçersiz."});
     }catch{return res.status(502).json({error:"Meta bağlantısı doğrulanamadı"});}
   });
   app.get(base+"/conversations",requireAdmin,async(_req,res)=>{
