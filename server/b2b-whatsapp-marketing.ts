@@ -2,6 +2,7 @@ import type {Express, Request, RequestHandler} from "express";
 import {createHmac, timingSafeEqual} from "node:crypto";
 import {pool} from "./db";
 import {applyApprovalWhatsAppWebhook} from "./b2b-approval-whatsapp";
+import {ingestWhatsAppInbox,registerWhatsAppInboxRoutes} from "./b2b-whatsapp-inbox";
 
 // Separate, explicit marketing consent. Legacy service-support opt-ins are NEVER imported.
 const CONSENT_NOTICE="Çalışkan B2B tarafından WhatsApp üzerinden başvuru sonrası tanıtım, yeni ürün, indirim ve kampanya mesajları almayı kabul ediyorum. İzin isteğe bağlıdır; DUR yazarak iptal edebilirim.";
@@ -162,6 +163,7 @@ export function startMarketingWorker(){
   timer.unref?.();
 }
 export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler){
+  registerWhatsAppInboxRoutes(app,requireAdmin);
   // Maintain the same official WhatsApp webhook endpoint with signature validation.
   app.get("/api/webhooks/whatsapp",(req,res)=>{
     const secret=(process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN||"").trim();
@@ -179,6 +181,7 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
       const entries=Array.isArray(req.body?.entry)?req.body.entry:[];
       for(const e of entries.slice(0,25))for(const c of (Array.isArray(e?.changes)?e.changes:[]).slice(0,20)){
         const value=c.value||{};
+        await ingestWhatsAppInbox(value);
         for(const msg of (Array.isArray(value.messages)?value.messages:[]).slice(0,50)){
           const from=phone(msg.from);
           const message=String(msg.text?.body||msg.button?.text||msg.interactive?.button_reply?.title||"").trim();

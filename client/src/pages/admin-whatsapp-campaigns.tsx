@@ -2,6 +2,7 @@ import {useEffect,useState} from "react";
 import {AlertCircle,CheckCircle2,ClipboardCopy,Loader2,Megaphone,RefreshCw,Send,XCircle} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
+import AdminWhatsAppInbox from "./admin-whatsapp-inbox";
 
 type Campaign={
   id:number;title:string;template_name:string;language:string;segment:string;
@@ -30,7 +31,7 @@ const names:Record<string,string>={
 };
 const segments:Record<string,string>={all:"Tüm izinli firmalar",pending:"Başvurusu bekleyenler",approved:"Onaylanan firmalar"};
 
-export default function AdminWhatsAppCampaigns(){
+function CampaignPanel(){
   const [data,setData]=useState<Overview|null>(null);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
@@ -174,4 +175,8 @@ export default function AdminWhatsAppCampaigns(){
       <p className="text-xs text-muted-foreground">Mesajlar yalnızca açık WhatsApp pazarlama onayı bulunan kayıtlı firmalara gönderilir. WhatsApp Business Platform şablon mesajları için Meta ücretleri uygulanabilir; API kabulü teslimat garantisi değildir.</p>
     </div>
   </div>;
+}
+export default function AdminWhatsAppCampaigns(){
+  const [tab,setTab]=useState<"inbox"|"campaigns">("inbox");
+  return <div className="h-full overflow-y-auto bg-muted/20"><header className="border-b bg-background p-4 sm:px-7"><h1 className="text-2xl font-black">WhatsApp Merkezi</h1><p className="mt-1 text-sm text-muted-foreground">Çalışkan B2B müşteri iletişimi ve kampanya yönetimi</p><div className="mt-4 flex flex-wrap gap-2"><Button variant={tab==="inbox"?"default":"outline"} onClick={()=>setTab("inbox")}>Gelen kutusu ve bağlantı</Button><Button variant={tab==="campaigns"?"default":"outline"} onClick={()=>setTab("campaigns")}>Kampanyalar ve izinler</Button></div></header>{tab==="inbox"?<AdminWhatsAppInbox/>:<CampaignPanel/>}</div>;
 }
