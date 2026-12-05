@@ -1,6 +1,6 @@
 import type { Express, RequestHandler } from "express";
 import { pool } from "./db";
-import {productImageAsset,productImageHeader} from "./b2b-whatsapp-product-media";
+import {productImageAsset} from "./b2b-whatsapp-product-media";
 import {staticMarketingTemplate} from "./b2b-automation-rules";
 import {automationDefaults,automationEnabled,automationState,automationOverview,setAutomation,publicProducts,buildSalesDraft,localIntent,claimAutomation,finishAutomation,type AutomationKey} from "./b2b-automation-center";
 import { normalizeWaId, waTimestamp, isWaWindowOpen, waBody } from "./b2b-whatsapp-inbox-helpers";
@@ -237,7 +237,6 @@ export function registerWhatsAppInboxRoutes(app:Express,requireAdmin:RequestHand
     let body=typeof req.body?.text==="string"?req.body.text.trim():"";
     const productId=typeof req.body?.productId==="string"?req.body.productId:"";
     let product:Awaited<ReturnType<typeof publicProducts>>[number]|undefined;
-    let header:Awaited<ReturnType<typeof productImageHeader>>|undefined;
     const requestId=typeof req.body?.requestId==="string"?req.body.requestId:"";
     if(!contact||(!body&&!productId)||body.length>4096||productId.length>80||!/^[-a-f0-9]{36}$/i.test(requestId))return res.status(400).json({error:"Geçersiz mesaj"});
     try{
@@ -248,23 +247,20 @@ export function registerWhatsAppInboxRoutes(app:Express,requireAdmin:RequestHand
         product=(await publicProducts("",productId))[0];
         if(!product)return res.status(404).json({error:"Aktif, herkese açık ürün bulunamadı"});
         body=product.name+"\n"+(product.stock>0?"Stokta görünüyor":"Stokta görünmüyor")+"\nGüncel fiyat için bayi girişi yapınız.\n"+product.url;
-        const asset=await productImageAsset(product.id);
-        if(!asset)return res.status(422).json({error:"Ürünün kullanılabilir görseli bulunamadı. Görsel ekleyip tekrar deneyin."});
-        try{header=await productImageHeader(asset,c);}catch{return res.status(502).json({error:"Ürün görseli Meta’ya yüklenemedi. Mesaj gönderilmedi."});}
-        if(!isWaWindowOpen(r.rows[0]?.last_inbound))return res.status(409).json({error:"24 saatlik yanıt penceresi kapandı. Mesaj gönderilmedi."});
+
       }
       const claim=await pool!.query(`INSERT INTO b2b_wa_inbox_messages(sender_id,contact_id,direction,kind,body,request_id,status,event_at,product_id)
-        VALUES($1,$2,'out',$5,$3,$4,'sending',now(),$6) ON CONFLICT(sender_id,request_id) DO NOTHING RETURNING id`,[c.sender,contact,body,requestId,product?"product_card":"text",product?.id||null]);
+        VALUES($1,$2,'out',$5,$3,$4,'sending',now(),$6) ON CONFLICT(sender_id,request_id) DO NOTHING RETURNING id`,[c.sender,contact,body,requestId,product?"product_card":"text",null]);
       if(!claim.rowCount)return res.status(409).json({error:"Bu gönderim zaten kaydedildi; mesaj geçmişini kontrol edin."});
       const id=claim.rows[0].id;
       try{
-        const payload=product?{type:"interactive",interactive:{type:"cta_url",header,body:{text:body.slice(0,1024)},action:{name:"cta_url",parameters:{display_text:"Ürünü incele",url:product.url}}}}:{type:"text",text:{body,preview_url:false}};
+        const payload=product?{type:"interactive",interactive:{type:"cta_url",body:{text:body.slice(0,1024)},action:{name:"cta_url",parameters:{display_text:"Ürünü incele",url:product.url}}}}:{type:"text",text:{body,preview_url:false}};
         const g=await graph(c,"/messages",{messaging_product:"whatsapp",recipient_type:"individual",to:contact,...payload});
         const wamid=typeof g.result?.messages?.[0]?.id==="string"?g.result.messages[0].id:"";
         if(!g.ok||!wamid){
           const status=g.ok||g.code.startsWith("meta_http_5")?"unknown":"failed";
           await pool!.query("UPDATE b2b_wa_inbox_messages SET status=$2,error_code=$3 WHERE id=$1",[id,status,g.code]);
-          return res.status(502).json({error:g.code+"; geçmişi kontrol edin"});
+          return res.status(502).json({error:Number(g.result?.error?.code)===131037?"Meta 131037: Görünen işletme adı onayı gerekiyor. Mesaj Meta tarafından reddedildi.":g.code+"; geçmişi kontrol edin"});
         }
         await pool!.query("UPDATE b2b_wa_inbox_messages SET status='accepted',wamid=$2 WHERE id=$1",[id,wamid]);
         return res.json({ok:true,id});
