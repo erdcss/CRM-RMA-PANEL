@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, MessageCircle, RefreshCw, Send, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 const API="/api/admin/b2b-whatsapp-inbox";
-type Conversation={contact_id:string;name:string|null;body:string;direction:string;event_at:string;last_inbound:string|null;canReply:boolean};
+type Conversation={contact_id:string;name:string|null;body:string;direction:string;event_at:string;last_inbound:string|null;canReply:boolean;stage:string;label:string;note:string};
 type Message={id:string;direction:string;kind:string;body:string;event_at:string;status:string;error_code:string|null};
 type Connection={configured:boolean;missing:string[];postgres:boolean;phoneId:string;version:string;webhookPath:string};
 const statusLabel:Record<string,string>={received:"Alındı",sending:"Gönderim sürüyor",accepted:"API kabul etti",sent:"Gönderildi",delivered:"Teslim edildi",read:"Okundu",failed:"Hata",unknown:"Sonuç belirsiz"};
@@ -19,6 +19,13 @@ const date=(v:string)=>new Date(v).toLocaleString("tr-TR",{dateStyle:"short",tim
 export default function AdminWhatsAppInbox(){
   const qc=useQueryClient();
   const [selected,setSelected]=useState("");
+  const [filter,setFilter]=useState("all");
+  const [stage,setStage]=useState("open");
+  const [label,setLabel]=useState("");
+  const [note,setNote]=useState("");
+  const [saving,setSaving]=useState(false);
+  const [saved,setSaved]=useState("");
+  const end=useRef<HTMLDivElement>(null);
   const [search,setSearch]=useState("");
   const [draft,setDraft]=useState("");
   const [busy,setBusy]=useState(false);
@@ -30,7 +37,17 @@ export default function AdminWhatsAppInbox(){
   const messages=useQuery({queryKey:[API,"messages",selected],queryFn:()=>request<{messages:Message[]}>("/messages?contact="+encodeURIComponent(selected)),enabled:!!selected,refetchInterval:4000,retry:false});
   const rows=conversations.data?.conversations||[];
   const active=rows.find(x=>x.contact_id===selected);
-  const list=rows.filter(x=>(x.contact_id+" "+(x.name||"")+" "+x.body).toLocaleLowerCase("tr").includes(search.toLocaleLowerCase("tr")));
+  const list=rows.filter(x=>(filter==="all"|| (filter==="reply"?x.canReply:x.stage===filter))&&(x.contact_id+" "+(x.name||"")+" "+x.body+" "+(x.label||"")).toLocaleLowerCase("tr").includes(search.toLocaleLowerCase("tr")));
+  const lastMessage=messages.data?.messages[messages.data.messages.length-1]?.id;
+  useEffect(()=>{end.current?.scrollIntoView({block:"nearest"});},[selected,lastMessage]);
+  function selectContact(x:Conversation){setSelected(x.contact_id);setDraft("");setError("");setSaved("");setStage(x.stage||"open");setLabel(x.label||"");setNote(x.note||"");}
+  async function saveContact(){
+    if(!selected||saving)return;
+    setSaving(true);setError("");setSaved("");
+    try{await request("/contact",{contact:selected,stage,label,note});setSaved("Müşteri bilgileri kaydedildi");void qc.invalidateQueries({queryKey:[API,"conversations"]});}
+    catch(e){setError(e instanceof Error?e.message:"Kayıt hatası");}
+    finally{setSaving(false);}
+  }
   const canReply=!!active?.canReply&&!!active.last_inbound&&Date.now()-Date.parse(active.last_inbound)<86400000&&!!connection.data?.configured&&!conversations.isError;
   async function send(){
     if(!canReply||busy||!draft.trim())return;
@@ -50,6 +67,9 @@ export default function AdminWhatsAppInbox(){
   }
   const problem=error||[connection.error,conversations.error,messages.error].find(Boolean)?.message;
   return <section className="space-y-4 p-4 sm:p-6">
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {[["Görüşmeler",rows.length],["Yanıt süresi açık",rows.filter(x=>x.canReply).length],["Beklemede",rows.filter(x=>x.stage==="waiting").length],["Çözüldü",rows.filter(x=>x.stage==="resolved").length]].map(([label,value])=><div key={label} className="rounded-2xl border bg-background p-4 shadow-sm"><p className="text-xs font-medium text-muted-foreground">{label}</p><p className="mt-2 text-3xl font-bold tabular-nums">{conversations.isError?"—":value}</p></div>)}
+    </div>
     <div className="rounded-xl border bg-background p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 font-semibold"><Settings2 className="h-5 w-5"/> Meta bağlantısı</h2>
@@ -61,29 +81,43 @@ export default function AdminWhatsAppInbox(){
       <p className="mt-2 text-xs text-muted-foreground">Token ve App Secret sadece sunucu ortam değişkenlerinde saklanır. Webhook aboneliği ayrıca Meta'dan açılmalıdır.</p>
     </div>
     {problem&&<div role="alert" className="flex gap-2 rounded-lg border border-red-300 p-3 text-sm text-red-600"><AlertCircle className="h-5 w-5 shrink-0"/>{problem}</div>}
-    <div className="grid min-h-[480px] overflow-hidden rounded-xl border bg-background md:grid-cols-[320px_minmax(0,1fr)]">
+    <div className="grid min-h-[480px] overflow-hidden rounded-xl border bg-background md:grid-cols-[minmax(230px,300px)_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)_280px]">
       <aside className="border-b md:border-b-0 md:border-r">
-        <div className="space-y-2 border-b p-3"><h2 className="font-semibold">Gelen kutusu <span className="text-xs text-muted-foreground">({rows.length})</span></h2><Input placeholder="İsim veya mesaj ara" value={search} onChange={e=>setSearch(e.target.value)}/></div>
+        <div className="space-y-2 border-b p-3"><h2 className="font-semibold">Gelen kutusu <span className="text-xs text-muted-foreground">({rows.length})</span></h2><Input placeholder="İsim, telefon veya etiket ara" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Görüşme filtresi" className="w-full rounded-md border bg-background p-2 text-sm" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Tüm görüşmeler</option><option value="open">Açık</option><option value="reply">24 saat içinde yanıtlanabilir</option><option value="waiting">Beklemede</option><option value="resolved">Çözüldü</option></select></div>
         <div className="max-h-[520px] overflow-y-auto">
           {conversations.isLoading&&<p className="p-4 text-sm">Yükleniyor...</p>}
           {!conversations.isLoading&&!list.length&&<p className="p-4 text-sm text-muted-foreground">Görüşme bulunamadı. Webhook bağlandıktan sonra gelen mesajlar burada görünür.</p>}
-          {list.map(x=><button type="button" disabled={busy} key={x.contact_id} onClick={()=>{setSelected(x.contact_id);setDraft("");setError("");}} className={"block w-full border-b p-3 text-left hover:bg-muted/60 "+(selected===x.contact_id?"bg-muted":"")}><div className="truncate font-medium">{x.name||"+"+x.contact_id}</div><div className="truncate text-xs text-muted-foreground">+{x.contact_id} · {date(x.event_at)}</div><p className="mt-1 truncate text-sm">{x.direction==="out"?"Siz: ":""}{x.body}</p></button>)}
+          {list.map(x=><button type="button" disabled={busy||saving} key={x.contact_id} onClick={()=>selectContact(x)} className={"block w-full border-b p-3 text-left hover:bg-muted/60 "+(selected===x.contact_id?"bg-muted":"")}><div className="truncate font-medium">{x.name||"+"+x.contact_id}</div><div className="truncate text-xs text-muted-foreground">+{x.contact_id} · {date(x.event_at)}</div><p className="mt-1 truncate text-sm">{x.direction==="out"?"Siz: ":""}{x.body}</p><div className="mt-2 flex gap-1 flex-wrap"><span className="rounded-full bg-muted px-2 py-0.5 text-[10px]">{x.stage==="resolved"?"Çözüldü":x.stage==="waiting"?"Beklemede":"Açık"}</span>{x.label&&<span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-900">{x.label}</span>}</div></button>)}
         </div>
       </aside>
       <div className="flex min-w-0 flex-col">
         {!selected?<div className="m-auto p-8 text-center text-muted-foreground"><MessageCircle className="mx-auto mb-2 h-10 w-10"/>Yanıtlamak için bir görüşme seçin.</div>:<>
           <div className="border-b p-4"><h2 className="font-semibold">{active?.name||"+"+selected}</h2><p className="text-xs text-muted-foreground">{canReply?"24 saatlik yanıt penceresi açık":"Serbest yanıt kapalı veya bağlantı eksik"}</p></div>
-          <div className="flex-1 space-y-3 overflow-y-auto bg-muted/20 p-4 max-h-[520px]">
+          <div className="flex-1 min-h-[300px] space-y-3 overflow-y-auto bg-[#f0f3ef] dark:bg-muted/20 p-4 max-h-[560px]">
             {messages.isLoading&&<p className="text-sm">Mesajlar yükleniyor...</p>}
             {messages.data?.messages.map(m=><div key={m.id} className={"flex "+(m.direction==="out"?"justify-end":"justify-start")}><div className={"max-w-[85%] rounded-xl border px-3 py-2 "+(m.direction==="out"?"bg-emerald-50 text-emerald-950":"bg-background")}><p className="whitespace-pre-wrap break-words text-sm">{m.body}</p><p className="mt-1 text-right text-[11px] opacity-70">{date(m.event_at)} · {statusLabel[m.status]||m.status}</p>{m.error_code&&<p className="text-xs text-red-600">{m.error_code}</p>}</div></div>)}
+            <div ref={end}/>
           </div>
           <div className="space-y-2 border-t p-3">
             {!canReply&&<p className="text-xs text-muted-foreground">Müşterinin son mesajından itibaren 24 saat içinde serbest yanıt gönderilebilir. Dışında mevcut kampanya/şablon kuralları geçerlidir.</p>}
+            <div className="flex flex-wrap gap-1">{["Merhaba, Çalışkan B2B’ye hoş geldiniz. Nasıl yardımcı olabiliriz?","İlgilendiğiniz ürünün adını veya kodunu paylaşabilir misiniz?","Talebinizi kontrol edip size dönüş sağlayacağız."].map((t,i)=><Button key={t} size="sm" variant="outline" disabled={!canReply||busy} onClick={()=>setDraft(t)}>{["Karşılama","Ürün bilgisi","Geri dönüş"][i]}</Button>)}</div>
             <textarea className="min-h-20 w-full rounded-md border bg-background p-3 text-sm" value={draft} maxLength={4096} disabled={!canReply||busy} onChange={e=>setDraft(e.target.value)} placeholder="Mesajınızı yazın..."/>
             <div className="flex justify-end"><Button disabled={!canReply||busy||!draft.trim()} onClick={()=>void send()}><Send className="mr-2 h-4 w-4"/>{busy?"Gönderiliyor":"Gönder"}</Button></div>
           </div>
         </>}
       </div>
+      <aside className="border-t bg-background p-4 md:col-span-2 xl:col-span-1 xl:border-l xl:border-t-0">
+        <h2 className="font-semibold">Müşteri kartı</h2>
+        {!selected?<p className="mt-3 text-sm text-muted-foreground">Bir görüşme seçerek müşteri bilgilerini düzenleyin.</p>:<div className="mt-4 space-y-3">
+          <div className="rounded-xl bg-muted/50 p-3"><p className="font-semibold break-words">{active?.name||"WhatsApp müşterisi"}</p><p className="text-xs text-muted-foreground">+{selected}</p></div>
+          <label className="block text-xs font-medium">Görüşme durumu<select className="mt-1 w-full rounded-md border bg-background p-2 text-sm" value={stage} onChange={e=>setStage(e.target.value)}><option value="open">Açık</option><option value="waiting">Beklemede</option><option value="resolved">Çözüldü</option></select></label>
+          <label className="block text-xs font-medium">Etiket<Input className="mt-1" maxLength={60} value={label} onChange={e=>setLabel(e.target.value)} placeholder="Örn. Toptan müşteri"/></label>
+          <label className="block text-xs font-medium">Dahili not<textarea className="mt-1 min-h-28 w-full rounded-md border bg-background p-2 text-sm" maxLength={2000} value={note} onChange={e=>setNote(e.target.value)} placeholder="Müşteriye gönderilmez"/></label>
+          <Button className="w-full" variant="outline" disabled={saving} onClick={()=>void saveContact()}>{saving?"Kaydediliyor":"Müşteri kartını kaydet"}</Button>
+          {saved&&<p role="status" className="text-xs text-emerald-600">{saved}</p>}
+          <p className="text-xs text-muted-foreground">Notlar yalnızca yetkili yöneticiler içindir. Hassas bilgi eklemeyin.</p>
+        </div>}
+      </aside>
     </div>
     <p className="text-xs text-muted-foreground">İlk sürüm: metin yanıtı, gelen medya türlerinin metin göstergesi ve son 200 mesaj/görüşme. Eski sohbetler otomatik aktarılmaz; yapay zekâ ve medya indirme henüz etkin değildir.</p>
   </section>;

@@ -23,6 +23,11 @@ async function ensureSchema() {
     );
     CREATE INDEX IF NOT EXISTS b2b_wa_inbox_contact_time
       ON b2b_wa_inbox_messages(sender_id,contact_id,event_at DESC,id DESC);
+    CREATE TABLE IF NOT EXISTS b2b_wa_contact_workspace(
+      sender_id TEXT NOT NULL, contact_id TEXT NOT NULL, stage TEXT NOT NULL DEFAULT 'open',
+      label TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY(sender_id,contact_id)
+    );
     CREATE TABLE IF NOT EXISTS b2b_wa_inbox_receipts(
       sender_id TEXT NOT NULL, wamid TEXT NOT NULL, status TEXT NOT NULL,
       event_at TIMESTAMPTZ NOT NULL, PRIMARY KEY(sender_id,wamid)
@@ -116,10 +121,69 @@ export function registerWhatsAppInboxRoutes(app:Express,requireAdmin:RequestHand
           (array_agg(contact_name ORDER BY event_at DESC,id DESC) FILTER(WHERE contact_name IS NOT NULL))[1] AS name
         FROM b2b_wa_inbox_messages WHERE sender_id=$1 GROUP BY contact_id
       )
-      SELECT recent.*,info.name,info.last_inbound FROM recent JOIN info USING(contact_id)
+      SELECT recent.*,info.name,info.last_inbound,COALESCE(w.stage,'open') AS stage,COALESCE(w.label,'') AS label,COALESCE(w.note,'') AS note FROM recent JOIN info USING(contact_id)
+      LEFT JOIN b2b_wa_contact_workspace w ON w.sender_id=$1 AND w.contact_id=recent.contact_id
       ORDER BY recent.event_at DESC LIMIT 200`,[senderId()]);
       return res.json({conversations:r.rows.map(x=>({...x,canReply:isWaWindowOpen(x.last_inbound)}))});
     }catch{return res.status(503).json({error:"Gelen kutusu veritabanı kullanılamıyor"});}
+  });
+  app.post(base+"/contact",requireAdmin,async(req,res)=>{
+    const contact=normalizeWaId(req.body?.contact),sender=senderId();
+    const stage=req.body?.stage,label=req.body?.label,note=req.body?.note;
+    if(!sender||!contact||!["open","waiting","resolved"].includes(stage)||typeof label!=="string"||label.length>60||typeof note!=="string"||note.length>2000)return res.status(400).json({error:"Geçersiz müşteri bilgisi"});
+    try{
+      await ensureSchema();
+      const exists=await pool!.query("SELECT 1 FROM b2b_wa_inbox_messages WHERE sender_id=$1 AND contact_id=$2 LIMIT 1",[sender,contact]);
+      if(!exists.rowCount)return res.status(404).json({error:"Görüşme bulunamadı"});
+      await pool!.query(`INSERT INTO b2b_wa_contact_workspace(sender_id,contact_id,stage,label,note) VALUES($1,$2,$3,$4,$5)
+        ON CONFLICT(sender_id,contact_id) DO UPDATE SET stage=EXCLUDED.stage,label=EXCLUDED.label,note=EXCLUDED.note,updated_at=now()`,[sender,contact,stage,label.trim(),note.trim()]);
+      return res.json({ok:true});
+    }catch{return res.status(503).json({error:"Müşteri bilgisi kaydedilemedi"});}
+  });
+  app.get(base+"/profile",requireAdmin,async(_req,res)=>{
+    const c=cfg();if(!c)return res.status(409).json({error:"Meta ayarları eksik"});
+    try{
+      const g=await graph(c,"/whatsapp_business_profile?fields=about,address,description,email,websites,vertical,profile_picture_url");
+      if(!g.ok)return res.status(502).json({error:diagnostic(g)});
+      const item=g.result?.data?.[0];
+      if(!item||typeof item!=="object")return res.status(502).json({error:"Meta profil verisi bulunamadı"});
+      // Do not expose signed media URLs or tokens to browser.
+      return res.json({profile:{about:item.about||"",address:item.address||"",description:item.description||"",email:item.email||"",websites:Array.isArray(item.websites)?item.websites:[],vertical:item.vertical||"OTHER",hasPhoto:!!item.profile_picture_url}});
+    }catch{return res.status(502).json({error:"Profil alınamadı"});}
+  });
+  app.post(base+"/profile",requireAdmin,async(req,res)=>{
+    const c=cfg();if(!c)return res.status(409).json({error:"Meta ayarları eksik"});
+    if(!req.is("application/json"))return res.status(415).json({error:"JSON gerekli"});
+    const body:any={messaging_product:"whatsapp"};
+    const limits:Record<string,number>={about:139,address:256,description:512,email:128};
+    for(const [key,max] of Object.entries(limits)){
+      if(!(key in (req.body||{})))continue;
+      const val=req.body[key];if(typeof val!=="string"||val.length>max)return res.status(400).json({error:key+" alanı geçersiz"});
+      if(key==="email"&&val.trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim()))return res.status(400).json({error:"E-posta geçersiz"});
+      body[key]=val.trim();
+    }
+    if(req.body?.vertical!==undefined){
+      if(!["OTHER","AUTO","BEAUTY","APPAREL","EDU","ENTERTAIN","EVENT_PLAN","FINANCE","GROCERY","GOVT","HOTEL","HEALTH","NONPROFIT","PROF_SERVICES","RETAIL","TRAVEL","RESTAURANT"].includes(req.body.vertical))return res.status(400).json({error:"Kategori geçersiz"});
+      body.vertical=req.body.vertical;
+    }
+    if(req.body?.websites!==undefined){
+      const sites=req.body.websites;
+      if(!Array.isArray(sites)||sites.length>2||sites.some((v:any)=>typeof v!=="string"||v.length>256||!/^https?:\/\/[^\s]+$/i.test(v)))return res.status(400).json({error:"En fazla iki geçerli web adresi girin"});
+      body.websites=sites;
+    }
+    if(Object.keys(body).length===1)return res.status(400).json({error:"Değişiklik bulunamadı"});
+    try{const g=await graph(c,"/whatsapp_business_profile",body);if(!g.ok||g.result?.success!==true)return res.status(502).json({error:g.ok?"Meta değişikliği doğrulamadı":diagnostic(g)});return res.json({ok:true});}
+    catch{return res.status(502).json({error:"Profil güncelleme sonucu doğrulanamadı; yeniden okuyun."});}
+  });
+  app.get(base+"/templates",requireAdmin,async(_req,res)=>{
+    const c=cfg(),waba=(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID||"").trim();
+    if(!c||!/^\d{5,25}$/.test(waba))return res.status(409).json({error:"WhatsApp işletme hesabı ayarı eksik"});
+    try{
+      const g=await graph(c,"/message_templates?fields=id,name,status,category,language&limit=100",undefined,waba);
+      if(!g.ok)return res.status(502).json({error:diagnostic(g)});
+      if(!Array.isArray(g.result?.data))return res.status(502).json({error:"Meta şablon listesi okunamadı"});
+      return res.json({templates:g.result.data.map((t:any)=>({id:String(t.id||""),name:String(t.name||""),status:String(t.status||""),category:String(t.category||""),language:String(t.language||"")})),hasMore:!!g.result?.paging?.next});
+    }catch{return res.status(502).json({error:"Şablonlar alınamadı"});}
   });
   app.get(base+"/messages",requireAdmin,async(req,res)=>{
     const contact=normalizeWaId(req.query.contact);
