@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery,useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import {useCaliskanConfirm} from "@/components/caliskan-confirm";
 import { Input } from "@/components/ui/input";
 import { Building2, ExternalLink, RefreshCw, ShieldCheck } from "lucide-react";
 const API="/api/admin/b2b-whatsapp-inbox";
@@ -17,6 +18,7 @@ export function WhatsAppProfile(){
   const q=useQuery({queryKey:[API,"profile"],queryFn:()=>request<{profile:Profile}>("/profile"),retry:false});
   const [draft,setDraft]=useState<Profile|null>(null);
   const [busy,setBusy]=useState(false);
+  const {confirm,confirmation}=useCaliskanConfirm();
   const [notice,setNotice]=useState("");
   const [error,setError]=useState("");
   const data=draft||q.data?.profile;
@@ -27,13 +29,13 @@ export function WhatsAppProfile(){
     const websites=draft.websites.map(x=>x.trim()).filter(Boolean);
     if(JSON.stringify(websites)!==JSON.stringify(q.data.profile.websites))patch.websites=websites;
     if(!Object.keys(patch).length){setNotice("Değişiklik yok");return;}
-    if(!window.confirm("Bu değişiklikler müşterilerin görebildiği gerçek WhatsApp işletme profilinde yayınlanacak. Onaylıyor musunuz?"))return;
+    if(!await confirm("Değişiklikler müşterilerin görebildiği gerçek WhatsApp işletme profiline uygulanacak.","İşletme profili","Kaydet"))return;
     setBusy(true);setError("");setNotice("");
     try{await request("/profile",patch);const result=await q.refetch();setDraft(null);setNotice(result.isError?"Meta güncellemeyi kabul etti. Yeniden okuma başarısız.":"Profil Meta tarafından güncellendi.");}
     catch(e){setError(e instanceof Error?e.message:"Güncelleme hatası");}
     finally{setBusy(false);}
   }
-  return <section className="p-4 sm:p-6 space-y-4">
+  return <section className="p-4 sm:p-6 space-y-4">{confirmation}
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">İşletme profili</h2><p className="text-sm text-muted-foreground">Meta'daki gerçek işletme bilgilerini yönetin.</p></div><Button variant="outline" disabled={busy} onClick={()=>{setDraft(null);setNotice("");setError("");void qc.invalidateQueries({queryKey:[API,"profile"]});}}><RefreshCw className="mr-2 h-4 w-4"/>Meta'dan yenile</Button></div>
     {(error||q.error)&&<p role="alert" className="rounded-xl border border-red-300 p-3 text-sm text-red-600 break-words">{error||q.error?.message}</p>}
     {notice&&<p role="status" className="rounded-xl border p-3 text-sm text-emerald-600">{notice}</p>}

@@ -37,14 +37,14 @@ export async function claimAutomation(key:string,ref:string){
 export async function finishAutomation(key:string,ref:string,status:string){
   await pool!.query("UPDATE b2b_automation_runs SET status=$3,updated_at=now() WHERE key=$1 AND ref=$2",[key,ref,status]);
 }
-export type PublicProduct={id:string;name:string;sku:string;stock:number;url:string};
+export type PublicProduct={id:string;name:string;sku:string;stock:number;url:string;hasImage:boolean};
 export async function publicProducts(q:string,id?:string):Promise<PublicProduct[]>{
   await ensurePrivateProductSchema();
   const words=q.toLocaleLowerCase("tr").match(/[\p{L}\p{N}-]{3,}/gu)?.filter(w=>!["merhaba","selam","fiyat","stok","ürün","ürünü","var","mıdır","nedir","kadar","toptan","bilgi","istiyorum","lütfen","alabilir","miyim","sizin","hangi","hakkında","fiyatı","fiyatları","stokta","mevcut","güncel","öğrenmek","istiyorum"].includes(w)).slice(0,8)||[];
-  const result=await pool!.query(`SELECT id::text,name,sku,stock FROM b2b_products WHERE is_active IS DISTINCT FROM FALSE AND assigned_customer_id IS NULL
+  const result=await pool!.query(`SELECT id::text,name,sku,stock,(NULLIF(trim(coalesce(image_data,'')),'') IS NOT NULL OR NULLIF(trim(coalesce(images ->> 0,'')),'') IS NOT NULL OR NULLIF(trim(coalesce(images ->> 1,'')),'') IS NOT NULL) AS has_image FROM b2b_products WHERE is_active IS DISTINCT FROM FALSE AND assigned_customer_id IS NULL
       AND ($1::text IS NULL OR id::text=$1) AND ($1::text IS NOT NULL OR cardinality($2::text[])=0 OR EXISTS(SELECT 1 FROM unnest($2::text[]) AS term WHERE lower(coalesce(name,'')||' '||coalesce(sku,'')) LIKE '%'||term||'%'))
       ORDER BY stock DESC NULLS LAST,created_at DESC LIMIT 20`,[id||null,words]);
-  return result.rows.map(x=>({id:String(x.id),name:String(x.name||"Ürün").slice(0,200),sku:String(x.sku||"").slice(0,80),stock:Number(x.stock)||0,url:"https://b2b.ecalisgan.com/urun/"+encodeURIComponent(String(x.id))}));
+  return result.rows.map(x=>({id:String(x.id),name:String(x.name||"Ürün").slice(0,200),sku:String(x.sku||"").slice(0,80),stock:Number(x.stock)||0,hasImage:!!x.has_image,url:"https://b2b.ecalisgan.com/urun/"+encodeURIComponent(String(x.id))}));
 }
 export function localIntent(text:string){
   const q=text.toLocaleLowerCase("tr").trim();

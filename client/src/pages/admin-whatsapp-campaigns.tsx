@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {AlertCircle,CheckCircle2,ClipboardCopy,Loader2,Megaphone,RefreshCw,Send,XCircle} from "lucide-react";
 import {Button} from "@/components/ui/button";
+import {useCaliskanConfirm} from "@/components/caliskan-confirm";
 import {Input} from "@/components/ui/input";
 import AdminWhatsAppInbox from "./admin-whatsapp-inbox";
 import WhatsAppAutomations from "./admin-whatsapp-automations";
@@ -37,6 +38,7 @@ function CampaignPanel(){
   const [data,setData]=useState<Overview|null>(null);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
+  const {confirm,confirmation}=useCaliskanConfirm();
   const [error,setError]=useState("");
   const [success,setSuccess]=useState("");
   const [title,setTitle]=useState("");
@@ -71,7 +73,7 @@ function CampaignPanel(){
   }
   async function action(id:number,type:"launch"|"cancel"){
     if(busy)return;
-    if(type==="launch"&&!window.confirm("Bu kampanya Meta üzerinden izinli firmalara gerçek ücretli WhatsApp şablon mesajları gönderebilir. Gönderimi başlatmak istiyor musunuz?"))return;
+    if(type==="launch"&&!await confirm("Bu kampanya Meta üzerinden izinli firmalara gerçek ücretli WhatsApp şablon mesajları gönderebilir.","Toplu mesaj gönderimi","Gönderimi başlat"))return;
     setBusy(true);setError("");setSuccess("");
     try{
       const r=await request<{ok:boolean;queued?:number}>("/campaigns/"+id+"/"+type,"POST",{});
@@ -84,7 +86,7 @@ function CampaignPanel(){
   const welcome=data?.welcome||[];
   const welcomeCount=(statuses:string[])=>welcome.filter(x=>statuses.includes(x.status)).reduce((n,x)=>n+x.count,0);
   const example="Çalışkan B2B'ye hoş geldiniz! Başvurunuzu aldık. Toptan ürünler, fırsatlar ve kampanyalar için b2b.ecalisgan.com adresini ziyaret edebilirsiniz. Mesajları durdurmak için DUR yazın.";
-  return <div className="h-full overflow-y-auto bg-muted/20">
+  return <div className="h-full overflow-y-auto bg-muted/20">{confirmation}
     <div className="mx-auto max-w-6xl space-y-5 p-4 sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
