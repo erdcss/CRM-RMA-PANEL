@@ -1,5 +1,6 @@
 import type {Express,RequestHandler} from "express";
 import {pool} from "./db";
+import {automationEnabled} from "./b2b-automation-center";
 
 /**
  * Operational WhatsApp notifications are deliberately separate from
@@ -116,6 +117,7 @@ export async function processApprovalWhatsAppQueue(){
   if(!pool||processing||!templateConfig())return;
   processing=true;
   try{
+    if(!await automationEnabled("approval_whatsapp"))return;
     await ensureApprovalWhatsAppSchema();
     // Never send a delayed "just approved" message days later after credentials are configured.
     await pool.query([
@@ -135,6 +137,7 @@ export async function processApprovalWhatsAppQueue(){
     ].join(" "));
     for(const row of claimed.rows){
       try{
+        if(!await automationEnabled("approval_whatsapp")){await pool.query("UPDATE b2b_wa_approval_deliveries SET status='pending',updated_at=now() WHERE id=$1",[row.id]);continue;}
         const result=await pool.query([
           "SELECT u.phone,u.company_name,u.email,u.application_status,u.is_active,",
           "u.approved_at,u.credentials_sent_at,c.opted_in",

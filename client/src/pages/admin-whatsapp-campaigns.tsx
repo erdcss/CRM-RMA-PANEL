@@ -3,6 +3,7 @@ import {AlertCircle,CheckCircle2,ClipboardCopy,Loader2,Megaphone,RefreshCw,Send,
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import AdminWhatsAppInbox from "./admin-whatsapp-inbox";
+import WhatsAppAutomations from "./admin-whatsapp-automations";
 import {WhatsAppProfile,WhatsAppTemplates} from "./admin-whatsapp-workspace";
 
 type Campaign={
@@ -178,7 +179,7 @@ function CampaignPanel(){
   </div>;
 }
 export default function AdminWhatsAppCampaigns(){
-  const [tab,setTab]=useState<"inbox"|"campaigns"|"profile"|"templates">("inbox");
-  const tabs=[["inbox","Gelen kutusu"],["campaigns","Kampanyalar ve izinler"],["templates","Mesaj şablonları"],["profile","Profil ayarları"]] as const;
-  return <div className="h-full overflow-y-auto bg-muted/20"><header className="border-b bg-background p-4 sm:px-7"><div className="flex flex-wrap items-center justify-between gap-3"><div><div className="mb-2 text-xs font-semibold tracking-widest text-emerald-700 dark:text-emerald-400">ÇALIŞKAN B2B / İLETİŞİM</div><h1 className="text-2xl sm:text-3xl font-black tracking-tight">WhatsApp Merkezi</h1><p className="mt-1 text-sm text-muted-foreground">Müşteri görüşmeleri, kampanyalar ve işletme yönetimi</p></div><span className="rounded-full border px-3 py-1 text-xs font-medium">WhatsApp Cloud API</span></div><nav className="mt-5 flex flex-wrap gap-2" aria-label="WhatsApp merkezi sekmeleri">{tabs.map(([id,label])=><Button key={id} variant={tab===id?"default":"outline"} onClick={()=>setTab(id)}>{label}</Button>)}</nav></header>{tab==="inbox"?<AdminWhatsAppInbox/>:tab==="campaigns"?<CampaignPanel/>:tab==="templates"?<WhatsAppTemplates/>:<WhatsAppProfile/>}</div>;
+  const [tab,setTab]=useState<"inbox"|"campaigns"|"profile"|"templates"|"automations">("inbox");
+  const tabs=[["inbox","Gelen kutusu"],["campaigns","Toplu mesaj"],["templates","Mesaj şablonları"],["profile","Profil ayarları"],["automations","Otomasyonlar"]] as const;
+  return <div className="h-full overflow-y-auto bg-muted/20"><header className="border-b bg-background p-4 sm:px-7"><div className="flex flex-wrap items-center justify-between gap-3"><div><div className="mb-2 text-xs font-semibold tracking-widest text-emerald-700 dark:text-emerald-400">ÇALIŞKAN B2B / İLETİŞİM</div><h1 className="text-2xl sm:text-3xl font-black tracking-tight">WhatsApp Merkezi</h1><p className="mt-1 text-sm text-muted-foreground">Müşteri görüşmeleri, kampanyalar ve işletme yönetimi</p></div><span className="rounded-full border px-3 py-1 text-xs font-medium">WhatsApp Cloud API</span></div><nav className="mt-5 flex flex-wrap gap-2" aria-label="WhatsApp merkezi sekmeleri">{tabs.map(([id,label])=><Button key={id} variant={tab===id?"default":"outline"} onClick={()=>setTab(id)}>{label}</Button>)}</nav></header>{tab==="inbox"?<AdminWhatsAppInbox/>:tab==="campaigns"?<CampaignPanel/>:tab==="templates"?<WhatsAppTemplates/>:tab==="automations"?<WhatsAppAutomations/>:<WhatsAppProfile/>}</div>;
 }

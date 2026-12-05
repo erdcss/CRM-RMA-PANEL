@@ -19,6 +19,9 @@ const date=(v:string)=>new Date(v).toLocaleString("tr-TR",{dateStyle:"short",tim
 export default function AdminWhatsAppInbox(){
   const qc=useQueryClient();
   const [selected,setSelected]=useState("");
+  const [productPicker,setProductPicker]=useState(false);
+  const [productSearch,setProductSearch]=useState("");
+  const [aiBusy,setAiBusy]=useState(false);
   const [filter,setFilter]=useState("all");
   const [stage,setStage]=useState("open");
   const [label,setLabel]=useState("");
@@ -35,12 +38,13 @@ export default function AdminWhatsAppInbox(){
   const connection=useQuery({queryKey:[API,"connection"],queryFn:()=>request<Connection>("/connection"),retry:false});
   const conversations=useQuery({queryKey:[API,"conversations"],queryFn:()=>request<{conversations:Conversation[]}>("/conversations"),refetchInterval:5000,retry:false});
   const messages=useQuery({queryKey:[API,"messages",selected],queryFn:()=>request<{messages:Message[]}>("/messages?contact="+encodeURIComponent(selected)),enabled:!!selected,refetchInterval:4000,retry:false});
+  const products=useQuery({queryKey:[API,"products",productSearch],queryFn:()=>request<{products:{id:string;name:string;sku:string;stock:number;url:string}[]}>("/products?q="+encodeURIComponent(productSearch)),enabled:productPicker,retry:false});
   const rows=conversations.data?.conversations||[];
   const active=rows.find(x=>x.contact_id===selected);
   const list=rows.filter(x=>(filter==="all"|| (filter==="reply"?x.canReply:x.stage===filter))&&(x.contact_id+" "+(x.name||"")+" "+x.body+" "+(x.label||"")).toLocaleLowerCase("tr").includes(search.toLocaleLowerCase("tr")));
   const lastMessage=messages.data?.messages[messages.data.messages.length-1]?.id;
   useEffect(()=>{end.current?.scrollIntoView({block:"nearest"});},[selected,lastMessage]);
-  function selectContact(x:Conversation){setSelected(x.contact_id);setDraft("");setError("");setSaved("");setStage(x.stage||"open");setLabel(x.label||"");setNote(x.note||"");}
+  function selectContact(x:Conversation){setProductPicker(false);setSelected(x.contact_id);setDraft("");setError("");setSaved("");setStage(x.stage||"open");setLabel(x.label||"");setNote(x.note||"");}
   async function saveContact(){
     if(!selected||saving)return;
     setSaving(true);setError("");setSaved("");
@@ -58,6 +62,20 @@ export default function AdminWhatsAppInbox(){
       setDraft("");
     }catch(e){setError(e instanceof Error?e.message:"Gönderim sonucu belirsiz");}
     finally{setBusy(false);void qc.invalidateQueries({queryKey:[API,"messages",selected]});void qc.invalidateQueries({queryKey:[API,"conversations"]});}
+  }
+  async function sendProduct(productId:string){
+    if(!canReply||busy||aiBusy||!window.confirm("Seçili müşteriye ürün kartı ve site bağlantısı gönderilsin mi?"))return;
+    setBusy(true);setError("");
+    try{await request("/reply",{contact:selected,productId,requestId:crypto.randomUUID()});setProductPicker(false);}
+    catch(e){setError(e instanceof Error?e.message:"Ürün gönderilemedi");}
+    finally{setBusy(false);void qc.invalidateQueries({queryKey:[API,"messages",selected]});void qc.invalidateQueries({queryKey:[API,"conversations"]});}
+  }
+  async function aiDraft(){
+    if(!canReply||busy||aiBusy)return;
+    setAiBusy(true);setError("");
+    try{const x=await request<{text:string;handoff:boolean}>("/ai-draft",{contact:selected});setDraft(x.text);if(x.handoff)setSaved("Yetkili yanıtı önerildi");}
+    catch(e){setError(e instanceof Error?e.message:"AI taslağı oluşturulamadı");}
+    finally{setAiBusy(false);}
   }
   async function check(){
     setChecking(true);setCheckResult("");setError("");
@@ -87,7 +105,7 @@ export default function AdminWhatsAppInbox(){
         <div className="max-h-[520px] overflow-y-auto">
           {conversations.isLoading&&<p className="p-4 text-sm">Yükleniyor...</p>}
           {!conversations.isLoading&&!list.length&&<p className="p-4 text-sm text-muted-foreground">Görüşme bulunamadı. Webhook bağlandıktan sonra gelen mesajlar burada görünür.</p>}
-          {list.map(x=><button type="button" disabled={busy||saving} key={x.contact_id} onClick={()=>selectContact(x)} className={"block w-full border-b p-3 text-left hover:bg-muted/60 "+(selected===x.contact_id?"bg-muted":"")}><div className="truncate font-medium">{x.name||"+"+x.contact_id}</div><div className="truncate text-xs text-muted-foreground">+{x.contact_id} · {date(x.event_at)}</div><p className="mt-1 truncate text-sm">{x.direction==="out"?"Siz: ":""}{x.body}</p><div className="mt-2 flex gap-1 flex-wrap"><span className="rounded-full bg-muted px-2 py-0.5 text-[10px]">{x.stage==="resolved"?"Çözüldü":x.stage==="waiting"?"Beklemede":"Açık"}</span>{x.label&&<span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-900">{x.label}</span>}</div></button>)}
+          {list.map(x=><button type="button" disabled={busy||saving||aiBusy} key={x.contact_id} onClick={()=>selectContact(x)} className={"block w-full border-b p-3 text-left hover:bg-muted/60 "+(selected===x.contact_id?"bg-muted":"")}><div className="truncate font-medium">{x.name||"+"+x.contact_id}</div><div className="truncate text-xs text-muted-foreground">+{x.contact_id} · {date(x.event_at)}</div><p className="mt-1 truncate text-sm">{x.direction==="out"?"Siz: ":""}{x.body}</p><div className="mt-2 flex gap-1 flex-wrap"><span className="rounded-full bg-muted px-2 py-0.5 text-[10px]">{x.stage==="resolved"?"Çözüldü":x.stage==="waiting"?"Beklemede":"Açık"}</span>{x.label&&<span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-900">{x.label}</span>}</div></button>)}
         </div>
       </aside>
       <div className="flex min-w-0 flex-col">
@@ -95,12 +113,14 @@ export default function AdminWhatsAppInbox(){
           <div className="border-b p-4"><h2 className="font-semibold">{active?.name||"+"+selected}</h2><p className="text-xs text-muted-foreground">{canReply?"24 saatlik yanıt penceresi açık":"Serbest yanıt kapalı veya bağlantı eksik"}</p></div>
           <div className="flex-1 min-h-[300px] space-y-3 overflow-y-auto bg-[#f0f3ef] dark:bg-muted/20 p-4 max-h-[560px]">
             {messages.isLoading&&<p className="text-sm">Mesajlar yükleniyor...</p>}
-            {messages.data?.messages.map(m=><div key={m.id} className={"flex "+(m.direction==="out"?"justify-end":"justify-start")}><div className={"max-w-[85%] rounded-xl border px-3 py-2 "+(m.direction==="out"?"bg-emerald-50 text-emerald-950":"bg-background")}><p className="whitespace-pre-wrap break-words text-sm">{m.body}</p><p className="mt-1 text-right text-[11px] opacity-70">{date(m.event_at)} · {statusLabel[m.status]||m.status}</p>{m.error_code&&<p className="text-xs text-red-600">{m.error_code}</p>}</div></div>)}
+            {messages.data?.messages.map(m=><div key={m.id} className={"flex "+(m.direction==="out"?"justify-end":"justify-start")}><div className={"max-w-[85%] rounded-xl border px-3 py-2 "+(m.direction==="out"?"bg-emerald-50 text-emerald-950":"bg-background")}><p className="whitespace-pre-wrap break-words text-sm">{m.body}</p>{m.kind==="product_card"&&m.body.split("\n").some(x=>/^https:\/\/b2b\.ecalisgan\.com\/urun\//.test(x))&&<a className="mt-2 block rounded-md border border-emerald-500 px-3 py-2 text-center text-sm font-medium" href={m.body.split("\n").find(x=>/^https:\/\/b2b\.ecalisgan\.com\/urun\//.test(x))} target="_blank" rel="noreferrer">Ürünü incele</a>}<p className="mt-1 text-right text-[11px] opacity-70">{date(m.event_at)} · {statusLabel[m.status]||m.status}</p>{m.error_code&&<p className="text-xs text-red-600">{m.error_code}</p>}</div></div>)}
             <div ref={end}/>
           </div>
           <div className="space-y-2 border-t p-3">
             {!canReply&&<p className="text-xs text-muted-foreground">Müşterinin son mesajından itibaren 24 saat içinde serbest yanıt gönderilebilir. Dışında mevcut kampanya/şablon kuralları geçerlidir.</p>}
             <div className="flex flex-wrap gap-1">{["Merhaba, Çalışkan B2B’ye hoş geldiniz. Nasıl yardımcı olabiliriz?","İlgilendiğiniz ürünün adını veya kodunu paylaşabilir misiniz?","Talebinizi kontrol edip size dönüş sağlayacağız."].map((t,i)=><Button key={t} size="sm" variant="outline" disabled={!canReply||busy} onClick={()=>setDraft(t)}>{["Karşılama","Ürün bilgisi","Geri dönüş"][i]}</Button>)}</div>
+            <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" disabled={!canReply||busy||aiBusy} onClick={()=>void aiDraft()}>{aiBusy?"AI hazırlanıyor...":"AI cevap hazırla"}</Button><Button variant="outline" size="sm" disabled={!canReply||busy||aiBusy} onClick={()=>setProductPicker(!productPicker)}>Ürün kartı ekle</Button></div>
+            {productPicker&&<div className="rounded-xl border p-3 space-y-2"><Input value={productSearch} onChange={e=>setProductSearch(e.target.value)} placeholder="Ürün adı veya kodu"/>{products.isLoading?<p>Yükleniyor...</p>:products.isError?<p className="text-sm text-red-600">{products.error?.message}</p>:<div className="max-h-52 overflow-y-auto space-y-2">{products.data?.products.map(x=><div key={x.id} className="flex flex-wrap justify-between items-center gap-2 border-b pb-2"><div className="min-w-0"><p className="text-sm font-medium">{x.name}</p><p className="text-xs text-muted-foreground">{x.sku} · {x.stock>0?"Stokta":"Stok yok"}</p><a className="text-xs underline" href={x.url} target="_blank" rel="noreferrer">Ürünü aç</a></div><Button size="sm" disabled={busy||!canReply} onClick={()=>void sendProduct(x.id)}>Kartı gönder</Button></div>)}</div>}<p className="text-xs text-muted-foreground">Yalnız herkese açık ürünler. Fiyat, bayi girişi sonrasında görüntülenir.</p></div>}
             <textarea className="min-h-20 w-full rounded-md border bg-background p-3 text-sm" value={draft} maxLength={4096} disabled={!canReply||busy} onChange={e=>setDraft(e.target.value)} placeholder="Mesajınızı yazın..."/>
             <div className="flex justify-end"><Button disabled={!canReply||busy||!draft.trim()} onClick={()=>void send()}><Send className="mr-2 h-4 w-4"/>{busy?"Gönderiliyor":"Gönder"}</Button></div>
           </div>
@@ -119,6 +139,6 @@ export default function AdminWhatsAppInbox(){
         </div>}
       </aside>
     </div>
-    <p className="text-xs text-muted-foreground">İlk sürüm: metin yanıtı, gelen medya türlerinin metin göstergesi ve son 200 mesaj/görüşme. Eski sohbetler otomatik aktarılmaz; yapay zekâ ve medya indirme henüz etkin değildir.</p>
+    <p className="text-xs text-muted-foreground">Son 200 mesaj/görüşme. Ürün kartı ve AI taslağı desteklenir. Eski sohbetler otomatik aktarılmaz; gelen medya indirme bu sürümde yoktur.</p>
   </section>;
 }

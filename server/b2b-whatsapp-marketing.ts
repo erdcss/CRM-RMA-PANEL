@@ -1,6 +1,7 @@
 import type {Express, Request, RequestHandler} from "express";
 import {createHmac, timingSafeEqual} from "node:crypto";
 import {pool} from "./db";
+import {automationEnabled} from "./b2b-automation-center";
 import {applyApprovalWhatsAppWebhook} from "./b2b-approval-whatsapp";
 import {ingestWhatsAppInbox,registerWhatsAppInboxRoutes} from "./b2b-whatsapp-inbox";
 
@@ -112,10 +113,10 @@ export async function processMarketingQueue(){
       "UPDATE b2b_wa_marketing_deliveries SET status='sending',updated_at=now()",
       "WHERE id IN (SELECT d.id FROM b2b_wa_marketing_deliveries d",
       "LEFT JOIN b2b_wa_marketing_campaigns k ON k.id=d.campaign_id",
-      "WHERE d.status='pending' AND ((d.kind='welcome' AND $1::boolean) OR k.status='running')",
+      "WHERE d.status='pending' AND ((d.kind='welcome' AND $1::boolean) OR (k.status='running' AND $2::boolean))",
       "ORDER BY d.queued_at ASC LIMIT 10 FOR UPDATE OF d SKIP LOCKED)",
       "RETURNING id,user_id,phone,kind,campaign_id"
-    ].join(" "),[validTemplate((process.env.WHATSAPP_MARKETING_WELCOME_TEMPLATE||"").trim())]);
+    ].join(" "),[validTemplate((process.env.WHATSAPP_MARKETING_WELCOME_TEMPLATE||"").trim())&&await automationEnabled("marketing_welcome"),await automationEnabled("bulk")]);
     for(const row of claimed.rows){
       try{
         // Recheck before every send, including campaign cancellation and opt-out.
@@ -129,6 +130,7 @@ export async function processMarketingQueue(){
           "JOIN b2b_wa_marketing_consent c ON c.user_id=d.user_id",
           "WHERE d.id=$1"
         ].join(" "),[row.id,(process.env.WHATSAPP_MARKETING_WELCOME_TEMPLATE||"").trim()]);
+        if(!await automationEnabled(row.kind==="welcome"?"marketing_welcome":"bulk")){await pool.query("UPDATE b2b_wa_marketing_deliveries SET status='pending',updated_at=now() WHERE id=$1",[row.id]);continue;}
         const a=allowed.rows[0];const to=phone(row.phone);
         if(!a?.opted_in||!a?.campaign_allowed||!to){
           await pool.query("UPDATE b2b_wa_marketing_deliveries SET status='skipped',error_code='not_eligible',updated_at=now() WHERE id=$1",[row.id]);
@@ -264,6 +266,7 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
     if(!process.env.WHATSAPP_APP_SECRET||!process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN)
       return res.status(409).json({error:"Webhook doğrulama ayarları eksik"});
     try{
+      if(!await automationEnabled("bulk"))return res.status(409).json({error:"Toplu mesaj otomasyonu kapalı"});
       await ensureMarketingSchema();
       const client=await pool!.connect();
       try{

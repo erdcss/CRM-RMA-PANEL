@@ -6,6 +6,8 @@ import { saveImageDataUrl, persistProductImageUrl } from "./image-storage";
 import { z } from "zod";
 import { isOptionalSupplierIbanValid, normalizeOptionalSupplierIban, supplierOnboardingFieldError } from "@shared/marketplace-supplier-input";
 import OpenAI from "openai";
+import {startCredentialReminderWorker} from "./b2b-automation-center";
+import {startWhatsAppSalesWorker} from "./b2b-whatsapp-inbox";
 import { registerProductAIRoutes } from "./product-ai";
 import { registerBusinessAiProductRoutes } from "./business-ai-products";
 import { pool } from "./db";
@@ -1754,6 +1756,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await ensureMobilePushTable();
       if (process.env.B2B_BACKGROUND_WORKERS_ENABLED === "true") {
         startMarketingWorker();
+        startWhatsAppSalesWorker();
+        startCredentialReminderWorker(dispatchB2BMail);
         startApprovalWhatsAppWorker();
         startB2BCartReminderWorker();
         startB2BStockAlertWorker();

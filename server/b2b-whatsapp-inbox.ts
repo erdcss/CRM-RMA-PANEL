@@ -1,5 +1,6 @@
 import type { Express, RequestHandler } from "express";
 import { pool } from "./db";
+import {automationDefaults,automationEnabled,automationState,automationOverview,setAutomation,publicProducts,buildSalesDraft,localIntent,claimAutomation,finishAutomation,type AutomationKey} from "./b2b-automation-center";
 import { normalizeWaId, waTimestamp, isWaWindowOpen, waBody } from "./b2b-whatsapp-inbox-helpers";
 
 let schema: Promise<void> | null = null;
@@ -140,6 +141,28 @@ export function registerWhatsAppInboxRoutes(app:Express,requireAdmin:RequestHand
       return res.json({ok:true});
     }catch{return res.status(503).json({error:"Müşteri bilgisi kaydedilemedi"});}
   });
+  app.get(base+"/automations",requireAdmin,async(_req,res)=>{
+    try{return res.json(await automationOverview());}catch{return res.status(503).json({error:"Otomasyon ayarları alınamadı"});}
+  });
+  app.post(base+"/automations",requireAdmin,async(req,res)=>{
+    const key=req.body?.key,enabled=req.body?.enabled;
+    if(typeof key!=="string"||!Object.prototype.hasOwnProperty.call(automationDefaults,key)||typeof enabled!=="boolean")return res.status(400).json({error:"Geçersiz otomasyon"});
+    if(enabled&&["ai_auto","ai_draft"].includes(key)&&!process.env.OPENAI_API_KEY?.trim())return res.status(409).json({error:"OpenAI anahtarı tanımlı değil"});
+    try{await setAutomation(key as AutomationKey,enabled);return res.json({ok:true});}catch{return res.status(503).json({error:"Ayar kaydedilemedi"});}
+  });
+  app.get(base+"/products",requireAdmin,async(req,res)=>{
+    try{return res.json({products:await publicProducts(String(req.query.q||"").slice(0,120))});}catch{return res.status(503).json({error:"Ürünler alınamadı"});}
+  });
+  app.post(base+"/ai-draft",requireAdmin,async(req,res)=>{
+    const contact=normalizeWaId(req.body?.contact);if(!contact)return res.status(400).json({error:"Geçersiz görüşme"});
+    try{
+      if(!await automationEnabled("ai_draft"))return res.status(409).json({error:"Otomasyonlar sekmesinde AI taslağını etkinleştirin"});
+      await ensureSchema();
+      const last=await pool!.query("SELECT body FROM b2b_wa_inbox_messages WHERE sender_id=$1 AND contact_id=$2 AND direction='in' AND kind='text' ORDER BY event_at DESC,id DESC LIMIT 1",[senderId(),contact]);
+      if(!last.rowCount)return res.status(404).json({error:"Müşteri mesajı bulunamadı"});
+      return res.json(await buildSalesDraft(String(last.rows[0].body)));
+    }catch{return res.status(502).json({error:"AI taslağı oluşturulamadı. OpenAI bağlantısını kontrol edin."});}
+  });
   app.get(base+"/profile",requireAdmin,async(_req,res)=>{
     const c=cfg();if(!c)return res.status(409).json({error:"Meta ayarları eksik"});
     try{
@@ -201,19 +224,27 @@ export function registerWhatsAppInboxRoutes(app:Express,requireAdmin:RequestHand
     const c=cfg();
     if(!c||!process.env.WHATSAPP_APP_SECRET?.trim()||!process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN?.trim())return res.status(409).json({error:"Meta ve webhook ayarları eksik"});
     const contact=normalizeWaId(req.body?.contact);
-    const body=typeof req.body?.text==="string"?req.body.text.trim():"";
+    let body=typeof req.body?.text==="string"?req.body.text.trim():"";
+    const productId=typeof req.body?.productId==="string"?req.body.productId:"";
+    let product:Awaited<ReturnType<typeof publicProducts>>[number]|undefined;
     const requestId=typeof req.body?.requestId==="string"?req.body.requestId:"";
-    if(!contact||!body||body.length>4096||!/^[-a-f0-9]{36}$/i.test(requestId))return res.status(400).json({error:"Geçersiz mesaj"});
+    if(!contact||(!body&&!productId)||body.length>4096||productId.length>80||!/^[-a-f0-9]{36}$/i.test(requestId))return res.status(400).json({error:"Geçersiz mesaj"});
     try{
       await ensureSchema();
       const r=await pool!.query("SELECT max(event_at) AS last_inbound FROM b2b_wa_inbox_messages WHERE sender_id=$1 AND contact_id=$2 AND direction='in'",[c.sender,contact]);
       if(!isWaWindowOpen(r.rows[0]?.last_inbound))return res.status(409).json({error:"24 saatlik müşteri hizmeti penceresi kapalı. Onaylı şablon kullanın."});
+      if(productId){
+        product=(await publicProducts("",productId))[0];
+        if(!product)return res.status(404).json({error:"Aktif, herkese açık ürün bulunamadı"});
+        body=product.name+"\n"+(product.stock>0?"Stokta görünüyor":"Stokta görünmüyor")+"\nGüncel fiyat için bayi girişi yapınız.\n"+product.url;
+      }
       const claim=await pool!.query(`INSERT INTO b2b_wa_inbox_messages(sender_id,contact_id,direction,kind,body,request_id,status,event_at)
-        VALUES($1,$2,'out','text',$3,$4,'sending',now()) ON CONFLICT(sender_id,request_id) DO NOTHING RETURNING id`,[c.sender,contact,body,requestId]);
+        VALUES($1,$2,'out',$5,$3,$4,'sending',now()) ON CONFLICT(sender_id,request_id) DO NOTHING RETURNING id`,[c.sender,contact,body,requestId,product?"product_card":"text"]);
       if(!claim.rowCount)return res.status(409).json({error:"Bu gönderim zaten kaydedildi; mesaj geçmişini kontrol edin."});
       const id=claim.rows[0].id;
       try{
-        const g=await graph(c,"/messages",{messaging_product:"whatsapp",recipient_type:"individual",to:contact,type:"text",text:{body,preview_url:false}});
+        const payload=product?{type:"interactive",interactive:{type:"cta_url",body:{text:body.slice(0,1024)},action:{name:"cta_url",parameters:{display_text:"Ürünü incele",url:product.url}}}}:{type:"text",text:{body,preview_url:false}};
+        const g=await graph(c,"/messages",{messaging_product:"whatsapp",recipient_type:"individual",to:contact,...payload});
         const wamid=typeof g.result?.messages?.[0]?.id==="string"?g.result.messages[0].id:"";
         if(!g.ok||!wamid){
           const status=g.ok||g.code.startsWith("meta_http_5")?"unknown":"failed";
@@ -228,4 +259,53 @@ export function registerWhatsAppInboxRoutes(app:Express,requireAdmin:RequestHand
       }
     }catch{return res.status(503).json({error:"Mesaj gönderimi tamamlanamadı; geçmişi kontrol edin."});}
   });
+}
+
+let autoStarted=false,autoBusy=false;
+export function startWhatsAppSalesWorker(){
+  if(autoStarted||!pool)return;autoStarted=true;
+  const tick=async()=>{
+    const c=cfg();if(autoBusy||!c||!process.env.WHATSAPP_APP_SECRET?.trim())return;
+    autoBusy=true;
+    try{
+      const [ai,welcome]=await Promise.all([automationState("ai_auto"),automationState("wa_welcome")]);
+      if(!ai.enabled&&!welcome.enabled)return;
+      await ensureSchema();
+      const rows=await pool!.query(`SELECT DISTINCT ON (m.contact_id) m.id,m.contact_id,m.body,m.event_at,
+        NOT EXISTS(SELECT 1 FROM b2b_wa_inbox_messages old WHERE old.sender_id=m.sender_id AND old.contact_id=m.contact_id AND old.direction='in' AND old.id<m.id) AS first_message
+        FROM b2b_wa_inbox_messages m
+        WHERE m.sender_id=$1 AND m.direction='in' AND m.kind='text' AND m.event_at>now()-interval '10 minutes'
+        AND NOT EXISTS(SELECT 1 FROM b2b_wa_inbox_messages newer WHERE newer.sender_id=m.sender_id AND newer.contact_id=m.contact_id AND (newer.event_at>m.event_at OR(newer.event_at=m.event_at AND newer.id>m.id)))
+        AND NOT EXISTS(SELECT 1 FROM b2b_automation_runs ar WHERE ar.key IN ('ai_auto','wa_welcome') AND ar.ref=m.sender_id||':'||m.id::text)
+        ORDER BY m.contact_id,m.event_at DESC,m.id DESC LIMIT 10`,[c.sender]);
+      for(const row of rows.rows){
+        const intent=localIntent(row.body);
+        const useWelcome=welcome.enabled&&welcome.since&&row.first_message&&intent==="hello"&&new Date(row.event_at)>=new Date(welcome.since);
+        const useAI=ai.enabled&&ai.since&&new Date(row.event_at)>=new Date(ai.since);
+        if(intent==="stop"||(!useWelcome&&!useAI))continue;
+        const key=useWelcome?"wa_welcome":"ai_auto",ref=c.sender+":"+row.id;
+        // Shared claim across modes/replicas; no repeat on ambiguous delivery.
+        if(!await automationEnabled(key)||!await claimAutomation("wa_dispatch",ref))continue;
+        if(!await claimAutomation(key,ref))continue;
+        let msgId:string|undefined;
+        try{
+          const answer=useWelcome?{text:"Merhaba, Çalışkan B2B'ye hoş geldiniz. Ben otomatik satış asistanıyım. Ürün adını veya kodunu paylaşabilirsiniz. Yetkiliyle görüşmek için TEMSİLCİ yazın.",handoff:false}:await buildSalesDraft(row.body,true);
+          if(answer.handoff){
+            await pool!.query(`INSERT INTO b2b_wa_contact_workspace(sender_id,contact_id,stage) VALUES($1,$2,'waiting') ON CONFLICT(sender_id,contact_id) DO UPDATE SET stage='waiting',updated_at=now()`,[c.sender,row.contact_id]);
+            await finishAutomation(key,ref,"handoff");continue;
+          }
+          // Recheck manual response, newer inbound, switch, and current service window immediately before sending.
+          const current=await pool!.query("SELECT id,event_at,direction FROM b2b_wa_inbox_messages WHERE sender_id=$1 AND contact_id=$2 ORDER BY event_at DESC,id DESC LIMIT 1",[c.sender,row.contact_id]);
+          if(!answer.text||!await automationEnabled(key)||String(current.rows[0]?.id)!==String(row.id)||!isWaWindowOpen(current.rows[0]?.event_at)){await finishAutomation(key,ref,"skipped");continue;}
+          const claim=await pool!.query(`INSERT INTO b2b_wa_inbox_messages(sender_id,contact_id,direction,kind,body,request_id,status,event_at) VALUES($1,$2,'out','text',$3,$4,'sending',now()) ON CONFLICT(sender_id,request_id) DO NOTHING RETURNING id`,[c.sender,row.contact_id,answer.text,"auto:"+ref]);
+          msgId=claim.rows[0]?.id;if(!msgId){await finishAutomation(key,ref,"skipped");continue;}
+          const g=await graph(c,"/messages",{messaging_product:"whatsapp",to:row.contact_id,type:"text",text:{body:answer.text,preview_url:false}});
+          const wamid=g.result?.messages?.[0]?.id;
+          if(!g.ok||typeof wamid!=="string"){await pool!.query("UPDATE b2b_wa_inbox_messages SET status='unknown',error_code=$2 WHERE id=$1",[msgId,g.code]);await finishAutomation(key,ref,"unknown");continue;}
+          await pool!.query("UPDATE b2b_wa_inbox_messages SET status='accepted',wamid=$2 WHERE id=$1",[msgId,wamid]);await finishAutomation(key,ref,"accepted");
+        }catch{if(msgId)await pool!.query("UPDATE b2b_wa_inbox_messages SET status='unknown' WHERE id=$1",[msgId]).catch(()=>{});await finishAutomation(key,ref,"unknown").catch(()=>{});}
+      }
+    }catch{console.error("WhatsApp sales automation worker failed");}finally{autoBusy=false;}
+  };
+  void tick();setInterval(()=>void tick(),15000).unref?.();
 }
