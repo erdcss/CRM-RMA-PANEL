@@ -1,6 +1,8 @@
 import {groupedCategoryKey,groupedCategoryName} from "../shared/category-grouping";
 import type { Express, RequestHandler } from "express";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { supplierOrderView } from "./supplier-privacy";
 import { generateSupplierOrderPdf } from "./supplier-order-pdf";
 import { pool } from "./db";
@@ -720,6 +722,27 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
   await ensurePlatformTables().catch((error) => {
     console.error("Platform tables could not be prepared:", error);
   });
+  // Explicit owner-requested new mobile splash: apply once, never overwrite later Admin edits.
+  if(pool)try{
+    const marker="b2b_thermos_splash_20261208_applied";
+    const prior=await pool.query("SELECT 1 FROM platform_settings WHERE key=$1",[marker]);
+    if(!prior.rowCount){
+      const asset=await readFile(resolve(process.cwd(),"dist/public/branding/thermos-splash-20261208.png"));
+      if(createHash("sha256").update(asset).digest("hex")!=="47a0f3700afe292743248542a0ee8c85a6f73817bbac1316bdf816b8c80b82aa")throw new Error("Splash dosya doğrulaması başarısız");
+      const data="data:image/png;base64,"+asset.toString("base64");
+      const applied=await pool.query(`
+        WITH claim AS (
+          INSERT INTO platform_settings(key,value,updated_at) VALUES($1,'applied',NOW())
+          ON CONFLICT(key) DO NOTHING RETURNING key
+        )
+        INSERT INTO platform_settings(key,value,updated_at)
+        SELECT 'b2b_mobile_splash',$2,NOW() FROM claim
+        ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()
+        RETURNING key
+      `,[marker,data]);
+      if(applied.rowCount)console.info("B2B Thermos Collection splash applied (20261208)");
+    }
+  }catch(error){console.error("B2B Thermos splash activation failed:",error instanceof Error?error.message:"unknown");}
   // One-time transition to the Çalışkan dataset supplied in Meta Events Manager.
   // Preserve disabled tracking and do not touch site visitors' cookie consent.
   if(pool)await activateCaliskanMetaDataset(pool).catch(error=>{
