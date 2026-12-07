@@ -85,9 +85,10 @@ function AppContent() {
   // Splash is the only rendered screen at cold launch. Keep it visible while
   // restoring auth so no intermediate login, loading spinner or tab flashes.
   useEffect(() => {
-    const timer = setTimeout(() => setMinimumSplashFinished(true), SPLASH_DURATION_MS);
-    return () => clearTimeout(timer);
-  }, []);
+    if(!paintedSplashUrl)return;
+    const timer=setTimeout(()=>setMinimumSplashFinished(true),SPLASH_DURATION_MS);
+    return ()=>clearTimeout(timer);
+  },[paintedSplashUrl]);
 
   // The splash is the only startup screen. The auth gate may still be
   // replacing the initial route after restoring a session; never reveal
@@ -117,6 +118,11 @@ function AppContent() {
   useEffect(()=>{
     if(branding.loaded&&startupSplash===undefined)setStartupSplash(branding.b2b_mobile_splash||null);
   },[branding.loaded,branding.b2b_mobile_splash,startupSplash]);
+  useEffect(()=>{
+    if(!startupSplash||paintedSplashUrl||imageFailed)return;
+    const timer=setTimeout(()=>setImageFailed(true),7000);
+    return ()=>clearTimeout(timer);
+  },[startupSplash,paintedSplashUrl,imageFailed]);
   const liveSplashUrl=startupSplash;
   const hasManagedSplash=Boolean(liveSplashUrl)&&!imageFailed;
   const showSplash=!startupFinished;
