@@ -60,22 +60,27 @@ export type CariMovement={
  id:number|string;description:string|null;document_date:string|null;created_at:string;
  debit:string|number;credit:string|number;running_balance:string|number;
  invoice_no?:string|null;invoice_kind?:string|null;document_no?:string|null;
- payment_direction?:string|null;archived_kind?:string|null;due_date?:string|null;
- invoice_lines?:Array<{product_name:string;quantity:string|number;unit:string;line_total:string|number}>;
+ payment_method?:string|null;payment_direction?:string|null;archived_kind?:string|null;due_date?:string|null;
+ invoice_lines?:Array<{product_name:string;quantity:string|number;unit:string;line_total:string|number;unit_price?:string|number|null;tax_rate?:string|number|null;sku?:string|null}>;
 };
 export type CariStatement={
  party:{id:number|string;name:string;source_cari_no?:string|null;account_code?:string|null;phone?:string|null};
- entries:CariMovement[];nextOffset:number|null;offset:number;sort:string;
+ storeName?:string;entries:CariMovement[];nextOffset:number|null;offset:number;sort:string;
 };
-export async function getCariStatement(partyId:number,offset=0):Promise<CariStatement>{
+export async function getCariStatement(partyId:number,offset=0,mode:"standard"|"detailed"="detailed",sort:"latest"|"chronological"="latest"):Promise<CariStatement>{
  if(!Number.isSafeInteger(partyId)||partyId<=0)throw Error("Geçersiz cari hesap");
  if(!Number.isSafeInteger(offset)||offset<0)throw Error("Geçersiz hareket sayfası");
  return request<CariStatement>(path()+"/parties/"+partyId+
-   "/statement?mode=detailed&sort=latest&offset="+offset);
+   "/statement?mode="+mode+"&sort="+sort+"&offset="+offset);
 }
 
 export async function postCariPayment(partyId:number,data:{direction:"collection"|"payment";method:"cash"|"bank"|"card";bankId?:number;amount:number;date:string;note:string;requestKey:string}){
  return request(path()+"/parties/"+partyId+"/payments","POST",data);
+}
+export type ReportPeriod="daily"|"weekly"|"monthly";
+export type ReportDay={day:string;sales:string|number;purchases:string|number;sale_returns:string|number;purchase_returns:string|number;documents:number;archived:number};
+export async function getPeriodReport(period:ReportPeriod,offset:number){
+ return request<{period:ReportPeriod;offset:number;days:ReportDay[]}>(path()+"/report/period?period="+period+"&offset="+offset);
 }
 export async function summary(){
  const r=await request<any>(path()+"/report");
