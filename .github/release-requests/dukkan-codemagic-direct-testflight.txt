@@ -1,4 +1,4 @@
-request=dukkan-testflight-20261207-negative-stock-keyboard
+request=dukkan-testflight-20261207-invoice-menu-pdf-edit-image
 source=chatgpt-user-request
 workflow=caliskan-dukkan-ios-testflight
-requestedSource=bab9a0f490355e24baaa9d13e6da9e50801b4345
+requestedSource=51dab76abacf4d4be4fb52cb19275778a77f4884
