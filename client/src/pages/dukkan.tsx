@@ -808,6 +808,21 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     if(k==="productId"){const selected=products.find(p=>String(p.id)===v);next.unitPrice=String(section==="purchases"?selected?.purchase_price||0:selected?.sale_price||0);}
     return next;
   }));
+  const applyInvoiceProductSelection=(index:number,ids:string[])=>{
+    const selected=[...new Set(ids)].map(id=>products.find(p=>String(p.id)===id));
+    if(!selected.length||selected.some(p=>!p))return;
+    setLines(old=>{
+      if(!old[index]||old.length-1+selected.length>200)return old;
+      const replacements=selected.map((item,n)=>{
+        const p=item!;
+        const productId=String(p.id);
+        if(n===0&&old[index].productId===productId)return old[index];
+        return {...(n===0?old[index]:NEW_LINE),productId,
+          unitPrice:String(section==="purchases"?p.purchase_price||0:p.sale_price||0)};
+      });
+      return [...old.slice(0,index),...replacements,...old.slice(index+1)];
+    });
+  };
   const total=lines.reduce((sum,l)=>sum+Number(l.quantity||0)*Number(l.unitPrice||0)*(1+Number(section==="orders"?0:l.taxRate||0)/100),0);
   const isCariSection=section==="parties"||section==="suppliers";
   const displayed=rows.filter(v=>{
@@ -1205,7 +1220,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                 </div>
                 {lines.map((l,i)=><div className="mb-2 grid grid-cols-2 items-center gap-2 rounded-xl bg-white p-3 md:grid-cols-12" key={i}>
                   <div className="col-span-2 min-w-0 md:col-span-4"><span className="mb-1 block text-xs font-semibold md:hidden">Ürün</span>
-                    {["sales","purchases"].includes(section)?<DukkanInvoicePicker kind="product" items={products} value={l.productId} onChange={v=>updateLine(i,"productId",v)} disabled={busy} storeId={storeId} partyId={draft.partyId||""} priceKind={section==="purchases"?"purchase":"sale"} onRefreshProducts={canManage&&isWriter?refreshInvoiceProducts:undefined}/>:<select aria-label="Ürün" className={inputClass} value={l.productId} required onChange={e=>updateLine(i,"productId",e.target.value)}>
+                    {["sales","purchases"].includes(section)?<DukkanInvoicePicker kind="product" items={products} value={l.productId} onChange={v=>updateLine(i,"productId",v)} onSelectMany={ids=>applyInvoiceProductSelection(i,ids)} maxSelection={201-lines.length} disabled={busy} storeId={storeId} partyId={draft.partyId||""} priceKind={section==="purchases"?"purchase":"sale"} onRefreshProducts={canManage&&isWriter?refreshInvoiceProducts:undefined}/>:<select aria-label="Ürün" className={inputClass} value={l.productId} required onChange={e=>updateLine(i,"productId",e.target.value)}>
                       <option value="">Ürün seç</option>{productOpts.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
                     </select>}
                   </div>
@@ -1223,7 +1238,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                   </div>
                   <button type="button" className="justify-self-end rounded-lg p-2 text-red-500 md:col-span-1" disabled={lines.length===1} onClick={()=>setLines(old=>old.filter((_,n)=>n!==i))} aria-label="Kalemi sil"><Trash2 size={18}/></button>
                 </div>)}
-                <div className="mt-2 flex items-center justify-between gap-3"><button type="button" className="rounded-lg border bg-white px-3 py-2 text-xs font-semibold" onClick={()=>setLines(old=>[...old,{...NEW_LINE}])}>+ Ürün satırı</button><strong className="text-sm">Toplam: {currency(total)}</strong></div>
+                <div className="mt-2 flex items-center justify-between gap-3"><button type="button" className="rounded-lg border bg-white px-3 py-2 text-xs font-semibold" disabled={busy||lines.length>=200} onClick={()=>setLines(old=>old.length<200?[...old,{...NEW_LINE}]:old)}>+ Ürün satırı</button><strong className="text-sm">Toplam: {currency(total)}</strong></div>
               </div>}
               <div className="mt-4 flex flex-wrap justify-end gap-2">{["sales","purchases"].includes(section)&&draft.shippingType&&<button type="submit" data-shipping-print="yes" disabled={busy} className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Kaydet ve Barkod Etiketi Yazdır</button>}<button type="submit" disabled={busy||(section==="products"&&processingProductImages)} className={buttonClass}>{busy?"Kaydediliyor...":editingInvoiceId?"Değişiklikleri Kaydet":"Kaydet ve İşle"}</button></div>
             </form>}
