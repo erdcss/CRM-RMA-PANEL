@@ -5388,7 +5388,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     }
 
-    const total = checkout.total;
+    // EFT discount is calculated exclusively from the validated server-side total.
+    const subtotalCents = Math.round(checkout.total * 100);
+    const discountCents = Math.round(subtotalCents * 4 / 100);
+    const subtotal = subtotalCents / 100;
+    const discountAmount = discountCents / 100;
+    const total = (subtotalCents - discountCents) / 100;
     const email = String(user.email || user.username || "").trim();
     const orderItems = checkout.items.map((entry) => ({
       productId: entry.product.id,
@@ -5448,7 +5453,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           orderNumber, email, checkout.itemCount, total, transferCode, shipping.method,
           JSON.stringify(shipping.details), user.id, JSON.stringify(orderItems),
           JSON.stringify(billingDetails), JSON.stringify(shippingAddress),
-          JSON.stringify({...checkoutTrace,bankTransferCode:transferCode}),
+          JSON.stringify({...checkoutTrace,bankTransferCode:transferCode,bankTransferDiscount:{rate:4,subtotal,discountAmount,total}}),
         ],
       );
       if (reservationId !== undefined) {
@@ -5476,7 +5481,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       orderNumber, amount: Number(total).toLocaleString("tr-TR",{style:"currency",currency:"TRY"}),
     }, `order_created:${orderNumber}`).catch(error => console.error("Bank order notification",error));
     return res.status(201).json({
-      orderNumber,total,bankTransfer:bank,transferCode,transferDescription:transferCode,
+      orderNumber,total,subtotal,discountAmount,discountRate:4,bankTransfer:bank,transferCode,transferDescription:transferCode,
     });
   });
 
