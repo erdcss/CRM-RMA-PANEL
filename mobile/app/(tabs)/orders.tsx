@@ -122,7 +122,7 @@ export default function OrderListScreen() {
               const total = orderListItemTotal(item);
               const maxBoxes = Math.max(
                 item.minOrderQty,
-                Math.floor(item.stock / Math.max(1, item.unitsPerBox)),
+                item.allowBackorder ? 10000 : Math.floor(item.stock / Math.max(1, item.unitsPerBox)),
               );
 
               return (
