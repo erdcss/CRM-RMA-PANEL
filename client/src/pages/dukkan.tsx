@@ -13,7 +13,6 @@ import {DukkanAiDocumentImport,type AiDocumentDraft} from "@/components/dukkan-a
 import {fileToCompressedDataUrl} from "@/lib/compress-image";
 import {DukkanProductToolbar} from "@/components/dukkan-product-toolbar";
 import {DukkanProductCategories,categoryKey} from "@/components/dukkan-product-categories";
-import {DukkanImageRecovery} from "@/components/dukkan-image-recovery";
 import {DukkanProductThumbnailDrop} from "@/components/dukkan-product-thumbnail-drop";
 import {DukkanStockWorkspace,type StockProduct} from "@/components/dukkan-stock-workspace";
 import {DukkanTodayActivity} from "@/components/dukkan-today-activity";
@@ -649,7 +648,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     productToolbar.publication,productToolbar.visibility,productToolbar.sort,
     productToolbar.page,productToolbar.pageSize
   ]);
-  const bulkProductAction=async(action:"publish"|"unpublish"|"archive"|"restore"|"delete")=>{
+  const bulkProductAction=async(action:"publish"|"unpublish"|"archive"|"restore"|"delete"|"backorder_on"|"backorder_off")=>{
     if(!canManage||bulkProductBusy||publishingId||!selectedProductIds.size)return;
     const ids=[...selectedProductIds].map(Number);
     if(ids.some(x=>!Number.isSafeInteger(x)||x<=0)||ids.length>100){
@@ -657,7 +656,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     }
     const explanations={
       publish:"B2B'de yayınla",unpublish:"B2B'de yayından kaldır (ürünler ve stoklar korunur)",archive:"arşivle ve B2B'de yayından kaldır",
-      restore:"arşivden çıkar (yayınlamadan)",delete:"sil"
+      restore:"arşivden çıkar (yayınlamadan)",delete:"sil",backorder_on:"stok tükendiğinde de siparişe aç",backorder_off:"stok yokken siparişe kapat"
     };
     const selectedProducts=rows.filter(item=>item._source!=="b2b"&&selectedProductIds.has(String(item.id)));
     const withStock=selectedProducts.filter(item=>Number(item.stock||0)!==0).length;
@@ -670,7 +669,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     setBulkProductBusy(true);setError("");setNotice("");
     try{
       const result=await api(base+"/products/bulk",{method:"POST",body:JSON.stringify({ids,action})});
-      const results={publish:"B2B'de yayınlandı",unpublish:"B2B'de yayından kaldırıldı",archive:"arşivlendi",restore:"arşivden çıkarıldı",delete:"silindi"};
+      const results={publish:"B2B'de yayınlandı",unpublish:"B2B'de yayından kaldırıldı",archive:"arşivlendi",restore:"arşivden çıkarıldı",delete:"silindi",backorder_on:"stoksuz siparişe açıldı",backorder_off:"stoksuz siparişe kapatıldı"};
       if(action==="unpublish")setRows(current=>current.map(entry=>entry._source!=="b2b"&&ids.includes(Number(entry.id))?{...entry,publish_b2b:false}:entry));
       setSelectedProductIds(new Set());
       setNotice(String(result.affected)+" ürün "+results[action]+
@@ -1321,8 +1320,6 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
             {section==="products"&&!standaloneProductCreate&&<DukkanProductToolbar value={productToolbar} onChange={changeToolbar}
               onClear={()=>setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR})}
               page={pagedProducts} totalProducts={selectedCategory?categoryRows.filter(row=>categoryKey(row.category)===selectedCategory.key).length:rows.length}/>}
-            {section==="products"&&!standaloneProductCreate&&canManage&&<DukkanImageRecovery base={base}
-              onChanged={()=>{setNotice("Ürün görseli güncellendi, fiyat ve stok korunuyor.");setRefresh(v=>v+1);}}/>}
             {section==="products"&&!standaloneProductCreate&&canManage&&<div aria-label="Toplu ürün işlemleri"
               className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-sky-100 bg-[#f5f9ff] p-3">
               <span className="mr-2 text-xs font-bold text-[#1c4a7d]">
@@ -1345,6 +1342,8 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
               <button type="button" disabled={!selectedProductIds.size||bulkProductBusy||Boolean(publishingId)}
                 onClick={()=>void bulkProductAction("delete")}
                 className="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-40">Sil</button>
+              <button type="button" disabled={!selectedProductIds.size||bulkProductBusy||Boolean(publishingId)} onClick={()=>void bulkProductAction("backorder_on")} className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 disabled:opacity-40">Stok Tükenince Satışa Devam Et</button>
+              <button type="button" disabled={!selectedProductIds.size||bulkProductBusy||Boolean(publishingId)} onClick={()=>void bulkProductAction("backorder_off")} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 disabled:opacity-40">Stoksuz Satışı Kapat</button>
               {selectedProductIds.size>0&&<button type="button" onClick={()=>setSelectedProductIds(new Set())}
                 className="ml-auto text-xs font-semibold text-sky-800 underline">Seçimi Temizle</button>}
               {bulkProductBusy&&<span role="status" className="text-xs text-slate-500">İşleniyor...</span>}
