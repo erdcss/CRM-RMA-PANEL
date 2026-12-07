@@ -135,7 +135,7 @@ async function main() {
     throw new Error("Çalışkan B2B için admin panelinde Mobil Logo gerekli. Splash isteğe bağlıdır.");
   }
   const logoPath = await saveAsset("logo", branding.logo);
-  const splashPath = await saveAsset("splash", branding.splash, false);
+  const splashPath = target === "b2b" ? null : await saveAsset("splash", branding.splash, false);
   const androidIconPath = target === "b2b" && branding.androidIcon
     ? await saveAsset("android-icon", branding.androidIcon)
     : logoPath;
@@ -212,7 +212,7 @@ async function main() {
       enableFullScreenImage_legacy: true,
       ios: {
         backgroundColor: "#101010",
-        ...(splashPath ? { image: splashPath, resizeMode: "cover" } : {}),
+        image: androidNativeSplashImage, resizeMode: "contain",
       },
       // Android resources must include a valid drawable or AAPT fails to link splashscreen_logo.
       android: { image: androidNativeSplashImage, imageWidth: 48, backgroundColor: "#101010" },
@@ -220,18 +220,9 @@ async function main() {
   }
 
   if (target === "b2b") {
-    // Native iOS must render a real splash from the FIRST frame (no empty
-    // launch page before the runtime image fetch). Its image is frozen for
-    // this installed binary; after launch the live Admin splash takes over,
-    // including changes and deletions without a new binary.
-    if (splashPath) {
-      expo.splash = { image: splashPath, resizeMode: "cover", backgroundColor: "#101010" };
-      expo.ios = expo.ios || {};
-      expo.ios.splash = { image: splashPath, resizeMode: "cover", backgroundColor: "#101010" };
-    } else {
-      expo.splash = { backgroundColor: "#101010" };
-      if (expo.ios) delete expo.ios.splash;
-    }
+    // Never bake replaceable campaign artwork into the native launch screen.
+    expo.splash = { backgroundColor: "#101010" };
+    if (expo.ios) delete expo.ios.splash;
   } else if (splashPath) {
     expo.splash = {
       image: splashPath,
