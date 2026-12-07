@@ -1047,7 +1047,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
 
       if (target === "b2b") {
         const assetKeys = [
-          "b2b_logo", "b2b_mobile_logo", "b2b_mobile_header_logo", "b2b_mobile_header_background", "b2b_mobile_header_tagline_image", "b2b_mobile_android_icon", "b2b_mobile_splash",
+          "b2b_logo", "b2b_mobile_logo", "b2b_mobile_header_logo", "b2b_mobile_header_background", "b2b_mobile_header_tagline_image", "b2b_mobile_android_icon", "b2b_mobile_splash", "b2b_thermos_splash_20261208_applied",
         ];
         const found = pool
           ? await pool.query(
@@ -1093,6 +1093,8 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
           androidIcon: image(androidIcon, "b2b_mobile_android_icon"),
           webLogo: image(webLogo, "b2b_logo"),
           splash: image(splash, "b2b_mobile_splash"),
+          // Use the bundled artwork only while the matching Admin setting is current.
+          splashRelease: splash && revisions.get("b2b_mobile_splash")===revisions.get("b2b_thermos_splash_20261208_applied") ? "thermos-20261208" : null,
           updatedAt: Math.max(0, ...revisions.values()),
         });
       }
