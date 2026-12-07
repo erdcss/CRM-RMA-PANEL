@@ -23,8 +23,8 @@ export function B2BFlashCampaignCard({
 }){
   const photo=productPhoto(product);
   const stock=product.stock==null?null:Number(product.stock);
-  const limited=stock!==null&&Number.isFinite(stock)&&stock>0&&stock<=5;
-  const unavailable=stock!==null&&Number.isFinite(stock)&&stock<=0;
+  const limited=false;
+  const unavailable=!product.allow_backorder&&stock!==null&&Number.isFinite(stock)&&stock<=0;
   const price=money(product.price);
   const canShowPrice=loggedIn&&showPrice&&price!==null;
   const seller=product.marketplace||product.seller_slug
@@ -65,6 +65,6 @@ export function B2BFlashCampaignCard({
         </span>
       </div>
     </div>
-    {unavailable&&<span className="pointer-events-none absolute left-3 top-3 rounded-md bg-slate-950/85 px-2 py-1 text-[10px] font-bold text-white">Stokta yok</span>}
+    {unavailable&&<span className="pointer-events-none absolute left-3 top-3 rounded-md bg-slate-950/85 px-2 py-1 text-[10px] font-bold text-white">Siparişe kapalı</span>}
   </Link>;
 }
