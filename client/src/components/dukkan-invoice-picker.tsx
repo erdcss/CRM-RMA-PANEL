@@ -9,7 +9,7 @@ const ProductCreate=lazy(()=>import("@/pages/dukkan").then(module=>({default:mod
 const ProductEdit=lazy(()=>import("@/pages/dukkan-product-edit").then(module=>({default:module.DukkanProductEditor})));
 
 type Entry=Record<string,any>;
-type Props={kind:"product"|"party";items:Entry[];value:string;onChange:(value:string)=>void;disabled?:boolean;className?:string;priceKind?:"sale"|"purchase";storeId?:string;partyId?:string;onRefreshProducts?:()=>Promise<void>};
+type Props={kind:"product"|"party";items:Entry[];value:string;onChange:(value:string)=>void;disabled?:boolean;className?:string;priceKind?:"sale"|"purchase";storeId?:string;partyId?:string;onRefreshProducts?:()=>Promise<void>;onSelectMany?:(ids:string[])=>void;maxSelection?:number};
 const PAGE_SIZE=40;
 const tr=(v:unknown)=>String(v??"").toLocaleLowerCase("tr-TR").normalize("NFD").replace(/\p{M}/gu,"").replace(/ı/g,"i");
 const txt=(v:unknown)=>String(v??"");
@@ -31,9 +31,14 @@ function Thumbnail({item,storeId}:{item:Entry;storeId?:string}){
   </div>;
 }
 
-export function DukkanInvoicePicker({kind,items,value,onChange,disabled,className="",priceKind,storeId,partyId,onRefreshProducts}:Props){
+export function DukkanInvoicePicker({kind,items,value,onChange,disabled,className="",priceKind,storeId,partyId,onRefreshProducts,onSelectMany,maxSelection=200}:Props){
   const product=kind==="product",title=product?"Ürün Seç":"Cari Hesap Seç";
   const [open,setOpen]=useState(false),[query,setQuery]=useState(""),[page,setPage]=useState(0);
+  const multi=product&&Boolean(onSelectMany);
+  const [selectedIds,setSelectedIds]=useState<string[]>([]);
+  const limit=Math.max(1,Math.min(200,maxSelection));
+  const availableIds=useMemo(()=>new Set(items.map(item=>txt(item.id))),[items]);
+  const validIds=selectedIds.filter(id=>availableIds.has(id));
   const [history,setHistory]=useState<Entry|null>(null);
   const [creating,setCreating]=useState(false),[refreshing,setRefreshing]=useState(false);
   const [editingProduct,setEditingProduct]=useState<string|null>(null);
@@ -52,8 +57,31 @@ export function DukkanInvoicePicker({kind,items,value,onChange,disabled,classNam
   },[items,query,kind]);
   const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE)),activePage=Math.min(page,pages-1);
   const visible=filtered.slice(activePage*PAGE_SIZE,(activePage+1)*PAGE_SIZE);
-  const changeOpen=(next:boolean)=>{if(!next&&(editorOpen||refreshing))return;setHistory(null);if(next){setQuery("");setPage(0);setCreating(false);setEditingProduct(null);setCreatedNotice("");setRefreshError("");}setOpen(next);};
-  const choose=(item:Entry)=>{if(editorOpen||refreshing||refreshError)return;onChange(txt(item.id));setOpen(false);};
+  const changeOpen=(next:boolean)=>{
+    if(!next&&(editorOpen||refreshing))return;
+    setHistory(null);
+    if(next){
+      setQuery("");setPage(0);setCreating(false);setEditingProduct(null);setCreatedNotice("");setRefreshError("");
+      setSelectedIds(multi&&value&&availableIds.has(value)?[value]:[]);
+    }else setSelectedIds([]);
+    setOpen(next);
+  };
+  const choose=(item:Entry)=>{
+    if(disabled||editorOpen||refreshing||refreshError)return;
+    const id=txt(item.id);
+    if(multi){
+      setSelectedIds(previous=>{
+        const current=previous.filter(v=>availableIds.has(v));
+        return current.includes(id)?current.filter(v=>v!==id):current.length<limit?[...current,id]:current;
+      });
+      return;
+    }
+    onChange(id);setOpen(false);
+  };
+  const commitSelection=()=>{
+    if(!onSelectMany||disabled||editorOpen||refreshing||refreshError||!validIds.length||validIds.length>limit)return;
+    onSelectMany(validIds);setSelectedIds([]);setOpen(false);
+  };
   return <Dialog.Root open={open} onOpenChange={changeOpen}>
     <Dialog.Trigger asChild><button type="button" disabled={disabled} aria-label={title} className={"flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-[#dbe5f0] bg-white px-3.5 py-3 text-left text-sm text-[#142b4e] outline-none transition hover:border-sky-400 focus-visible:ring-2 focus-visible:ring-sky-300 disabled:opacity-50 "+className}>
       <span className="min-w-0 flex-1 truncate">{selected?txt(selected.name)+(product&&selected.sku?" · "+selected.sku:""):value?"Seçili kayıt #"+value:title}</span><ChevronDown size={16} className="shrink-0 text-slate-500"/>
@@ -63,7 +91,7 @@ export function DukkanInvoicePicker({kind,items,value,onChange,disabled,classNam
       <Dialog.Content onEscapeKeyDown={e=>{if(editorOpen||refreshing)e.preventDefault();}} onPointerDownOutside={e=>{if(editorOpen||refreshing)e.preventDefault();}} onInteractOutside={e=>{if(editorOpen||refreshing)e.preventDefault();}} onOpenAutoFocus={e=>{e.preventDefault();searchRef.current?.focus();}} onKeyDown={e=>{if(e.key==="Enter"&&e.target===searchRef.current){e.preventDefault();e.stopPropagation();if(filtered.length===1)choose(filtered[0]);}}}
         className="fixed left-1/2 top-1/2 z-[101] flex max-h-[88dvh] w-[calc(100%_-_1.5rem)] max-w-[950px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[22px] border border-[#dce7f4] bg-white text-[#142b4e] shadow-2xl outline-none">
         <div className="flex shrink-0 items-center justify-between gap-3 bg-[#122a51] px-4 py-4 text-white sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">{product?<Package size={23}/>:<Users size={23}/>}<div><Dialog.Title className="text-lg font-black">{editingProduct?"Ürün Düzenle":creating?"Yeni Ürün Ekle":history?"Ürün Hareketleri":title}</Dialog.Title><Dialog.Description className="mt-1 text-xs text-slate-200">{editorOpen?"Fatura taslağınız korunur.":product?"Stok listesinden fatura kalemi seçin.":"Mevcut cari hesaplardan seçim yapın."}</Dialog.Description></div></div>
+          <div className="flex min-w-0 items-center gap-3">{product?<Package size={23}/>:<Users size={23}/>}<div><Dialog.Title className="text-lg font-black">{editingProduct?"Ürün Düzenle":creating?"Yeni Ürün Ekle":history?"Ürün Hareketleri":title}</Dialog.Title><Dialog.Description className="mt-1 text-xs text-slate-200">{editorOpen?"Fatura taslağınız korunur.":multi?"Ürünlere bir kez tıklayarak seçin, ardından topluca faturaya ekleyin.":product?"Stok listesinden fatura kalemi seçin.":"Mevcut cari hesaplardan seçim yapın."}</Dialog.Description></div></div>
           {!editorOpen&&<Dialog.Close asChild><button type="button" disabled={refreshing} aria-label="Pencereyi kapat" className="rounded-lg bg-white/10 p-2 hover:bg-white/20"><X size={20}/></button></Dialog.Close>}
         </div>
         {editingProduct&&storeId?<div className="min-h-0 flex-1 overflow-y-auto" onSubmit={e=>e.stopPropagation()}><Suspense fallback={<p className="p-6 text-sm">Ürün bilgileri yükleniyor...</p>}><ProductEdit key={storeId+":"+editingProduct} id={editingProduct} embedded={{storeId,onSaved:productEdited,onCancel:cancelProductEdit}}/></Suspense></div>:creating&&storeId?<div className="min-h-0 flex-1 overflow-y-auto" onSubmit={e=>e.stopPropagation()}><Suspense fallback={<p className="p-6 text-sm">Ürün formu yükleniyor...</p>}><ProductCreate embeddedProductCreate={{storeId,onCreated:productCreated,onCancel:()=>setCreating(false)}}/></Suspense></div>:history&&storeId&&partyId?<DukkanPartyProductHistory key={storeId+":"+partyId+":"+txt(history.id)} storeId={storeId} partyId={partyId} product={history} onBack={()=>setHistory(null)}/>:<>
@@ -76,13 +104,18 @@ export function DukkanInvoicePicker({kind,items,value,onChange,disabled,classNam
           {createdNotice&&<p role="status" className="mt-2 text-xs font-semibold text-emerald-700">{createdNotice}</p>}
           {refreshError&&<div role="alert" className="mt-2 text-xs text-red-700">{refreshError} <button type="button" className="font-bold underline" onClick={()=>void refreshProducts()}>Listeyi yenile</button></div>}
           {refreshing&&<p role="status" className="mt-2 text-xs text-slate-600">Ürün listesi yenileniyor...</p>}
-          <p aria-live="polite" className="mt-2 text-xs text-slate-500">{filtered.length.toLocaleString("tr-TR")} kayıt bulundu</p>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <p aria-live="polite" className="text-slate-500">{filtered.length.toLocaleString("tr-TR")} kayıt bulundu</p>
+            {multi&&<div className="flex items-center gap-3"><span role="status" className="font-bold text-[#174777]">{validIds.length} ürün seçildi</span><button type="button" disabled={!selectedIds.length||refreshing} onClick={()=>setSelectedIds([])} className="font-semibold text-slate-600 underline disabled:opacity-40">Seçimi temizle</button></div>}
+          </div>
+          {multi&&validIds.length>=limit&&<p role="status" className="mt-2 text-xs text-amber-700">Fatura en fazla 200 satır içerebilir. Seçim sınırına ulaştınız.</p>}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
           {visible.length? <div className="space-y-2">{visible.map(item=>{
-            const active=txt(item.id)===value;
+            const active=multi?validIds.includes(txt(item.id)):txt(item.id)===value;
             return <div key={txt(item.id)} className={"flex flex-wrap items-center gap-2 rounded-xl border p-3 transition sm:flex-nowrap "+(active?"border-sky-400 bg-sky-50":"border-slate-200 bg-white hover:border-sky-300")}>
-              <button type="button" onClick={()=>choose(item)} disabled={refreshing||Boolean(refreshError)} aria-pressed={active} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-sky-500">
+              <button type="button" onClick={()=>choose(item)} disabled={disabled||refreshing||Boolean(refreshError)||(multi&&!active&&validIds.length>=limit)} aria-pressed={active} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-sky-500">
+              {multi&&<span aria-hidden="true" className={"grid h-5 w-5 shrink-0 place-items-center rounded border "+(active?"border-[#123d70] bg-[#123d70] text-white":"border-slate-300 bg-white")}>{active&&<Check size={14}/>}</span>}
               {product?<Thumbnail key={txt(storeId)+":"+txt(item.id)+":"+txt(item.image_url)} item={item} storeId={storeId}/>:<span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#e9f3ff] text-[#145595]"><Users size={20}/></span>}
               <span className="min-w-0 flex-1"><strong className="block break-words text-sm">{item.name||"İsimsiz kayıt"}</strong><span className="mt-1 block break-words text-xs text-slate-500">{(product?[item.sku&&"Stok kodu: "+item.sku,item.barcode&&"Barkod: "+item.barcode,item.brand]:[item.account_code&&"Hesap kodu: "+item.account_code,item.source_cari_no&&"Cari no: "+item.source_cari_no,item.city,item.phone]).filter(Boolean).join(" · ")}</span>
                 {product&&<span className="mt-1 block text-xs text-slate-600">Stok: {Number(item.stock||0).toLocaleString("tr-TR")} {item.unit||"adet"}{priceKind&&<span className="ml-3 font-semibold">{priceKind==="purchase"?"Alış":"Satış"}: {money(priceKind==="purchase"?item.purchase_price:item.sale_price)}</span>}</span>}
@@ -99,6 +132,7 @@ export function DukkanInvoicePicker({kind,items,value,onChange,disabled,classNam
             <button type="button" aria-label="Önceki sayfa" disabled={activePage===0} onClick={()=>setPage(activePage-1)} className="rounded-lg border bg-white p-2 disabled:opacity-40"><ChevronLeft size={17}/></button>
             <button type="button" aria-label="Sonraki sayfa" disabled={activePage+1>=pages} onClick={()=>setPage(activePage+1)} className="rounded-lg border bg-white p-2 disabled:opacity-40"><ChevronRight size={17}/></button>
             <Dialog.Close asChild><button type="button" className="rounded-lg border bg-white px-4 py-2 font-semibold">Vazgeç</button></Dialog.Close>
+            {multi&&<button type="button" disabled={disabled||refreshing||Boolean(refreshError)||!validIds.length||validIds.length>limit} onClick={commitSelection} className="inline-flex items-center gap-1.5 rounded-lg bg-[#122a51] px-4 py-2 font-bold text-white hover:bg-[#224d8b] disabled:opacity-40"><Plus size={16}/> {validIds.length} Ürünü Faturaya Ekle</button>}
           </div>
         </div>
         </>}
