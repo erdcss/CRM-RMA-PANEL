@@ -15,6 +15,7 @@ export type B2BOrderListItem = {
   boxQuantity: number;
   minOrderQty: number;
   stock: number;
+  allowBackorder?: boolean;
   marketplaceProductId?: number;
   sellerSlug?: string;
   sellerName?: string;
@@ -50,7 +51,10 @@ export async function getOrderList(): Promise<B2BOrderListItem[]> {
       ?catalogResult.value.map(row=>String(row.id))
       :[]
   );
-  const verified=local.filter(item=>!item.marketplaceProductId&&!item.productId.startsWith('mp-')&&visibleIds.has(item.productId));
+  const verified=local.filter(item=>!item.marketplaceProductId&&!item.productId.startsWith('mp-')&&visibleIds.has(item.productId)).map(item=>{
+    const row=catalogResult.status==='fulfilled'?catalogResult.value.find(p=>String(p.id)===item.productId):undefined;
+    return row?{...item,stock:Math.max(0,Number(row.stock)||0),allowBackorder:row.allow_backorder===true}:item;
+  });
   if(catalogResult.status==='fulfilled'&&verified.length!==local.length){
     await AsyncStorage.setItem(KEY,JSON.stringify(verified)).catch(()=>undefined);
     queueMobileCartSync(verified,true);
@@ -143,7 +147,7 @@ export async function updateOrderListQuantity(productId: string, boxQuantity: nu
   if (index < 0) return items;
 
   const item = items[index];
-  const maxBoxes = Math.max(0, Math.floor(item.stock / Math.max(1, item.unitsPerBox)));
+  const maxBoxes = item.allowBackorder ? Math.max(item.minOrderQty,10000) : Math.max(0, Math.floor(item.stock / Math.max(1, item.unitsPerBox)));
   const next = Math.max(
     item.minOrderQty,
     Math.min(maxBoxes || item.minOrderQty, Math.trunc(boxQuantity)),
