@@ -55,7 +55,7 @@ export function maxBoxes(item: Pick<B2BCartItem, "stock" | "unitsPerBox" | "minO
   return item.allowBackorder ? Math.max(item.minOrderQty,10000) : Math.max(0, Math.floor(item.stock / Math.max(1, item.unitsPerBox)));
 }
 
-function normalize(items: unknown): B2BCartItem[] {
+function normalize(items: unknown, preserveUnavailable = false): B2BCartItem[] {
   if (!Array.isArray(items)) return [];
 
   const result: B2BCartItem[] = [];
@@ -71,14 +71,14 @@ function normalize(items: unknown): B2BCartItem[] {
     const allowBackorder=value.allowBackorder===true&&!productId.startsWith("mp-");
     const availableBoxes = maxBoxes({stock,unitsPerBox,minOrderQty,allowBackorder});
     const requested = Math.max(minOrderQty, Number(value.quantity || minOrderQty));
-    const quantity = Math.min(availableBoxes, requested);
+    const quantity = preserveUnavailable ? requested : Math.min(availableBoxes, requested);
 
     if (
       !productId ||
       !name ||
       !Number.isFinite(price) ||
       price < 0 ||
-      availableBoxes < minOrderQty
+      (!preserveUnavailable && availableBoxes < minOrderQty)
     ) {
       continue;
     }
@@ -99,11 +99,11 @@ function normalize(items: unknown): B2BCartItem[] {
   return result.slice(0, 100);
 }
 
-export function getB2BCart(): B2BCartItem[] {
+export function getB2BCart(preserveUnavailable = false): B2BCartItem[] {
   if (typeof window === "undefined") return [];
   try {
     // Supplier selections belong to the signed-in account on the server, never browser storage.
-    return normalize(JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "[]")).filter(item=>!item.productId.startsWith("mp-"));
+    return normalize(JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "[]"),preserveUnavailable).filter(item=>!item.productId.startsWith("mp-"));
   } catch {
     return [];
   }
@@ -200,7 +200,7 @@ export function useB2BCart() {
       ]).then(([catalog,supplier])=>{
         if(!mounted||seq!==version)return;
         const catalogue=new Map(catalog.rows.map(p=>[String(p.id),p] as const));
-        const original=getB2BCart();
+        const original=getB2BCart(true);
         const local=normalize(original.filter(item=>catalogue.has(item.productId)).map(item=>{
           const p=catalogue.get(item.productId)!;
           return {...item,stock:Math.max(0,Number(p.stock)||0),allowBackorder:p.allow_backorder===true};
