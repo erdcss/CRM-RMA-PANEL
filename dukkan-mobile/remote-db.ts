@@ -74,6 +74,9 @@ export async function getCariStatement(partyId:number,offset=0):Promise<CariStat
    "/statement?mode=detailed&sort=latest&offset="+offset);
 }
 
+export async function postCariPayment(partyId:number,data:{direction:"collection"|"payment";method:"cash"|"bank"|"card";bankId?:number;amount:number;date:string;note:string;requestKey:string}){
+ return request(path()+"/parties/"+partyId+"/payments","POST",data);
+}
 export async function summary(){
  const r=await request<any>(path()+"/report");
  return {sales:cents(r.sales),purchases:cents(r.purchases),stockCost:cents(r.stock?.stock_cost),
