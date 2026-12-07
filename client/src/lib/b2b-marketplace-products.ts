@@ -14,6 +14,7 @@ export type UnifiedB2BProduct = {
   timed_campaign_title?: string | null;
   timed_campaign_end_at?: string | null;
   stock?: number | null;
+  allow_backorder?: boolean;
   min_order_qty?: number | null;
   units_per_box?: number | null;
   image_data?: string | null;
