@@ -9,10 +9,11 @@ test('home and catalog share premium box-aware product cards without decorative 
  const catalog=read('app/(tabs)/products.tsx');
  assert.match(card,/\(viewport - 2 \* spacing\.sm\) \/ 2\.5/);
  assert.match(card,/backgroundColor:'#FFFFFF'/);
- assert.match(card,/Stokta/);
+ assert.match(card,/Siparişe açık/);
+ assert.doesNotMatch(card,/stock\.toLocaleString/);
  assert.match(card,/Koli içi: \{pack\} adet/);
  assert.match(card,/Min\. alım: \{minBoxes\} koli/);
- assert.match(card,/canOrder = stock >= pack \* minBoxes/);
+ assert.match(card,/canOrder = product\.allow_backorder===true \|\| stock >= pack \* minBoxes/);
  assert.match(card,/name:\{[^\n]*fontWeight:'800'/);
  assert.match(card,/price:\{[^\n]*fontWeight:'900'/);
  assert.doesNotMatch(card,/heart|star-outline|cart-outline|Sepete Ekle|Değerlendirme/i);
