@@ -3,7 +3,7 @@ import { trackProductView, trackMetaProductView, trackCustomerProductVisit, trac
 import { metaConsent, trackMetaEvent } from "@/lib/meta-pixel";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRoute } from "wouter";
-import { ArrowLeft, BadgeCheck, Bell, Boxes, ChevronLeft, ChevronRight, CreditCard, Minus, Package, PackageX, Plus, ShieldCheck, ShoppingBag, Store, Truck, Warehouse } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Bell, Boxes, ChevronLeft, ChevronRight, CreditCard, Minus, Package, PackageX, Plus, ShieldCheck, ShoppingBag, Store, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2BHeader } from "@/components/b2b-header";
 import { B2BFooter } from "@/components/b2b-footer";
@@ -345,9 +345,8 @@ export default function B2BProductPage() {
             </div>
 
             {product.timed_campaign_end_at ? <B2BTimedOffer endAt={product.timed_campaign_end_at} title={product.timed_campaign_title} stock={loggedIn ? product.stock : null} unitsPerBox={product.units_per_box}/> : null}
-            <div className={`mt-5 grid ${loggedIn ? "grid-cols-3" : "grid-cols-2"} gap-2 sm:gap-3`}>
+            <div className="mt-5 grid grid-cols-2 gap-2 sm:gap-3">
               <Info icon={<Boxes className="h-5 w-5" />} label="Koli içi" value={`${pack} adet`} />
-              {loggedIn ? <Info icon={<Warehouse className="h-5 w-5" />} label="Sipariş durumu" value={cannotOrder ? "Siparişe kapalı" : "Siparişe açık"} valueClassName={cannotOrder ? "text-red-700" : undefined} /> : null}
               <Info icon={<ShieldCheck className="h-5 w-5" />} label="Minimum" value={`${min} koli`} />
             </div>
 
