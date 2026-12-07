@@ -5221,6 +5221,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         payment.status === "success" &&
         String(payment.paymentStatus || "").toUpperCase() === "SUCCESS";
 
+      let stockReview = false;
       if (success) {
         const items = Array.isArray(order.items) ? order.items : [];
         await recordVerifiedSupplierSales(client, order.id, String(order.order_number), "card", items);
@@ -5242,53 +5243,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
               [productId,totalUnits]
             )).rows[0]);
 
-          if (!stockOk) {
-            await client.query(
-              `UPDATE b2b_orders
-               SET status = 'paid_stock_review',
-                   payment_status = 'SUCCESS',
-                   payment_id = $2,
-                   card_last4 = $3,
-                   card_association = $4,
-                   total_amount = COALESCE(NULLIF($5::numeric, 0), total_amount),
-                   checkout_trace = COALESCE(checkout_trace, '{}'::jsonb) ||
-                     jsonb_build_object('completedAt', NOW(), 'result', 'SUCCESS')
-               WHERE id = $1`,
-              [
-                order.id,
-                payment.paymentId || null,
-                payment.lastFourDigits || null,
-                payment.cardAssociation || null,
-                Number(payment.paidPrice || payment.price || 0),
-              ],
-            );
-            await client.query("COMMIT");
-            await persistCardWhenPaid();
-            if(order.user_id)void removePurchasedMarketplaceCartItems(Number(order.user_id),order.items)
-              .catch(e=>console.error("Supplier cart cleanup",e));
-            void notifyVerifiedSupplierOrder(String(order.order_number),order.items,true)
-              .catch(e=>console.error("Supplier payment stock review notice",e));
-            void sendBusinessPushToSuperAdmins({
-              title: "Yeni sipariş",
-              body: `${order.order_number} · Ödeme başarılı · Stok kontrolü gerekli`,
-              data: { type: "order", orderNumber: order.order_number },
-            }).catch(error => console.error("Business event push failed:", error));
-            if (order.user_id) void notifyB2BEvent(Number(order.user_id),"order_created",{
-              orderNumber:String(order.order_number),
-              amount:Number(order.total_amount||0).toLocaleString("tr-TR",{style:"currency",currency:"TRY"}),
-            },`order_created:${order.order_number}`).catch(e=>console.error("Stock review order notification",e));
-
-            const mobileUrl = mobileResultUrl("success", order.order_number, true);
-            return res.redirect(
-              303,
-              mobileUrl || `${redirectBase}/odeme?result=success&order=${encodeURIComponent(order.order_number)}${cartQuery}&stock=review`,
-            );
-          }
+          if (!stockOk) stockReview = true;
         }
 
         await client.query(
           `UPDATE b2b_orders
-           SET status = 'paid',
+           SET status = CASE WHEN $6::boolean THEN 'paid_stock_review' ELSE 'paid' END,
                payment_status = 'SUCCESS',
                payment_id = $2,
                card_last4 = $3,
@@ -5303,6 +5263,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             payment.lastFourDigits || null,
             payment.cardAssociation || null,
             Number(payment.paidPrice || payment.price || 0),
+            stockReview,
           ],
         );
       } else {
@@ -5331,11 +5292,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await persistCardWhenPaid();
         if(order.user_id)void removePurchasedMarketplaceCartItems(Number(order.user_id),order.items)
           .catch(e=>console.error("Supplier cart cleanup",e));
-        void notifyVerifiedSupplierOrder(String(order.order_number),order.items)
+        void notifyVerifiedSupplierOrder(String(order.order_number),order.items,stockReview)
           .catch(e=>console.error("Supplier payment notification",e));
         void sendBusinessPushToSuperAdmins({
           title: "Yeni sipariş",
-          body: `${order.order_number} · Kart ödemesi başarılı`,
+          body: `${order.order_number} · Kart ödemesi başarılı${stockReview ? " · Stok kontrolü gerekli" : ""}`,
           data: { type: "order", orderNumber: order.order_number },
         }).catch(error => console.error("Business event push failed:", error));
       }
@@ -5343,12 +5304,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const mobileUrl = mobileResultUrl(
         success ? "success" : "failed",
         order.order_number,
+        success && stockReview,
       );
       return res.redirect(
         303,
         mobileUrl ||
           (success
-            ? `${redirectBase}/odeme?result=success&order=${encodeURIComponent(order.order_number)}${cartQuery}`
+            ? `${redirectBase}/odeme?result=success&order=${encodeURIComponent(order.order_number)}${cartQuery}${stockReview ? "&stock=review" : ""}`
             : `${redirectBase}/odeme?result=failed&order=${encodeURIComponent(order.order_number)}${cartQuery}`),
       );
     } catch (error) {
