@@ -1,3 +1,4 @@
+import { SALES_AGREEMENT_VERSION, SALES_AGREEMENT_TEXT } from "../shared/b2b-sales-agreement";
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
@@ -664,6 +665,7 @@ function buildOrderSnapshots(
         };
 
   const checkoutTrace = {
+    salesAgreement: {version: SALES_AGREEMENT_VERSION, acceptedAt: new Date().toISOString(), text: SALES_AGREEMENT_TEXT},
     source,
     entryPath,
     previousPath,
@@ -1749,11 +1751,75 @@ async function hydrateB2BOrderDetail(row: any) {
   };
 }
 
+// Order snapshots are persisted before payment; only placed EFT and verified card orders are mailed.
+let agreementMailWorkerStarted=false;
+let agreementMailRunning=false;
+function startAgreementMailWorker(){
+  if(agreementMailWorkerStarted||!pool||b2bMailProvider()==="none")return;
+  agreementMailWorkerStarted=true;
+  const run=async()=>{
+    if(agreementMailRunning||!pool)return;
+    agreementMailRunning=true;
+    try{
+      for(let n=0;n<10;n++){
+        const claim=await pool.query(`
+          WITH candidate AS (
+            SELECT id FROM b2b_orders
+            WHERE checkout_trace->'salesAgreement'->>'version' IS NOT NULL
+              AND checkout_trace->'salesAgreement'->>'text' IS NOT NULL
+              AND checkout_trace->>'agreementMailSentAt' IS NULL
+              AND COALESCE(checkout_trace->>'agreementMailRetryAt','') <= to_char(NOW() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+              AND ( (payment_method='bank_transfer' AND status IN ('awaiting_bank_transfer','awaiting_bank_confirmation','paid','paid_stock_review','approved','processing','completed','shipped','delivered'))
+                OR (payment_method='card' AND LOWER(COALESCE(payment_status,''))='success' AND status NOT IN ('cancelled','payment_failed')) )
+            ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
+          )
+          UPDATE b2b_orders o SET checkout_trace=COALESCE(o.checkout_trace,'{}'::jsonb) ||
+            jsonb_build_object('agreementMailRetryAt',to_char((NOW()+INTERVAL '10 minutes') AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'agreementMailState','sending')
+          FROM candidate WHERE o.id=candidate.id
+          RETURNING o.id,o.order_number,o.customer_email,o.payment_method,o.payment_status,o.total_amount,o.items,o.billing_details,o.shipping_address,o.checkout_trace
+        `);
+        const order=claim.rows[0];if(!order)break;
+        try{
+          const to=String(order.customer_email||"").trim();
+          if(!/^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$/.test(to))throw new Error("Geçersiz müşteri e-posta adresi");
+          const trace=order.checkout_trace||{},agreement=trace.salesAgreement,discount=trace.bankTransferDiscount;
+          const money=(v:unknown)=>Number(v||0).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2})+" TL";
+          const billing=order.billing_details||{},delivery=order.shipping_address||{};
+          const lines=[
+            "Çalışkan B2B | Sipariş özeti ve kabul edilen satış sözleşmesi",
+            "Sipariş No: "+String(order.order_number),
+            "Alıcı: "+String(billing.companyName||""),
+            "Sözleşme onayı: "+String(agreement.acceptedAt)+" · Sürüm: "+String(agreement.version),
+            "Ödeme yöntemi: "+(order.payment_method==="bank_transfer"?"Havale/EFT":"Kart"),
+            "Ödeme durumu: "+(String(order.payment_status).toLowerCase()==="success"||order.payment_status==="bank_confirmed"?"Ödeme doğrulandı":"Banka doğrulaması bekleniyor"),
+            "Teslimat: "+[delivery.addressLine,delivery.district,delivery.city].filter(Boolean).join(" / "),
+            "", "ÜRÜNLER",
+            ...(Array.isArray(order.items)?order.items:[]).map((item:any)=>String(item.name||"")+" · "+String(item.sku||"")+" · "+String(item.quantity)+" koli × "+String(item.unitsPerBox)+" adet · Birim "+money(item.unitPrice)+" · "+money(item.total)),
+            ...(discount?["Ara toplam: "+money(discount.subtotal),"Havale/EFT iskontosu (%"+discount.rate+"): −"+money(discount.discountAmount)]:[]),
+            "Ödenecek toplam: "+money(order.total_amount),"",
+            String(agreement.text),"","Destek: https://b2b.ecalisgan.com/destek"
+          ];
+          const body=lines.join("\n");
+          await dispatchB2BMail({to,subject:"Çalışkan B2B · "+String(order.order_number)+" · Sipariş ve satış sözleşmesi",text:body,html:'<div style="font:14px/1.6 Arial,sans-serif;max-width:720px;margin:auto;white-space:pre-wrap">'+escapeHtml(body)+'</div>'});
+          await pool.query("UPDATE b2b_orders SET checkout_trace=checkout_trace||jsonb_build_object('agreementMailSentAt',NOW(),'agreementMailState','sent') WHERE id=$1",[order.id]);
+        }catch(error){
+          await pool.query("UPDATE b2b_orders SET checkout_trace=checkout_trace||jsonb_build_object('agreementMailState','retry') WHERE id=$1",[order.id]);
+          console.error("Order agreement email delivery failed", {orderId:order.id});
+        }
+      }
+    }catch(error){console.error("Agreement email worker failed",error instanceof Error?error.message:"unknown");}
+    finally{agreementMailRunning=false;}
+  };
+  void run();
+  setInterval(()=>void run(),30000).unref();
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
   initDatabase()
     .then(async () => {
       await ensureB2BAccountTables();
       await ensureMobilePushTable();
+      startAgreementMailWorker();
       if (process.env.B2B_BACKGROUND_WORKERS_ENABLED === "true") {
         startMarketingWorker();
         startWhatsAppSalesWorker();
@@ -4357,6 +4423,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   app.post("/api/b2b/payments/iyzico/3ds/initialize", requireB2B, async (req, res) => {
+    if(req.body?.checkoutContext?.salesAgreementAccepted!==true || req.body?.checkoutContext?.salesAgreementVersion!==SALES_AGREEMENT_VERSION)
+      return res.status(400).json({error:"Güncel Mesafeli Satış Sözleşmesini okuyup onaylamanız gerekir. Gerekirse uygulamayı güncelleyin."});
+    if(!/^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$/.test(String((res.locals as any).b2bUser?.email||"").trim()))
+      return res.status(400).json({error:"Sözleşme gönderimi için hesabınızda geçerli bir e-posta adresi bulunmalıdır."});
+
     if (!pool) return res.status(503).json({ error: "Veritabanı bağlantısı yok" });
     if (!(await isIyzicoConfigured())) {
       return res.status(503).json({ error: "iyzico canlı bağlantısı henüz etkin değil" });
@@ -4943,6 +5014,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   app.post("/api/b2b/payments/iyzico/initialize", requireB2B, async (req, res) => {
+    if(req.body?.checkoutContext?.salesAgreementAccepted!==true || req.body?.checkoutContext?.salesAgreementVersion!==SALES_AGREEMENT_VERSION)
+      return res.status(400).json({error:"Güncel Mesafeli Satış Sözleşmesini okuyup onaylamanız gerekir. Gerekirse uygulamayı güncelleyin."});
+    if(!/^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$/.test(String((res.locals as any).b2bUser?.email||"").trim()))
+      return res.status(400).json({error:"Sözleşme gönderimi için hesabınızda geçerli bir e-posta adresi bulunmalıdır."});
+
     if (!pool) return res.status(503).json({ error: "Veritabanı bağlantısı yok" });
     if (!(await isIyzicoConfigured())) {
       return res.status(503).json({
@@ -5348,6 +5424,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   app.post("/api/b2b/payments/bank-transfer", requireB2B, async (req, res) => {
+    if(req.body?.checkoutContext?.salesAgreementAccepted!==true || req.body?.checkoutContext?.salesAgreementVersion!==SALES_AGREEMENT_VERSION)
+      return res.status(400).json({error:"Güncel Mesafeli Satış Sözleşmesini okuyup onaylamanız gerekir. Gerekirse uygulamayı güncelleyin."});
+    if(!/^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$/.test(String((res.locals as any).b2bUser?.email||"").trim()))
+      return res.status(400).json({error:"Sözleşme gönderimi için hesabınızda geçerli bir e-posta adresi bulunmalıdır."});
+
     if (!pool) return res.status(503).json({ error: "Veritabanı bağlantısı yok" });
     const user = (res.locals as any).b2bUser;
     const bank = await bankTransferSettings();
