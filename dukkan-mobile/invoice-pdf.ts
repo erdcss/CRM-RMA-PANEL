@@ -2,56 +2,26 @@ import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import type {SalesDocument} from "./remote-db";
 
-const esc=(value:unknown)=>String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
-const n=(value:unknown)=>Number(value||0).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2});
-const tl=(value:unknown)=>n(value)+" TL";
-const localDate=(value:string)=>{const d=new Date(value);return Number.isNaN(d.valueOf())?value:d.toLocaleDateString("tr-TR");};
-
+const e=(v:unknown)=>String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+const n=(v:unknown)=>Number(v??0).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2});
+const q=(v:unknown)=>Number(v??0).toLocaleString("tr-TR",{maximumFractionDigits:3});
 export async function shareSalesInvoicePdf(doc:SalesDocument){
- if(!doc||!doc.invoice||!["sale","sale_return"].includes(doc.invoice.kind))throw Error("Geçerli satış belgesi bulunamadı");
- const inv=doc.invoice;
- const rows=doc.lines.map((r,i)=>`<tr>
-  <td>${i+1}</td>
-  <td><b>${esc(r.product_name)}</b><small>${esc(r.sku)}</small></td>
-  <td class="num">${esc(n(r.quantity))} ${esc(r.unit)}</td>
-  <td class="num">${esc(tl(r.unit_price))}</td>
-  <td class="num">%${esc(n(r.tax_rate))}</td>
-  <td class="num"><b>${esc(tl(r.line_total))}</b></td>
- </tr>`).join("");
- const html=`<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <style>
-  @page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;color:#142b4e;background:#fff}
-  .hero{background:#0d203d;color:white;padding:38px 45px;border-top:10px solid #0294cb}
-  .brand{font-size:27px;font-weight:900;letter-spacing:-0.3px}.kind{font-size:14px;color:#82d9f7;font-weight:800;margin-top:9px}
-  .warn{font-size:10px;color:#c9d5e5;margin-top:6px}.ref{margin-top:20px;font-size:11px;color:#d6e2ee}
-  .body{padding:28px 45px 25px}.panel{display:flex;gap:20px;padding:19px 22px;background:#f2f6fd;border-radius:11px;margin-bottom:30px}
-  .panel>div{flex:1;min-width:0}.label{font-size:9px;letter-spacing:1px;color:#7b8aa2;font-weight:800;text-transform:uppercase}
-  .value{font-size:14px;font-weight:800;margin-top:7px;word-break:break-word}.detail{font-size:10px;color:#687c94;margin-top:4px}
-  table{width:100%;border-collapse:collapse;table-layout:fixed}thead{display:table-header-group}th{background:#e8f1fb;text-align:left;font-size:10px;padding:12px 7px;border-bottom:2px solid #d8e5f5}
-  td{padding:12px 7px;border-bottom:1px solid #e8edf3;font-size:10px;vertical-align:top;word-break:break-word}
-  tr{page-break-inside:avoid}th:nth-child(1){width:5%}th:nth-child(2){width:33%}th:nth-child(3){width:14%}th:nth-child(4){width:17%}th:nth-child(5){width:11%}th:nth-child(6){width:20%}
-  .num{text-align:right}small{display:block;color:#7b8aa2;margin-top:4px;font-size:9px}
-  .totals{margin-left:auto;margin-top:30px;width:52%;page-break-inside:avoid}.total-row{display:flex;justify-content:space-between;padding:10px 13px;font-size:12px}
-  .grand{background:#0d203d;color:#fff;font-weight:800;border-radius:8px;font-size:14px}
-  .footer{padding:14px 45px;font-size:9px;color:#6d7f97;border-top:1px solid #e3eaf3;margin:20px 45px 0;padding-left:0}
-  </style></head><body><div class="hero">
-  <div class="brand">ÇALIŞKAN DÜKKAN</div>
-  <div class="kind">SATIŞ ${inv.kind==="sale_return"?"İADE":""} BELGESİ</div>
-  <div class="warn">Dahili ön muhasebe kaydı — GİB e-Fatura / e-Arşiv faturası değildir.</div>
-  <div class="ref">BELGE NO: <b>${esc(inv.invoice_no)}</b> &nbsp; · &nbsp; ${esc(localDate(inv.issued_at))}</div>
-  </div><div class="body"><div class="panel">
-    <div><span class="label">İşletme</span><div class="value">${esc(inv.store_name)}</div></div>
-    <div><span class="label">Müşteri / Cari</span><div class="value">${esc(inv.party_name)}</div>
-    ${inv.party_tax_number?`<div class="detail">VKN/TCKN: ${esc(inv.party_tax_number)}</div>`:""}</div>
-  </div>
-  <table><thead><tr><th>No</th><th>Ürün / Stok</th><th class="num">Miktar</th><th class="num">Birim Fiyat</th><th class="num">KDV</th><th class="num">Tutar</th></tr></thead><tbody>${rows}</tbody></table>
-  <div class="totals"><div class="total-row"><span>Ara Toplam</span><b>${esc(tl(inv.subtotal))}</b></div>
-  <div class="total-row"><span>KDV Toplamı</span><b>${esc(tl(inv.tax_total))}</b></div>
-  <div class="total-row grand"><span>GENEL TOPLAM</span><b>${esc(tl(inv.grand_total))}</b></div></div>
-  </div><div class="footer">Bu belge Çalışkan Dükkan sisteminin dahili çıktısıdır. Resmî mali belge yerine geçmez.</div>
-  </body></html>`;
- const {uri}=await Print.printToFileAsync({html,width:595,height:842});
- if(!(await Sharing.isAvailableAsync()))throw Error("Bu cihazda PDF paylaşımı desteklenmiyor");
- await Sharing.shareAsync(uri,{UTI:".pdf",mimeType:"application/pdf",dialogTitle:"Çalışkan Dükkan Satış Belgesi"});
+ const inv=doc.invoice,c=doc.template;
+ if(!c)throw Error("Web fatura şablonu alınamadı.");
+ const purchase=inv.kind.startsWith("purchase"),classic=!purchase&&c.layout==="classic";
+ const company=e(c.companyName||inv.store_name), date=e(new Date(inv.issued_at).toLocaleDateString("tr-TR"));
+ const perPage=classic?30:16,pages=Math.max(1,Math.ceil(doc.lines.length/perPage));
+ const color= purchase||classic?"#111111":({navy:"#101c34",blue:"#123b69",emerald:"#064e3b",charcoal:"#20262e"}[c.color]||"#101c34");
+ const details=c.showCompanyDetails?e(c.companyAddress)+"<br>Tel: "+e(c.companyPhone)+" · "+e(c.companyEmail)+"<br>"+e([c.companyTaxOffice,c.companyTaxNumber].filter(Boolean).join(" · ")):"";
+ const party=e(inv.party_name)+(c.showPartyPhone&&inv.party_phone?"<br>Tel: "+e(inv.party_phone):"")+(c.showPartyTaxNumber&&inv.party_tax_number?"<br>VKN/TCKN: "+e(inv.party_tax_number):"");
+ const cell=(v:unknown)=>"<td>"+e(v)+"</td>";
+ const head=(v:unknown)=>"<th>"+e(v)+"</th>";
+ const content=Array.from({length:pages},(_,p)=>{
+ const rows=doc.lines.slice(p*perPage,(p+1)*perPage).map(r=>"<tr>"+(classic?cell("□ "+(c.showProductCode?r.sku:"")):"")+"<td>"+e(r.product_name)+(!classic&&c.showProductCode?"<small>"+e(r.sku)+"</small>":"")+"</td>"+cell(classic?q(r.quantity):q(r.quantity)+" "+r.unit)+(classic?cell(r.unit):"")+(c.showUnitPrice?cell(n(classic&&Number(r.quantity)>0?Number(r.line_total)/Number(r.quantity):r.unit_price)):"")+(!classic&&c.showTaxRate?cell("%"+q(r.tax_rate)):"")+cell(n(r.line_total))+"</tr>").join("");
+ return '<section><header><div><b>'+company+'</b><br>'+details+'</div><div>Tarih: '+date+'<br>Belge NO: '+e(inv.invoice_no)+'<br>Sayfa: '+(p+1)+'</div></header><h2>'+e(c.documentTitle)+'</h2><div class="party"><b>'+(classic?"AD SOYAD":purchase?"TEDARİKÇİ / CARİ":"MÜŞTERİ / CARİ")+'</b><br>'+party+'</div><table><thead><tr>'+(classic?head("STOK KODU"):"")+head(c.productHeader)+head(c.quantityHeader)+(classic?head(c.unitHeader):"")+(c.showUnitPrice?head(c.priceHeader):"")+(!classic&&c.showTaxRate?head(c.taxHeader):"")+head(c.amountHeader)+'</tr></thead><tbody>'+rows+'</tbody></table><div class="bottom">'+(classic?'<div><b>AMBAR İLETİŞİM :</b> '+e(c.warehouseContact)+'<br><br><b>TESLİM EDİLEN BAĞ/KOLİ :</b> '+e(c.deliveredPackages)+'</div>':'<div></div>')+(p===pages-1?'<div class="totals">'+(classic?'Şimdi Alınan Mal: <b>'+n(inv.grand_total)+'</b><br>Toplam Bakiye: <b>'+(inv.party_balance==null?"—":n(inv.party_balance))+'</b>':'Ara Toplam: '+n(inv.subtotal)+'<br>KDV Toplamı: '+n(inv.tax_total)+'<br><b>GENEL TOPLAM: '+n(inv.grand_total)+'</b>')+'</div>':'<div>Sonraki sayfada devam ediyor.</div>')+'</div><p>'+e(c.headerNote)+'</p><p>'+e(c.footerNote)+'</p><footer>Dahili ön muhasebe belgesidir; GİB e-Fatura veya e-Arşiv yerine geçmez. · '+(p+1)+' / '+pages+'</footer></section>';
+ }).join("");
+ const html='<!doctype html><html lang="tr"><meta charset="utf-8"><style>@page{margin:0}*{box-sizing:border-box}body{margin:0;font:10px Arial,sans-serif;color:'+color+'}section{padding:22px;page-break-after:always}section:last-child{page-break-after:auto}header,.bottom{display:flex;justify-content:space-between;gap:12px}header,.party{border:1px solid '+color+';padding:9px}header b{font-size:13px}h2{font-size:13px;margin:8px 0}.party{margin-bottom:8px}table{width:100%;border-collapse:collapse;font-size:9px}th,td{padding:4px;text-align:left;border-bottom:1px solid '+color+';'+(classic?'border:1px solid #111;':'')+'}td:last-child,th:last-child{text-align:right}small{display:block}.bottom{margin-top:14px;line-height:1.8}.totals{text-align:right}footer{margin-top:20px;border-top:1px solid;padding-top:5px;font-size:8px}tr{break-inside:avoid}</style>'+content+'</html>';
+ const {uri}=await Print.printToFileAsync({html,width:c.paperSize==="a5"?420:595,height:c.paperSize==="a5"?595:842});
+ if(!(await Sharing.isAvailableAsync()))throw Error("PDF paylaşımı desteklenmiyor");
+ await Sharing.shareAsync(uri,{UTI:".pdf",mimeType:"application/pdf",dialogTitle:"Çalışkan Dükkan "+(purchase?"Alış":"Satış")+" Belgesi"});
 }
