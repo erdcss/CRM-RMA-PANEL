@@ -195,7 +195,7 @@ export default function B2BProductPage() {
   const pack = Math.max(1, Number(product.units_per_box || 1));
   const min = Math.max(1, Number(product.min_order_qty || 1));
   const stock = Math.max(0, Number(product.stock || 0));
-  const maxBoxes = Math.max(0, Math.floor(stock / pack));
+  const maxBoxes = product.allow_backorder ? Math.max(min,10000) : Math.max(0, Math.floor(stock / pack));
   const soldOut = stock === 0;
   const cannotOrder = maxBoxes < min;
   const effectiveQuantity = Math.min(
@@ -348,7 +348,7 @@ export default function B2BProductPage() {
             {product.timed_campaign_end_at ? <B2BTimedOffer endAt={product.timed_campaign_end_at} title={product.timed_campaign_title} stock={product.stock} unitsPerBox={product.units_per_box}/> : null}
             <div className="mt-5 grid grid-cols-3 gap-2 sm:gap-3">
               <Info icon={<Boxes className="h-5 w-5" />} label="Koli içi" value={`${pack} adet`} />
-              <Info icon={<Warehouse className="h-5 w-5" />} label="Stok" value={soldOut ? "Tükendi" : cannotOrder ? "Yetersiz" : `${stock} adet · ${maxBoxes} koli`} valueClassName={cannotOrder ? "text-red-700" : undefined} />
+              <Info icon={<Warehouse className="h-5 w-5" />} label="Sipariş durumu" value={cannotOrder ? "Siparişe kapalı" : "Siparişe açık"} valueClassName={cannotOrder ? "text-red-700" : undefined} />
               <Info icon={<ShieldCheck className="h-5 w-5" />} label="Minimum" value={`${min} koli`} />
             </div>
 
@@ -371,7 +371,7 @@ export default function B2BProductPage() {
                   <div>
                     <div className="text-sm font-semibold">Sipariş edilen koli adedi</div>
                     <div className="mt-1 text-xs text-slate-500">
-                      Minimum {min} koli · En fazla {maxBoxes} koli · {pack} adet/koli
+                      Minimum {min} koli · {pack} adet/koli
                     </div>
                     <div className="mt-3 inline-flex items-center rounded-lg border bg-white">
                       <button
@@ -440,7 +440,7 @@ export default function B2BProductPage() {
                           quantity: effectiveQuantity,
                           minOrderQty: min,
                           unitsPerBox: pack,
-                          stock,
+                          stock, allowBackorder: product.allow_backorder===true,
                         });
                         setAdded(true);
                         trackMetaEvent("AddToCart",{
