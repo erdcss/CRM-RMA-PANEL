@@ -56,17 +56,15 @@ async function runCase(withSplash) {
     if (withSplash) {
       assert.equal(result.code, 0, result.out);
       assert.match(config.expo.icon, /^\.\/assets\/managed-logo-[a-f0-9]{12}\.png$/);
-      assert.match(config.expo.splash.image, /^\.\/assets\/managed-splash-[a-f0-9]{12}\.png$/, "Native iOS splash must show branded artwork immediately");
-      assert.equal(config.expo.ios.splash.image, config.expo.splash.image);
-      assert.equal(config.expo.ios.splash.resizeMode, "cover");
-      assert.equal(config.expo.splash.backgroundColor, "#101010");
-      const plugin = config.expo.plugins.find(p => Array.isArray(p) && p[0] === "expo-splash-screen");
-      assert.ok(plugin, "Native expo-splash-screen plugin must exist");
-      assert.equal(plugin[1].ios.image, config.expo.splash.image);
-      assert.equal(plugin[1].ios.resizeMode, "cover");
-      assert.equal(plugin[1].enableFullScreenImage_legacy, true);
-      const logoFile = path.join(tmp, config.expo.icon);
-      const splashFile = path.join(tmp, config.expo.splash.image);
+      assert.equal(config.expo.splash.image,undefined);
+      assert.equal(config.expo.ios.splash,undefined);
+      assert.equal(config.expo.splash.backgroundColor,"#101010");
+      const plugin=config.expo.plugins.find(p=>Array.isArray(p)&&p[0]==="expo-splash-screen");
+      assert.ok(plugin);
+      assert.equal(plugin[1].ios.image,"./assets/android-native-splash-transparent.png");
+      assert.equal(plugin[1].ios.resizeMode,"contain");
+      const logoFile=path.join(tmp,config.expo.icon);
+      assert.equal(fs.readdirSync(path.join(tmp,"assets")).some(f=>f.startsWith("managed-splash-")),false);
       assert.ok(
         path.basename(config.expo.android.adaptiveIcon.foregroundImage).startsWith("managed-android-foreground-") &&
         config.expo.android.adaptiveIcon.foregroundImage.endsWith(".png"),
@@ -83,7 +81,6 @@ async function runCase(withSplash) {
         "Logo must remain visible at the icon center");
 
       assert.ok(fs.statSync(logoFile).size > 50);
-      assert.ok(fs.statSync(splashFile).size > 50);
       assert.equal(
         fs.existsSync(path.join(tmp, "lib", "managed-header-logo.ts")),
         false,
@@ -97,14 +94,13 @@ async function runCase(withSplash) {
       // Repeating sync must reuse the same files rather than overwrite files
       // that may be held open in Windows Photos.
       const logoModifiedAt = fs.statSync(logoFile).mtimeMs;
-      const splashModifiedAt = fs.statSync(splashFile).mtimeMs;
       const second = await launch([script, "b2b"], {
         cwd: tmp,
         env: { ...process.env, EXPO_PUBLIC_BRANDING_API_URL: "http://127.0.0.1:" + port },
       });
       assert.equal(second.code, 0, second.out);
       assert.equal(fs.statSync(logoFile).mtimeMs, logoModifiedAt);
-      assert.equal(fs.statSync(splashFile).mtimeMs, splashModifiedAt);
+      assert.equal(fs.readdirSync(path.join(tmp,"assets")).some(f=>f.startsWith("managed-splash-")),false);
     } else {
       assert.equal(result.code, 0, result.out);
       assert.equal(config.expo.splash.image, undefined);
@@ -112,7 +108,7 @@ async function runCase(withSplash) {
       assert.equal(config.expo.splash.backgroundColor, "#101010");
       const plugin = config.expo.plugins.find(p => Array.isArray(p) && p[0] === "expo-splash-screen");
       assert.ok(plugin);
-      assert.equal(plugin[1].ios.image, undefined, "Do not embed a previously removed splash");
+      assert.equal(plugin[1].ios.image,"./assets/android-native-splash-transparent.png");
       assert.match(config.expo.icon, /^\.\/assets\/managed-logo-[a-f0-9]{12}\.png$/);
       assert.match(fs.readFileSync(path.join(tmp, "lib", "managed-splash.ts"), "utf8"), /managedSplash: ImageSourcePropType \| null = null/);
       assert.equal(fs.readdirSync(path.join(tmp, "assets")).some(file => file.startsWith("managed-splash-")), false);
@@ -135,6 +131,8 @@ function checkStartupContract() {
   const branding = fs.readFileSync(path.join(root, "lib", "branding.ts"), "utf8");
   assert.match(layout, /initialRoutePainted/, "Wait for initial route before hiding splash");
   assert.match(layout, /!initialRoutePainted/, "Keep splash opaque until initial route is painted");
+  assert.match(layout,/startupSplash===undefined/);
+  assert.match(layout,/showSplash=!startupFinished/);
   assert.match(layout, /SplashScreen.preventAutoHideAsync/, "Keep native splash at startup");
   assert.match(layout, /import \* as SplashScreen from 'expo-splash-screen'/, "Use the official native splash-screen module");
   for (const [name, source] of [["login", login], ["signup", signup], ["branding", branding]]) {
@@ -212,8 +210,9 @@ async function checkCloudPreinstall() {
       const plugin=expo.plugins.find(p=>Array.isArray(p)&&p[0]==="expo-splash-screen");
       assert.ok(plugin,"EAS pre-install must configure first frame");
       assert.equal(plugin[1].enableFullScreenImage_legacy,true);
-      assert.equal(Boolean(plugin[1].ios.image),withSplash);
-      if(withSplash)assert.equal(plugin[1].ios.image,expo.ios.splash.image);
+      assert.equal(plugin[1].ios.image,"./assets/android-native-splash-transparent.png");
+      assert.equal(expo.ios.splash,undefined);
+      assert.equal(expo.splash.image,undefined);
       const soundPlugin = expo.plugins.find(p => Array.isArray(p) && p[0] === "expo-notifications");
       assert.deepEqual(soundPlugin?.[1]?.sounds, ["./assets/b2b-custom.wav"], "Remote EAS build must install the custom notification sound");
       assert.deepEqual(fs.readFileSync(path.join(tmp, "assets", "b2b-custom.wav")), sound);
