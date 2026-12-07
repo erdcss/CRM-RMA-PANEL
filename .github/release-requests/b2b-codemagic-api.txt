@@ -1,11 +1,12 @@
-ÇALIŞKAN B2B iOS 1.3.22 — Single live splash and current checkout
+ÇALIŞKAN B2B iOS 1.3.22 — Thermos collection and checkout release
 Operation: testflight
-Request: b2b-single-splash-checkout-20261208-0025
+Request: b2b-thermos-checkout-ios-1322-20261208-01
 Repository: erdcss/CRM-RMA-PANEL
 Branch: main
+Release source commit: ea112cbd079fcd6855e8a32aed91c4f857fa676f
 App version: 1.3.22
 Bundle ID: com.caliskangroup.rma
 Codemagic Workflow: caliskan-b2b-testflight
-Included: single current admin splash, no embedded campaign artwork, cache busting, backorder policy, hidden stock quantities, 4% EFT discount, mandatory versioned sales agreement and existing server email workflow.
+Included: managed Thermos Collection splash, per-product backorders, hidden stock quantities, synchronized basket, 4% EFT discount, required versioned sales agreement and server order agreement email.
 Publishing: TestFlight only. Public App Store submission disabled.
 Exactly one paid iOS build requested.
