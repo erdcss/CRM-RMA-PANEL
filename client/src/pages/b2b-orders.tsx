@@ -18,6 +18,7 @@ import {
   refreshB2BCart,
   updateB2BCartQuantity,
   useB2BCart,
+  maxBoxes,
 } from "@/lib/b2b-cart";
 
 function money(value: number) {
@@ -151,7 +152,7 @@ export default function B2BOrders() {
                           <input
                             type="number"
                             min={item.minOrderQty}
-                            max={Math.floor(item.stock / item.unitsPerBox)}
+                            max={maxBoxes(item)}
                             value={item.quantity}
                             onChange={(event) =>
                               void changeQuantity(item,Number.parseInt(event.target.value||String(item.minOrderQty),10))
@@ -161,9 +162,9 @@ export default function B2BOrders() {
                           <button
                             type="button"
                             className="flex h-9 w-9 items-center justify-center hover:bg-slate-50 disabled:opacity-40"
-                            disabled={item.quantity >= Math.floor(item.stock / item.unitsPerBox)}
+                            disabled={item.quantity >= maxBoxes(item)}
                             onClick={() =>
-                              void changeQuantity(item,Math.min(Math.floor(item.stock/item.unitsPerBox),item.quantity+1))
+                              void changeQuantity(item,Math.min(maxBoxes(item),item.quantity+1))
                             }
                             aria-label="Adedi artır"
                           >
@@ -171,7 +172,7 @@ export default function B2BOrders() {
                           </button>
                         </div>
                         <div className="mt-1 text-[11px] text-slate-400">
-                          Min. {item.minOrderQty} koli · Stok {item.stock} adet / {Math.floor(item.stock / item.unitsPerBox)} koli
+                          Min. {item.minOrderQty} koli
                         </div>
                       </div>
 
