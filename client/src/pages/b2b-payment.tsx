@@ -1,3 +1,4 @@
+import { SALES_AGREEMENT_VERSION, SALES_AGREEMENT_SECTIONS } from "@shared/b2b-sales-agreement";
 import { FormEvent, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { metaConsent, trackMetaEvent } from "@/lib/meta-pixel";
 import { useQuery } from "@tanstack/react-query";
@@ -300,6 +301,7 @@ export default function B2BPaymentPage() {
   const [bankReferenceLoading, setBankReferenceLoading] = useState(false);
   const [bankReferenceError, setBankReferenceError] = useState("");
   const bankReferenceInFlight = useRef(false);
+  const [agreementAccepted,setAgreementAccepted]=useState(false);
   const [eftOrder, setEftOrder] = useState<{
     orderNumber: string;
     total: number;
@@ -537,7 +539,7 @@ export default function B2BPaymentPage() {
     String(addresses.find((item) => item.is_default)?.id || addresses[0]?.id || "");
 
   const cardCheckoutReady = Boolean(
-    method === "card" &&
+    agreementAccepted && method === "card" &&
       visibility.card && visibility[shippingMethod] &&
       preview &&
       preview.supplierPaymentEnabled !== false &&
@@ -597,6 +599,8 @@ export default function B2BPaymentPage() {
               previousPath: document.referrer || "",
               cartMode,
               productId: productId || null,
+              salesAgreementAccepted: agreementAccepted,
+              salesAgreementVersion: SALES_AGREEMENT_VERSION,
             },
           });
           const payload = await response.json() as {
@@ -789,6 +793,7 @@ export default function B2BPaymentPage() {
   }
 
   async function createBankTransferOrder() {
+    if(!agreementAccepted){toast({title:"Satış sözleşmesini onaylayın",description:"Sipariş vermeden önce sözleşmeyi okuyup kabul etmeniz gerekir.",variant:"destructive"});return;}
     if (preview?.supplierPaymentEnabled === false) {
       toast({ title: "Ödeme şu anda kullanılamıyor", description: preview.supplierPaymentNotice || "Tedarikçi tahsilatı henüz etkinleştirilmedi", variant: "destructive" });
       return;
@@ -817,6 +822,8 @@ export default function B2BPaymentPage() {
           previousPath: document.referrer || "",
           cartMode,
           productId: productId || null,
+          salesAgreementAccepted: agreementAccepted,
+          salesAgreementVersion: SALES_AGREEMENT_VERSION,
         },
       });
       const payload = await response.json();
@@ -1067,11 +1074,11 @@ export default function B2BPaymentPage() {
               <div className="rounded-2xl border bg-white p-5">
                 <h2 className="font-bold">Ödeme Yöntemi</h2>
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  {visibility.card?<button type="button" onClick={() => setMethod("card")} className={`rounded-xl border p-4 text-left ${method === "card" ? "bg-slate-950 text-white" : ""}`}>
+                  {visibility.card?<button type="button" onClick={() => {if(method!=="card")setAgreementAccepted(false);setMethod("card");}} className={`rounded-xl border p-4 text-left ${method === "card" ? "bg-slate-950 text-white" : ""}`}>
                     <CreditCard className="h-5 w-5" />
                     <div className="mt-2 font-bold">Kredi / Banka Kartı</div>
                   </button>:null}
-                  {visibility.bank_transfer?<button type="button" onClick={() => setMethod("bank_transfer")} className={`relative rounded-xl border p-4 text-left ${method === "bank_transfer" ? "bg-slate-950 text-white" : ""}`}>
+                  {visibility.bank_transfer?<button type="button" onClick={() => {if(method!=="bank_transfer")setAgreementAccepted(false);setMethod("bank_transfer");}} className={`relative rounded-xl border p-4 text-left ${method === "bank_transfer" ? "bg-slate-950 text-white" : ""}`}>
                     <span className="absolute right-2 top-2 rounded-md bg-emerald-100 px-2 py-1 text-[10px] font-extrabold text-emerald-800 sm:text-xs">%4 iskonto ile öde</span>
                     <Landmark className="h-5 w-5" />
                     <div className="mt-2 font-bold">Havale / EFT</div>
@@ -1318,7 +1325,7 @@ export default function B2BPaymentPage() {
                       ) : (
                         <Button className="mt-4 w-full bg-[#FFCD00] font-extrabold text-slate-950 hover:bg-amber-300"
                           onClick={createBankTransferOrder}
-                          disabled={busy || bankReferenceLoading || !bankReference || !selectedAddressId}>
+                          disabled={busy || !agreementAccepted || bankReferenceLoading || !bankReference || !selectedAddressId}>
                           <Landmark className="mr-2 h-4 w-4" />
                           {busy ? "Sipariş oluşturuluyor…" : "Havale/EFT Siparişini Oluştur"}
                         </Button>
@@ -1351,6 +1358,12 @@ export default function B2BPaymentPage() {
               <div className="mt-4 flex items-center justify-between border-t pt-4">
                 <span className="font-semibold">{method === "bank_transfer" ? "Ödenecek toplam" : "Toplam"}</span>
                 <span className="text-xl font-black">{formatMoney(method === "bank_transfer" ? eftFinalTotal : preview.total)}</span>
+              </div>
+              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
+                <details className="mb-3"><summary className="cursor-pointer font-bold text-slate-900">Mesafeli Satış Sözleşmesini Oku</summary><div className="mt-3 max-h-80 space-y-3 overflow-y-auto rounded-lg border bg-white p-3 text-sm leading-6 text-slate-700">{SALES_AGREEMENT_SECTIONS.map((section,i)=><section key={section.title}><h3 className="font-bold">{i+1}. {section.title}</h3>{section.paragraphs.map(p=><p key={p} className="mt-2">{p}</p>)}</section>)}</div></details>
+                <label className="flex cursor-pointer items-start gap-2"><input type="checkbox" required checked={agreementAccepted} disabled={Boolean(eftOrder)} onChange={event=>setAgreementAccepted(event.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-slate-900"/><span>Mesafeli Satış Sözleşmesini okudum, kabul ediyorum. Siparişin ödeme yükümlülüğü doğurduğunu biliyorum.</span></label>
+                {!agreementAccepted&&<p className="mt-2 text-xs font-medium text-amber-800">Siparişi tamamlamak için onay zorunludur.</p>}
+                <p className="mt-2 text-xs text-slate-500">Sözleşme ve sipariş özeti kayıtlı e-posta adresinize gönderilir.</p>
               </div>
             </aside>
           </div>
