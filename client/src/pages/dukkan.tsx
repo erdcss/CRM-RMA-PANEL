@@ -39,6 +39,13 @@ const SECTIONS: Array<{ key: Section; label: string }> = [
   {key:"parties",label:"Cari Hesaplar"},{key:"suppliers",label:"Tedarikçi Firmalar"},{key:"reports",label:"Raporlar"},{key:"settings",label:"Ayarlar"}
 ];
 const NEW_LINE: DocLine = { productId:"",quantity:"1",unitPrice:"0",taxRate:"20" };
+// Native number inputs use an ungrouped decimal string; preserve real fractional quantities.
+const normalizeInvoiceQuantity=(value:unknown)=>{
+  const raw=String(value??"").trim();
+  if(!raw)return "";
+  const n=Number(raw);
+  return Number.isFinite(n)?String(n):raw;
+};
 const currency=(v: unknown)=>Number(v||0).toLocaleString("tr-TR",{style:"currency",currency:"TRY"});
 const fmt=(v:unknown)=>v===null||v===undefined?"—":String(v);
 // PostgreSQL NUMERIC(16,3) values arrive as strings; format them as quantities, not raw decimals.
@@ -493,7 +500,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     if(section==="products"){setNewProductMarkup(null);setNewProductCustomMarkup("");setNewProductCampaignEnabled(false);}
     if(["sales","purchases"].includes(section)){
       setLines(extracted.lines.length?extracted.lines.map(item=>({
-        productId:item.productId||"",quantity:item.quantity||"1",unitPrice:item.unitPrice||"0",taxRate:item.taxRate||"20"
+        productId:item.productId||"",quantity:normalizeInvoiceQuantity(item.quantity)||"1",unitPrice:item.unitPrice||"0",taxRate:item.taxRate||"20"
       })):[{...NEW_LINE}]);
     }
     setEditingProductId(null);setEditingCatalogId(null);setEditingPartyId(null);
@@ -822,6 +829,10 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
       });
       return [...old.slice(0,index),...replacements,...old.slice(index+1)];
     });
+  };
+  const wholePieceQuantity=(l:DocLine)=>{
+    const unit=String(products.find(p=>String(p.id)===l.productId)?.unit||"adet").trim().toLocaleUpperCase("tr-TR");
+    return unit==="ADET"&&(!l.quantity||Number.isInteger(Number(l.quantity)));
   };
   const invoiceQuantityTotals=lines.reduce<Record<string,number>>((acc,l)=>{
     const p=products.find(p=>String(p.id)===l.productId);
@@ -1238,7 +1249,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                     </select>}
                   </div>
                   <label className="md:col-span-2"><span className="mb-1 block text-xs font-semibold md:hidden">Miktar</span>
-                    <input aria-label="Miktar" className={inputClass} required min="0.001" step="0.001" type="number" value={l.quantity} onChange={e=>updateLine(i,"quantity",e.target.value)}/>
+                    <input aria-label="Miktar" className={inputClass} required min={wholePieceQuantity(l)?"1":"0.001"} step={wholePieceQuantity(l)?"1":"0.001"} inputMode={wholePieceQuantity(l)?"numeric":"decimal"} type="number" value={l.quantity} onChange={e=>updateLine(i,"quantity",e.target.value)} onBlur={e=>updateLine(i,"quantity",normalizeInvoiceQuantity(e.currentTarget.value))}/>
                   </label>
                   <label className="md:col-span-2"><span className="mb-1 block text-xs font-semibold md:hidden">Birim Fiyatı (TL)</span>
                     <input aria-label="Birim Fiyatı (TL)" className={inputClass} required min="0" step="0.01" type="number" value={l.unitPrice} onChange={e=>updateLine(i,"unitPrice",e.target.value)}/>
