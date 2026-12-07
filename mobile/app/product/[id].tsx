@@ -153,7 +153,7 @@ export default function ProductDetailScreen() {
   const pack = Math.max(1, Number(product?.units_per_box || 1));
   const min = Math.max(1, Number(product?.min_order_qty || 1));
   const stock = Math.max(0, Number(product?.stock || 0));
-  const maxBoxes = Math.max(0, Math.floor(stock / pack));
+  const maxBoxes = product?.allow_backorder ? Math.max(min,10000) : Math.max(0, Math.floor(stock / pack));
   const soldOut = stock === 0;
   const cannotOrder = maxBoxes < min;
   const effectiveQuantity = Math.min(
@@ -350,8 +350,8 @@ export default function ProductDetailScreen() {
             />
             <InfoCard
               icon="storefront-outline"
-              label="Stok"
-              value={soldOut ? 'Tükendi' : cannotOrder ? 'Yetersiz' : `${stock} adet · ${maxBoxes} koli`}
+              label="Sipariş durumu"
+              value={cannotOrder ? 'Siparişe kapalı' : 'Siparişe açık'}
               valueColor={cannotOrder ? '#B91C1C' : undefined}
             />
             <InfoCard
@@ -361,6 +361,7 @@ export default function ProductDetailScreen() {
             />
           </View>
 
+          {product.allow_backorder&&<Text style={{marginTop:10,color:palette.textSecondary,fontSize:12}}>Tedarik durumuna göre teslimat süresi değişebilir.</Text>}
           {Array.isArray(product.features) && product.features.length > 0 ? (
             <View style={styles.features}>
               <Text style={styles.featuresTitle}>Ürün Özellikleri</Text>
@@ -533,8 +534,8 @@ export default function ProductDetailScreen() {
                 <Text style={[styles.detailAmount, { color: palette.text }]}>{min} koli</Text>
               </View>
               <View style={styles.detailLine}>
-                <Text style={[styles.dockLabel, { color: palette.textSecondary }]}>Mevcut stok</Text>
-                <Text style={[styles.detailAmount, { color: palette.text }]}>{stock} adet · {maxBoxes} koli</Text>
+                <Text style={[styles.dockLabel, { color: palette.textSecondary }]}>Sipariş durumu</Text>
+                <Text style={[styles.detailAmount, { color: palette.text }]}>{cannotOrder?'Siparişe kapalı':'Siparişe açık'}</Text>
               </View>
             </View>
             <View style={styles.dockTotalRow}>
@@ -588,7 +589,7 @@ export default function ProductDetailScreen() {
                 await addToOrderList({
                   productId: String(product.id), sku: String(product.sku || ''),
                   name: product.name || 'Ürün', image, unitPrice: Number(product.price || 0),
-                  unitsPerBox: pack, boxQuantity: effectiveQuantity, minOrderQty: min, stock,
+                  unitsPerBox: pack, boxQuantity: effectiveQuantity, minOrderQty: min, stock, allowBackorder: product.allow_backorder===true,
                   ...(isSellerProduct ? {
                     marketplaceProductId: Number(product.marketplace_product_id),
                     sellerSlug: product.seller_slug,
