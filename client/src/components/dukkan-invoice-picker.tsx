@@ -20,15 +20,15 @@ const matches=(item:Entry,words:string[],kind:Props["kind"])=>{
   return words.every(word=>hay.includes(word));
 };
 
-function Thumbnail({item,storeId}:{item:Entry;storeId?:string}){
+function Thumbnail({item,storeId,compact=false}:{item:Entry;storeId?:string;compact?:boolean}){
   const fallback=storeId&&/^\d+$/.test(txt(item.id))?"/api/dukkan/stores/"+encodeURIComponent(storeId)+"/products/"+encodeURIComponent(txt(item.id))+"/image":"";
   const primary=typeof item.image_url==="string"?item.image_url:"";
   const [attempt,setAttempt]=useState(0);
   const sources=[...new Set([primary,fallback].filter(Boolean))];
   const src=sources[attempt]||"";
-  return <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl border border-slate-200 bg-white">
-    {src?<img src={src} alt={txt(item.name)} loading="lazy" decoding="async" className="h-full w-full object-contain" onError={()=>setAttempt(n=>n+1)}/>:<ImageOff size={22} className="text-slate-300" aria-label="Görsel yok"/>}
-  </div>;
+  return <span className={"grid shrink-0 place-items-center overflow-hidden border border-slate-200 bg-white "+(compact?"h-11 w-11 rounded-lg":"h-16 w-16 rounded-xl")}>
+    {src?<img src={src} alt={txt(item.name)} loading="lazy" decoding="async" className="h-full w-full object-contain" onError={()=>setAttempt(n=>n+1)}/>:<ImageOff size={compact?17:22} className="text-slate-300" aria-label="Görsel yok"/>}
+  </span>;
 }
 
 export function DukkanInvoicePicker({kind,items,value,onChange,disabled,className="",priceKind,storeId,partyId,onRefreshProducts,onSelectMany,maxSelection=200}:Props){
@@ -83,8 +83,15 @@ export function DukkanInvoicePicker({kind,items,value,onChange,disabled,classNam
     onSelectMany(validIds);setSelectedIds([]);setOpen(false);
   };
   return <Dialog.Root open={open} onOpenChange={changeOpen}>
-    <Dialog.Trigger asChild><button type="button" disabled={disabled} aria-label={title} className={"flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-[#dbe5f0] bg-white px-3.5 py-3 text-left text-sm text-[#142b4e] outline-none transition hover:border-sky-400 focus-visible:ring-2 focus-visible:ring-sky-300 disabled:opacity-50 "+className}>
-      <span className="min-w-0 flex-1 truncate">{selected?txt(selected.name)+(product&&selected.sku?" · "+selected.sku:""):value?"Seçili kayıt #"+value:title}</span><ChevronDown size={16} className="shrink-0 text-slate-500"/>
+    <Dialog.Trigger asChild><button type="button" disabled={disabled} aria-label={title} className={"flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-[#dbe5f0] bg-white text-left text-sm text-[#142b4e] outline-none transition hover:border-sky-400 focus-visible:ring-2 focus-visible:ring-sky-300 disabled:opacity-50 "+(product&&selected?"px-2 py-1.5 ":"px-3.5 py-3 ")+className}>
+      {product&&selected?<>
+        <Thumbnail compact key={txt(storeId)+":"+txt(selected.id)+":"+txt(selected.image_url)} item={selected} storeId={storeId}/>
+        <span className="min-w-0 flex-1" title={txt(selected.name)+(selected.sku?" · "+selected.sku:"")}>
+          <span className="block break-words text-xs font-semibold leading-snug">{txt(selected.name)}</span>
+          {selected.sku&&<span className="mt-0.5 block truncate text-[11px] text-slate-500">{txt(selected.sku)}</span>}
+        </span>
+      </>:<span className="min-w-0 flex-1 truncate">{selected?txt(selected.name):value?"Seçili kayıt #"+value:title}</span>}
+      <ChevronDown size={16} className="shrink-0 text-slate-500"/>
     </button></Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[100] bg-[#081b32]/55 backdrop-blur-sm"/>
