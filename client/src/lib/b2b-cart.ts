@@ -10,6 +10,7 @@ export type B2BCartItem = {
   minOrderQty: number; // minimum box count
   unitsPerBox: number;
   stock: number; // stock in individual units
+  allowBackorder?: boolean;
 };
 
 const STORAGE_KEY = "caliskan-b2b-order-draft-v2";
@@ -50,8 +51,8 @@ function syncCustomerCart(items:B2BCartItem[],ownedOnly=false){
   void cartSyncQueue.catch(error=>console.warn("B2B cart tracking unavailable",error));
 }
 
-function maxBoxes(item: Pick<B2BCartItem, "stock" | "unitsPerBox">) {
-  return Math.max(0, Math.floor(item.stock / Math.max(1, item.unitsPerBox)));
+export function maxBoxes(item: Pick<B2BCartItem, "stock" | "unitsPerBox" | "minOrderQty" | "allowBackorder">) {
+  return item.allowBackorder ? Math.max(item.minOrderQty,10000) : Math.max(0, Math.floor(item.stock / Math.max(1, item.unitsPerBox)));
 }
 
 function normalize(items: unknown): B2BCartItem[] {
@@ -67,7 +68,8 @@ function normalize(items: unknown): B2BCartItem[] {
     const stock = Math.max(0, Number(value.stock || 0));
     const unitsPerBox = Math.max(1, Number(value.unitsPerBox || 1));
     const minOrderQty = Math.max(1, Number(value.minOrderQty || 1));
-    const availableBoxes = Math.max(0, Math.floor(stock / unitsPerBox));
+    const allowBackorder=value.allowBackorder===true&&!productId.startsWith("mp-");
+    const availableBoxes = maxBoxes({stock,unitsPerBox,minOrderQty,allowBackorder});
     const requested = Math.max(minOrderQty, Number(value.quantity || minOrderQty));
     const quantity = Math.min(availableBoxes, requested);
 
@@ -90,7 +92,7 @@ function normalize(items: unknown): B2BCartItem[] {
       quantity,
       minOrderQty,
       unitsPerBox,
-      stock,
+      stock,allowBackorder,
     });
   }
 
@@ -185,8 +187,8 @@ export function useB2BCart() {
       setItems([]);
       void Promise.all([
         fetch("/api/b2b/products?compact=1",{credentials:"include",cache:"no-store"})
-          .then(async r=>{if(!r.ok)throw Error("Catalog unavailable");return {ok:true,rows:await r.json() as Array<{id:string|number}>};})
-          .catch(()=>({ok:false,rows:[] as Array<{id:string|number}>})),
+          .then(async r=>{if(!r.ok)throw Error("Catalog unavailable");return {ok:true,rows:await r.json() as Array<{id:string|number;stock?:number|null;allow_backorder?:boolean}>};})
+          .catch(()=>({ok:false,rows:[] as Array<{id:string|number;stock?:number|null;allow_backorder?:boolean}>})),
         fetch("/api/marketplace/cart",{credentials:"include",cache:"no-store"})
           .then(async r=>{
             if(!r.ok)throw Error("Supplier selections unavailable");
@@ -197,10 +199,13 @@ export function useB2BCart() {
           }).catch(()=>({items:[]})),
       ]).then(([catalog,supplier])=>{
         if(!mounted||seq!==version)return;
-        const visibleIds=new Set(catalog.rows.map(p=>String(p.id)));
+        const catalogue=new Map(catalog.rows.map(p=>[String(p.id),p] as const));
         const original=getB2BCart();
-        const local=original.filter(item=>visibleIds.has(item.productId));
-        if(catalog.ok&&local.length!==original.length){
+        const local=normalize(original.filter(item=>catalogue.has(item.productId)).map(item=>{
+          const p=catalogue.get(item.productId)!;
+          return {...item,stock:Math.max(0,Number(p.stock)||0),allowBackorder:p.allow_backorder===true};
+        }));
+        if(catalog.ok&&JSON.stringify(local)!==JSON.stringify(original)){
           window.localStorage.setItem(STORAGE_KEY,JSON.stringify(local));
           syncCustomerCart(local,true);
         }else if(catalog.ok&&local.length>0){
