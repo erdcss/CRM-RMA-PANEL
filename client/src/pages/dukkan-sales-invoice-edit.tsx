@@ -135,6 +135,21 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
       return changed;
     }));
   };
+  const applyInvoiceProductSelection=(index:number,ids:string[])=>{
+    const selected=[...new Set(ids)].map(id=>products.find(p=>str(p.id)===id));
+    if(!selected.length||selected.some(p=>!p))return;
+    setLines(old=>{
+      if(!old[index]||old.length-1+selected.length>200)return old;
+      const replacements=selected.map((item,n)=>{
+        const p=item!;
+        const productId=str(p.id);
+        if(n===0&&old[index].productId===productId)return old[index];
+        return {...(n===0?old[index]:blank()),productId,productName:str(p.name),unit:str(p.unit||"adet"),
+          unitPrice:str(purchaseDocument?p.purchase_price||0:p.sale_price||0)};
+      });
+      return [...old.slice(0,index),...replacements,...old.slice(index+1)];
+    });
+  };
   const submit=async(event:FormEvent)=>{
     event.preventDefault();
     if(!details||busy||!canWrite||(mode==="copy"&&!canCopy))return;
@@ -332,7 +347,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
         <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-base font-black">Fatura Ürün Kalemleri</h2>
-            <button type="button" className={btn} onClick={()=>setLines(v=>[...v,blank()])} disabled={lines.length>=200}><Plus size={15}/> Satır Ekle</button>
+            <button type="button" className={btn} onClick={()=>setLines(v=>v.length<200?[...v,blank()]:v)} disabled={busy||lines.length>=200}><Plus size={15}/> Satır Ekle</button>
           </div>
           <div className="space-y-3">{lines.map((line,index)=><div className="grid gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3 md:grid-cols-12" key={index}>
             {isArchiveEdit?
@@ -340,7 +355,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
                 <input className={field+" mt-1"} value={line.productName} required onChange={e=>changeLine(index,"productName",e.target.value)}/>
               </label>:
               <div className="min-w-0 text-xs font-semibold md:col-span-4">Stoktan ürün seçimi
-                <DukkanInvoicePicker kind="product" items={products} value={line.productId} onChange={v=>changeLine(index,"productId",v)} disabled={busy} className="mt-1" storeId={storeId} partyId={partyId} priceKind={String(current.kind).startsWith("purchase")?"purchase":"sale"} onRefreshProducts={["owner","manager"].includes(role)?refreshInvoiceProducts:undefined}/>
+                <DukkanInvoicePicker kind="product" items={products} value={line.productId} onChange={v=>changeLine(index,"productId",v)} onSelectMany={ids=>applyInvoiceProductSelection(index,ids)} maxSelection={201-lines.length} disabled={busy} className="mt-1" storeId={storeId} partyId={partyId} priceKind={String(current.kind).startsWith("purchase")?"purchase":"sale"} onRefreshProducts={["owner","manager"].includes(role)?refreshInvoiceProducts:undefined}/>
                 {archived&&line.productName&&<span className="mt-1 block text-[11px] text-amber-800">Kaynak: {line.productName}</span>}
               </div>}
             <label className="text-xs font-semibold md:col-span-2">Miktar
