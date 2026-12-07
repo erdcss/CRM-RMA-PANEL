@@ -829,7 +829,8 @@ export default function CheckoutScreen() {
             <ChoiceCard
               active={paymentMethod === 'bank_transfer'}
               title="Havale / EFT"
-              subtitle="%4 iskonto ile öde · Sipariş kodunuzla banka transferi yapın."
+              subtitle="Sipariş kodunuzla banka transferi yapın."
+              badge="%4 iskonto ile öde"
               icon="business-outline"
               onPress={() => {if(paymentMethod!=='bank_transfer')setAgreementAccepted(false);setPaymentMethod('bank_transfer');}}
             />
@@ -1313,12 +1314,14 @@ function ChoiceCard({
   subtitle,
   icon,
   onPress,
+  badge,
 }: {
   active: boolean;
   title: string;
   subtitle: string;
   icon: keyof typeof Ionicons.glyphMap;
   onPress: () => void;
+  badge?: string;
 }) {
   const { palette } = useAppearance();
   const styles = useMemo(() => buildStyles(palette), [palette]);
@@ -1328,7 +1331,7 @@ function ChoiceCard({
         <Ionicons name={icon} size={20} color={active ? '#111827' : palette.text} />
       </View>
       <View style={{ flex: 1 }}>
-        <Text style={styles.choiceTitle}>{title}</Text>
+        <View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:6}}><Text style={styles.choiceTitle}>{title}</Text>{badge?<Text style={{backgroundColor:"#DCFCE7",color:"#166534",fontSize:10,fontWeight:"800",paddingHorizontal:6,paddingVertical:3,borderRadius:6}}>{badge}</Text>:null}</View>
         <Text style={styles.choiceSubtitle}>{subtitle}</Text>
       </View>
       <View style={[styles.radio, active && styles.radioActive]}>
