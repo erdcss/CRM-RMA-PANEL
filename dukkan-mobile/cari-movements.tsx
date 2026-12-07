@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useState} from "react";
 import {ActivityIndicator,Alert,Keyboard,KeyboardAvoidingView,Platform,TextInput,FlatList,Modal,Pressable,SafeAreaView,StyleSheet,Text,View} from "react-native";
 import {ChevronDown,ChevronUp,X} from "lucide-react-native";
+import {exportCariStatement} from "./report-export";
 import * as Crypto from "expo-crypto";
 import {today,type RecordRow} from "./local-db";
 import {getCariStatement,postCariPayment,type CariMovement} from "./remote-db";
@@ -35,6 +36,8 @@ export function CariMovements({party,onClose,banks,onChanged}:Props){
  const [paidOn,setPaidOn]=useState(today());
  const [bankId,setBankId]=useState("");
  const [saving,setSaving]=useState(false);
+ const [exporting,setExporting]=useState(false);
+ const exportStatement=async(mode:"standard"|"detailed")=>{if(exporting||saving||!party)return;setExporting(true);try{await exportCariStatement(Number(party.id),mode);}catch(e){Alert.alert("Ekstre hazırlanamadı",(e as Error).message);}finally{setExporting(false);}};
  const [requestKey,setRequestKey]=useState("");
  const saveLock=React.useRef(false);
  useEffect(()=>{setForm(null);},[partyId]);
@@ -106,7 +109,7 @@ export function CariMovements({party,onClose,banks,onChanged}:Props){
    </View>}
   </Pressable>;
  };
- return <Modal visible={Boolean(party)} animationType="slide" onRequestClose={()=>{if(!saving)onClose();}}
+ return <Modal visible={Boolean(party)} animationType="slide" onRequestClose={()=>{if(!saving&&!exporting)onClose();}}
    presentationStyle="pageSheet">
   <SafeAreaView style={styles.safe}>
    <View style={styles.header}>
@@ -116,7 +119,7 @@ export function CariMovements({party,onClose,banks,onChanged}:Props){
      <Text style={styles.subtitle}>{party?.source_cari_no||party?.code||"Mağaza cari kartı"}</Text>
     </View>
     <Pressable accessibilityRole="button" accessibilityLabel="Cari hareketlerini kapat"
-      disabled={saving} onPress={onClose} style={styles.close}><X size={20} color={ink}/></Pressable>
+      disabled={saving||exporting} onPress={onClose} style={styles.close}><X size={20} color={ink}/></Pressable>
    </View>
    <View style={styles.summary}>
     <Text style={styles.summaryLabel}>Güncel bakiye</Text>
@@ -125,6 +128,13 @@ export function CariMovements({party,onClose,banks,onChanged}:Props){
    </View>
    <View style={{flexDirection:"row",gap:7,paddingHorizontal:14,paddingTop:12}}>
     {([{label:"Tahsilat",direction:"collection",color:"#128a71"},{label:"Ödeme",direction:"payment",color:"#b24a53"},{label:"Kredi Kartı",direction:"collection",color:"#1868d0"}] as const).map(x=><Pressable key={x.label} disabled={saving} onPress={()=>start(x.direction,x.label==="Kredi Kartı")} style={{flex:1,paddingVertical:13,alignItems:"center",borderRadius:10,backgroundColor:x.color}}><Text style={{color:"#fff",fontWeight:"700",fontSize:12}}>{x.label}</Text></Pressable>)}
+   </View>
+   <View style={{marginHorizontal:14,marginTop:10,padding:12,borderRadius:12,backgroundColor:"#eaf1fa"}}>
+    <Text style={{fontWeight:"800",color:ink,marginBottom:8}}>Cari ekstre dışa aktar</Text>
+    <View style={{flexDirection:"row",gap:8}}>
+      <Pressable disabled={exporting||saving} style={[styles.choice,{backgroundColor:"#fff"}]} onPress={()=>void exportStatement("standard")}><Text style={{color:"#1868d0",fontWeight:"700"}}>↓ Standart PDF</Text><Text style={styles.summaryLabel}>Yalnızca hareketler</Text></Pressable>
+      <Pressable disabled={exporting||saving} style={[styles.choice,{backgroundColor:"#fff"}]} onPress={()=>void exportStatement("detailed")}><Text style={{color:"#1868d0",fontWeight:"700"}}>↓ Detaylı PDF</Text><Text style={styles.summaryLabel}>Fatura kalemleri dahil</Text></Pressable>
+    </View>{exporting&&<Text style={styles.summaryInfo}>Ekstre hazırlanıyor...</Text>}
    </View>
    {error?<View style={styles.message}>
     <Text style={styles.error}>{error}</Text>
