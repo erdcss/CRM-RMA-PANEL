@@ -343,9 +343,9 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
        {tab==="products"&&<ProductThumbnail item={r} storeId={session.store.id}
          token={session.token} size={62}/>}
        <View style={{flex:1,marginLeft:tab==="products"?10:0}}><Text numberOfLines={2} style={styles.rowTitle}>{rowTitle(r)}</Text><Text numberOfLines={2} style={styles.rowNote}>{rowSubtitle(r)}</Text></View><View style={{alignItems:"flex-end",maxWidth:130}}><Text style={styles.rowAmount}>{rowAmount(r)}</Text>
-        {(tab==="invoices"||tab==="dashboard")&&["sale","sale_return"].includes(String(r.kind))&&
+        {(tab==="invoices"||tab==="dashboard")&&(["sale","sale_return"].includes(String(r.kind))||(["owner","manager","accountant"].includes(session.store.role)&&["purchase","purchase_return"].includes(String(r.kind))))&&
           <Pressable accessibilityRole="button" disabled={pdfBusy!==null} onPress={()=>void openInvoicePdf(r)} style={styles.pdfButton}>
-           <Text style={styles.pdfButtonText}>{pdfBusy===Number(r.id)?"Hazırlanıyor...":"↓ Satış PDF"}</Text>
+           <Text style={styles.pdfButtonText}>{pdfBusy===Number(r.id)?"Hazırlanıyor...":String(r.kind).startsWith("purchase")?"↓ Alış PDF":"↓ Satış PDF"}</Text>
           </Pressable>}
         {canEditInvoice(r)&&<Pressable disabled={busy} onPress={()=>void editInvoice(r)} style={styles.pdfButton}><Text style={styles.pdfButtonText}>Düzenle</Text></Pressable>}
         {tab==="products"&&canManage&&<Pressable onPress={()=>editProduct(r)} style={styles.pdfButton}><Text style={styles.pdfButtonText}>Düzenle</Text></Pressable>}
