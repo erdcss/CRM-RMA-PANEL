@@ -1032,20 +1032,6 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                 setProductImages([]);setPublishToB2B(false);
               }} className={buttonClass}><Plus size={15} className="mr-1 inline"/>{isCariSection?"Yeni Cari":showForm?"Formu Kapat":"Yeni İşlem"}</button>}
             </div>
-            {!standaloneSalesCreate&&!standaloneProductCreate&&section==="products"&&canManage&&String(currentStore?.name||"").trim().toLocaleUpperCase("tr-TR")==="ÇALIŞKAN GROUP"&&
-              <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
-                <button type="button" className={buttonClass} disabled={busy} onClick={async()=>{
-                  if(!window.confirm("ÇALIŞKAN GROUP mağazasına GINT G-001–G-021 kodlu 21 termos aktarılsın mı? Açılış stoku, görsel ve açıklama eklenmeyecek; B2B yayını kapalı kalacak."))return;
-                  setBusy(true);setError("");setNotice("");
-                  try{
-                    const result=await api(base+"/products/import/gint-20261207",{method:"POST",body:"{}"});
-                    setNotice("GINT aktarımı: "+String(result.created)+" yeni ürün kaydedildi, "+String(result.existing)+" ürün zaten mevcut. Toplam: "+String(result.total)+".");
-                    setRefresh(v=>v+1);
-                  }catch(e){setError((e as Error).message);}
-                  finally{setBusy(false);}
-                }}>{busy?"İşlem yapılıyor…":"GINT – 21 Termosu Aktar"}</button>
-                <span className="text-xs text-slate-600">G-001–G-021 · TERMOS · 6 adet/koli · %10 maliyet üzerine kâr</span>
-              </div>}
             {!standaloneSalesCreate&&isWriter&&(["products","instruments","parties","sales","purchases"] as string[]).includes(section)&&(!cashier||["parties","sales"].includes(section))&&(!["products","stock"].includes(section)||canManage)&&
                <div className="mb-4"><DukkanAiDocumentImport key={storeId+section} section={section as AiDocumentDraft["section"]} base={base}
                  parties={parties} products={products} onApply={applyAiDocument} onImported={saved=>{if(embeddedProductCreate){embeddedProductCreate.onCreated("");return;}setNotice(saved?(saved.alreadyImported?"Belge daha önce kaydedilmiş. Tekrar işlenmedi. Fatura: ":"Satış fişi seçilen cariye işlendi. Fatura: ")+saved.invoiceNumber:isCariSection?"Cari hareketleri ve fatura kalemleri içe aktarıldı.":"Belgedeki ürünler kaydedildi.");setRefresh(v=>v+1);}}/></div>}
