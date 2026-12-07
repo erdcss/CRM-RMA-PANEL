@@ -8,7 +8,7 @@ export function quickOrderQuantity(product:UnifiedB2BProduct,currentBoxes=0){
  const pack=Math.max(1,Number(product.units_per_box)||1),min=Math.max(1,Number(product.min_order_qty)||1),stock=Number(product.stock)||0;
  const price=product.price==null?NaN:Number(product.price);
  if(!Number.isSafeInteger(pack)||!Number.isSafeInteger(min)||!Number.isSafeInteger(currentBoxes)||currentBoxes<0||!Number.isFinite(price)||price<=0)throw Error("Ürün siparişe açık değil.");
- if((currentBoxes+min)*pack>stock)throw Error("Mevcut siparişlerinizle birlikte yeterli stok bulunmuyor.");
+ if(product.allow_backorder===true&&!product.marketplace&&!String(product.id).startsWith("mp-")){if(currentBoxes+min>10000)throw Error("Sipariş miktarı sınırı aşıldı.");}else if((currentBoxes+min)*pack>stock)throw Error("Mevcut siparişlerinizle birlikte yeterli stok bulunmuyor.");
  return {pack,min,stock,price,totalBoxes:currentBoxes+min};
 }
 export async function quickAddB2BOrder(product:UnifiedB2BProduct){
@@ -28,7 +28,7 @@ export async function quickAddB2BOrder(product:UnifiedB2BProduct){
  }else{
    const existing=getB2BCart().find(row=>row.productId===id);
    const order=quickOrderQuantity(latest,existing?.quantity||0);
-   addB2BCartItem({productId:id,sku:String(latest.sku||""),name:String(latest.name||"Ürün"),image:latest.image_data||latest.image_url||latest.images?.[0]||null,price:order.price,quantity:order.min,minOrderQty:order.min,unitsPerBox:order.pack,stock:order.stock});
+   addB2BCartItem({productId:id,sku:String(latest.sku||""),name:String(latest.name||"Ürün"),image:latest.image_data||latest.image_url||latest.images?.[0]||null,price:order.price,quantity:order.min,minOrderQty:order.min,unitsPerBox:order.pack,stock:order.stock,allowBackorder:latest.allow_backorder===true});
    if(getB2BCart().find(row=>row.productId===id)?.quantity!==order.totalBoxes)throw Error("Sipariş listesi güncellenemedi.");
    quantity=order.min;pack=order.pack;price=order.price;
  }
