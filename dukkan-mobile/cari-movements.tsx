@@ -1,10 +1,12 @@
 import React,{useCallback,useEffect,useState} from "react";
-import {ActivityIndicator,FlatList,Modal,Pressable,SafeAreaView,StyleSheet,Text,View} from "react-native";
+import {ActivityIndicator,Alert,Keyboard,KeyboardAvoidingView,Platform,TextInput,FlatList,Modal,Pressable,SafeAreaView,StyleSheet,Text,View} from "react-native";
 import {ChevronDown,ChevronUp,X} from "lucide-react-native";
-import {getCariStatement,type CariMovement} from "./remote-db";
+import * as Crypto from "expo-crypto";
+import {today,type RecordRow} from "./local-db";
+import {getCariStatement,postCariPayment,type CariMovement} from "./remote-db";
 
 type Party={id:number|string;name:string;code?:string|null;source_cari_no?:string|null;balance?:number|string};
-type Props={party:Party|null;onClose:()=>void;};
+type Props={party:Party|null;onClose:()=>void;banks:RecordRow[];onChanged:()=>void;};
 const ink="#16304e",muted="#71839a",border="#e5ebf2";
 const money=(v:unknown)=>Number(v||0).toLocaleString("tr-TR",{style:"currency",currency:"TRY"});
 const date=(v:unknown)=>{
@@ -18,7 +20,7 @@ const nameFor=(row:CariMovement)=>
  row.payment_direction==="payment"?"Ödeme":
  row.archived_kind==="opening"?"Açılış":row.description||"Cari hareket";
 
-export function CariMovements({party,onClose}:Props){
+export function CariMovements({party,onClose,banks,onChanged}:Props){
  const [items,setItems]=useState<CariMovement[]>([]);
  const [next,setNext]=useState<number|null>(null);
  const [busy,setBusy]=useState(false);
@@ -26,6 +28,35 @@ export function CariMovements({party,onClose}:Props){
  const [expanded,setExpanded]=useState<string|null>(null);
  const [retry,setRetry]=useState(0);
  const partyId=Number(party?.id);
+ const [form,setForm]=useState<"collection"|"payment"|null>(null);
+ const [method,setMethod]=useState<"cash"|"bank"|"card">("cash");
+ const [amount,setAmount]=useState("");
+ const [note,setNote]=useState("");
+ const [paidOn,setPaidOn]=useState(today());
+ const [bankId,setBankId]=useState("");
+ const [saving,setSaving]=useState(false);
+ const [requestKey,setRequestKey]=useState("");
+ const saveLock=React.useRef(false);
+ useEffect(()=>{setForm(null);},[partyId]);
+ const start=(direction:"collection"|"payment",card=false)=>{
+  if(saveLock.current)return;
+  setForm(direction);setMethod(card?"card":"cash");setAmount("");setNote("");setPaidOn(today());setBankId("");setRequestKey(Crypto.randomUUID());
+ };
+ const save=async()=>{
+  if(!form||saveLock.current)return;
+  const parsed=Number(amount.trim().replace(",","."));
+  if(!Number.isFinite(parsed)||parsed<=0||Math.abs(parsed*100-Math.round(parsed*100))>0.00001)return Alert.alert("Geçersiz tutar","Pozitif ve en fazla iki ondalık basamaklı tutar girin.");
+  if(method==="bank"&&!bankId)return Alert.alert("Banka seçiniz");
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(paidOn))return Alert.alert("Geçersiz tarih","YYYY-AA-GG biçiminde tarih giriniz.");
+  saveLock.current=true;setSaving(true);Keyboard.dismiss();
+  try{
+   await postCariPayment(partyId,{direction:form,method,bankId:method==="bank"?Number(bankId):undefined,amount:parsed,date:paidOn,note,requestKey});
+   setForm(null);setRetry(v=>v+1);onChanged();
+   Alert.alert("Başarılı","Cari hareketi kaydedildi.");
+  }catch(err){Alert.alert("İşlem kaydedilemedi",(err as Error).message);}
+  finally{saveLock.current=false;setSaving(false);}
+ };
+
  useEffect(()=>{
   if(!party||!Number.isSafeInteger(partyId)||partyId<=0)return;
   let live=true;
@@ -75,7 +106,7 @@ export function CariMovements({party,onClose}:Props){
    </View>}
   </Pressable>;
  };
- return <Modal visible={Boolean(party)} animationType="slide" onRequestClose={onClose}
+ return <Modal visible={Boolean(party)} animationType="slide" onRequestClose={()=>{if(!saving)onClose();}}
    presentationStyle="pageSheet">
   <SafeAreaView style={styles.safe}>
    <View style={styles.header}>
@@ -85,19 +116,33 @@ export function CariMovements({party,onClose}:Props){
      <Text style={styles.subtitle}>{party?.source_cari_no||party?.code||"Mağaza cari kartı"}</Text>
     </View>
     <Pressable accessibilityRole="button" accessibilityLabel="Cari hareketlerini kapat"
-      onPress={onClose} style={styles.close}><X size={20} color={ink}/></Pressable>
+      disabled={saving} onPress={onClose} style={styles.close}><X size={20} color={ink}/></Pressable>
    </View>
    <View style={styles.summary}>
     <Text style={styles.summaryLabel}>Güncel bakiye</Text>
-    <Text style={styles.summaryNumber}>{money(Number(party?.balance||0)/100)}</Text>
+    <Text style={styles.summaryNumber}>{money(items.length?items[0].running_balance:Number(party?.balance||0)/100)}</Text>
     <Text style={styles.summaryInfo}>Son işlemler üstte · {items.length} hareket görüntüleniyor</Text>
+   </View>
+   <View style={{flexDirection:"row",gap:7,paddingHorizontal:14,paddingTop:12}}>
+    {([{label:"Tahsilat",direction:"collection",color:"#128a71"},{label:"Ödeme",direction:"payment",color:"#b24a53"},{label:"Kredi Kartı",direction:"collection",color:"#1868d0"}] as const).map(x=><Pressable key={x.label} disabled={saving} onPress={()=>start(x.direction,x.label==="Kredi Kartı")} style={{flex:1,paddingVertical:13,alignItems:"center",borderRadius:10,backgroundColor:x.color}}><Text style={{color:"#fff",fontWeight:"700",fontSize:12}}>{x.label}</Text></Pressable>)}
    </View>
    {error?<View style={styles.message}>
     <Text style={styles.error}>{error}</Text>
     <Pressable onPress={()=>{if(items.length===0)setRetry(v=>v+1);else void more();}}
       style={styles.tryAgain}><Text style={styles.retryText}>Tekrar dene</Text></Pressable>
    </View>:null}
-   <FlatList data={items} keyExtractor={item=>String(item.id)} renderItem={render}
+   <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==="ios"?"padding":undefined}>
+   <FlatList ListHeaderComponent={form?<View style={[styles.entry,{gap:9}]}>
+    <Text style={{fontWeight:"700",fontSize:17,color:ink}}>{form==="collection"?"Tahsilat Al":"Ödeme Yap"}</Text>
+    <View style={{flexDirection:"row",gap:6}}>{(["collection","payment"] as const).map(d=><Pressable key={d} disabled={saving} onPress={()=>setForm(d)} style={[styles.choice,form===d?styles.choiceActive:null]}><Text style={{color:form===d?"#fff":ink,fontWeight:"600"}}>{d==="collection"?"Tahsilat":"Ödeme"}</Text></Pressable>)}</View>
+    <View style={{flexDirection:"row",gap:6}}>{(["cash","bank","card"] as const).map(m=><Pressable key={m} disabled={saving} onPress={()=>setMethod(m)} style={[styles.choice,method===m?styles.choiceActive:null]}><Text style={{color:method===m?"#fff":ink,fontWeight:"600",fontSize:12}}>{m==="cash"?"Nakit":m==="bank"?"Havale/EFT":"Kredi kartı"}</Text></Pressable>)}</View>
+    {method==="bank"&&<View style={{gap:5}}>{banks.map(b=><Pressable key={String(b.id)} disabled={saving} onPress={()=>setBankId(String(b.id))} style={[styles.choice,bankId===String(b.id)?styles.choiceActive:null]}><Text style={{color:bankId===String(b.id)?"#fff":ink}}>{String(b.name)}</Text></Pressable>)}{!banks.length&&<Text style={styles.description}>Önce banka hesabı ekleyiniz.</Text>}</View>}
+    {method==="card"&&<Text style={styles.description}>Gerçekleşmiş kart işlemini kaydeder; karttan çekim yapmaz.</Text>}
+    <Text style={styles.summaryLabel}>Tutar (TL)</Text><TextInput editable={!saving} style={styles.input} keyboardType="decimal-pad" value={amount} onChangeText={setAmount} placeholder="0,00"/>
+    <Text style={styles.summaryLabel}>Tarih</Text><TextInput editable={!saving} style={styles.input} value={paidOn} onChangeText={setPaidOn} returnKeyType="done" onSubmitEditing={()=>Keyboard.dismiss()}/>
+    <TextInput editable={!saving} style={styles.input} value={note} onChangeText={setNote} placeholder="Açıklama (isteğe bağlı)" maxLength={500} returnKeyType="done" onSubmitEditing={()=>Keyboard.dismiss()}/>
+    <View style={{flexDirection:"row",gap:8}}><Pressable disabled={saving} style={styles.choice} onPress={()=>{Keyboard.dismiss();setForm(null);}}><Text style={{color:ink}}>Vazgeç</Text></Pressable><Pressable disabled={saving} style={[styles.choice,styles.choiceActive]} onPress={()=>void save()}><Text style={{color:"#fff",fontWeight:"700"}}>{saving?"Kaydediliyor...":"Kaydet"}</Text></Pressable></View>
+   </View>:null} data={items} keyExtractor={item=>String(item.id)} renderItem={render}
      contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled"
      ListEmptyComponent={!busy&&!error?<View style={styles.empty}>
        <Text style={styles.description}>Bu cari hesaba ait işlem bulunmuyor.</Text>
@@ -109,19 +154,23 @@ export function CariMovements({party,onClose}:Props){
         </Pressable>:null}
      </View>}
    />
+   </KeyboardAvoidingView>
   </SafeAreaView>
  </Modal>;
 }
 const styles=StyleSheet.create({
+ input:{borderWidth:1,borderColor:"#d0deee",borderRadius:10,padding:12,color:ink,fontSize:15},
+ choice:{flexGrow:1,alignItems:"center",padding:11,borderRadius:9,backgroundColor:"#eaf1fa"},
+ choiceActive:{backgroundColor:"#1868d0"},
  safe:{flex:1,backgroundColor:"#f6f8fb"},
  header:{paddingHorizontal:17,paddingTop:17,paddingBottom:14,flexDirection:"row",alignItems:"center",gap:12,backgroundColor:"#fff"},
  eyebrow:{fontSize:10,fontWeight:"400",color:muted,letterSpacing:0},
- title:{fontSize:19,fontWeight:"600",color:ink,marginTop:4},
+ title:{fontSize:21,fontWeight:"800",color:ink,marginTop:4},
  subtitle:{fontSize:12,fontWeight:"400",color:muted,marginTop:4},
  close:{backgroundColor:"#eef2f7",padding:10,borderRadius:12},
  summary:{backgroundColor:"#fff",marginHorizontal:14,marginTop:12,padding:15,borderWidth:1,borderColor:border,borderRadius:15},
  summaryLabel:{fontSize:12,fontWeight:"400",color:muted},
- summaryNumber:{fontSize:23,fontWeight:"500",color:ink,marginTop:4},
+ summaryNumber:{fontSize:26,fontWeight:"800",color:ink,marginTop:4},
  summaryInfo:{fontSize:11,fontWeight:"400",color:muted,marginTop:5},
  list:{padding:14,paddingBottom:30,flexGrow:1},
  entry:{backgroundColor:"#fff",padding:14,borderWidth:1,borderColor:border,borderRadius:13,marginBottom:9},
