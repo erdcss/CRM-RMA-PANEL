@@ -591,7 +591,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     parties:"SELECT p.*,COALESCE(SUM(e.debit-e.credit),0) AS balance,MAX(e.created_at) AS last_transaction_at FROM dukkan_parties p LEFT JOIN dukkan_cari_entries e ON e.store_id=p.store_id AND e.party_id=p.id WHERE p.store_id=$1 GROUP BY p.id ORDER BY p.id DESC LIMIT 5000",
     products:"SELECT p.id,p.store_id,COALESCE(p.b2b_source_sku,p.sku) AS sku,COALESCE(p.b2b_source_barcode,p.barcode) AS barcode,"+
       "p.name,p.unit,p.stock,p.purchase_price,p.sale_price,p.campaign_price,p.brand,p.category,p.description,p.publish_b2b,"+
-      "p.b2b_product_id,p.units_per_box,p.min_order_qty,p.created_at,p.archived_at,p.deleted_at,"+
+      "p.b2b_product_id,p.units_per_box,p.min_order_qty,p.allow_backorder,p.created_at,p.archived_at,p.deleted_at,"+
       "CASE WHEN cover.photo ~* '^https://' THEN cover.photo "+
       "WHEN cover.photo IS NOT NULL THEN '/api/dukkan/stores/'||p.store_id||'/products/'||p.id||'/image' "+
       "ELSE NULL END AS image_url,"+
@@ -1321,6 +1321,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     unitsPerBox:z.coerce.number().int().min(1).max(100000).default(1),
     minOrderQty:z.coerce.number().int().min(1).max(10000).default(1),
     publishB2B:z.boolean().default(false),
+    allowBackorder:z.boolean().optional(),
     images:z.unknown().optional(),
   });
   // Dashboard product counts must come from canonical database records,
@@ -1473,7 +1474,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   app.post("/api/dukkan/stores/:storeId/products/bulk",safe(async(req,res)=>{
     manager(res);
     const sid=store(req);
-    const body=z.object({action:z.enum(["publish","unpublish","archive","restore","delete"]),
+    const body=z.object({action:z.enum(["publish","unpublish","archive","restore","delete","backorder_on","backorder_off"]),
       ids:z.array(id).min(1).max(100)}).parse(req.body);
     const ids=[...new Set(body.ids)];
     if(ids.length!==body.ids.length)
@@ -1504,6 +1505,10 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
         if(body.action==="publish"){
           const saved=await c.query("UPDATE dukkan_products SET publish_b2b=TRUE WHERE store_id=$1 AND id=$2 RETURNING *",[sid,product.id]);
           await syncDukkanToB2B(c,saved.rows[0]);
+        }else if(body.action==="backorder_on"||body.action==="backorder_off"){
+          const enabled=body.action==="backorder_on";
+          await c.query("UPDATE dukkan_products SET allow_backorder=$3 WHERE store_id=$1 AND id=$2",[sid,product.id,enabled]);
+          if(product.b2b_product_id)await c.query("UPDATE b2b_products SET allow_backorder=$2,updated_at=NOW() WHERE id::text=$1",[product.b2b_product_id,enabled]);
         }else if(body.action==="unpublish"){
           await unpublishDukkanProduct(c,product);
         }else if(body.action==="archive"){
@@ -1712,12 +1717,12 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
         "UPDATE dukkan_products SET name=$3,sku=$4,barcode=$5,unit=$6,purchase_price=$7,sale_price=$8,"+
         "brand=$9,category=$10,description=$11,images=$12::jsonb,image_data=$13,"+
         "units_per_box=$14,min_order_qty=$15,publish_b2b=$16,"+
-        "b2b_source_sku=$17,b2b_source_barcode=$18,campaign_price=$19 "+
+        "b2b_source_sku=$17,b2b_source_barcode=$18,campaign_price=$19,allow_backorder=COALESCE($20,allow_backorder) "+
         "WHERE store_id=$1 AND id=$2 RETURNING *",
         [sid,productId,p.name,internalSku,internalBarcode,p.unit,money(p.purchasePrice),
          money(p.salePrice),p.brand||null,p.category||null,p.description||null,
          JSON.stringify(images),images[0]||null,p.unitsPerBox,p.minOrderQty,p.publishB2B,
-         importedFromB2B?p.sku:null,importedFromB2B?p.barcode||null:null,campaignPrice],
+         importedFromB2B?p.sku:null,importedFromB2B?p.barcode||null:null,campaignPrice,p.allowBackorder??null],
       );
       return syncDukkanToB2B(c,result.rows[0]);
     });
