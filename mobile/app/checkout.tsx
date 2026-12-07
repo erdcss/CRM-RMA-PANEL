@@ -360,6 +360,9 @@ export default function CheckoutScreen() {
     (option) => option.installmentNumber === installment,
   );
   const payableTotal = selectedCardId !== null ? preview?.total ?? 0 : selectedInstallment?.totalPrice ?? preview?.total ?? 0;
+  const subtotalCents = Math.round((preview?.total ?? 0)*100);
+  const eftDiscount = Math.round(subtotalCents*4/100)/100;
+  const eftTotal = bankOrder?.total ?? (subtotalCents-Math.round(subtotalCents*4/100))/100;
 
   const canPay = Boolean(
     preview &&
@@ -634,7 +637,7 @@ export default function CheckoutScreen() {
           </View>
         ) : null}
 
-        <Section title="Sipariş Özeti" icon="bag-handle-outline" collapsible defaultCollapsed summaryValue={money(paymentMethod === 'card' ? payableTotal : preview.total)}>
+        <Section title="Sipariş Özeti" icon="bag-handle-outline" collapsible defaultCollapsed summaryValue={money(paymentMethod === 'card' ? payableTotal : eftTotal)}>
           {checkoutLines.map((line, index) => {
             const lineImage = absoluteMediaUrl(line.product.image);
             return (
@@ -682,10 +685,11 @@ export default function CheckoutScreen() {
             <Text style={styles.summaryLabel}>Ürün toplamı</Text>
             <Text style={styles.summaryValue}>{money(preview.total)}</Text>
           </View>
+          {paymentMethod === 'bank_transfer' ? <View style={styles.summaryLine}><Text style={[styles.summaryLabel,{color:'#16803c'}]}>Havale / EFT iskontosu (%4)</Text><Text style={[styles.summaryValue,{color:'#16803c'}]}>−{money(bankOrder ? Math.max(0,preview.total-bankOrder.total) : eftDiscount)}</Text></View> : null}
           <View style={[styles.summaryLine, styles.summaryTotal]}>
             <Text style={styles.totalLabel}>Ödenecek toplam</Text>
             <Text style={styles.totalValue}>
-              {money(paymentMethod === 'card' ? payableTotal : preview.total)}
+              {money(paymentMethod === 'card' ? payableTotal : eftTotal)}
             </Text>
           </View>
         </Section>
@@ -810,7 +814,7 @@ export default function CheckoutScreen() {
             <ChoiceCard
               active={paymentMethod === 'bank_transfer'}
               title="Havale / EFT"
-              subtitle="Sipariş kodunuzla banka transferi yapın."
+              subtitle="%4 iskonto ile öde · Sipariş kodunuzla banka transferi yapın."
               icon="business-outline"
               onPress={() => setPaymentMethod('bank_transfer')}
             />
@@ -1126,6 +1130,7 @@ export default function CheckoutScreen() {
                 value={settings?.bankTransfer.accountHolder || '—'}
               />
               <CopyRow label="IBAN" value={settings?.bankTransfer.iban || '—'} />
+              <CopyRow label="Ödenecek tutar (%4 iskontolu)" value={eftTotal.toFixed(2)} />
               {bankReference || bankOrder ? (
                 <>
                   <Text style={styles.transferCodeLabel}>Havale açıklama kodunuz</Text>
@@ -1193,7 +1198,7 @@ export default function CheckoutScreen() {
                 ? 'Hazırlanıyor…'
                 : paymentMethod === 'card'
                   ? `${money(payableTotal)} · Ödemeyi Tamamla`
-                  : `${money(preview.total)} · Ödemeyi Tamamladım`}
+                  : `${money(eftTotal)} · Ödemeyi Tamamladım`}
             </Text>
           </Pressable>
         {paymentMethod === 'bank_transfer' ? (
