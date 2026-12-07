@@ -352,6 +352,7 @@ export default function B2BProductPage() {
               <Info icon={<ShieldCheck className="h-5 w-5" />} label="Minimum" value={`${min} koli`} />
             </div>
 
+            {product.allow_backorder&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">Tedarik durumuna göre teslimat süresi değişebilir.</p>}
             {loggedIn && cannotOrder ? (
               <div className="mt-5 space-y-3">
                 <button type="button" disabled aria-disabled="true"
