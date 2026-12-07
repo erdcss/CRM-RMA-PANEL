@@ -349,12 +349,6 @@ export default function ProductDetailScreen() {
               value={`${pack} adet`}
             />
             <InfoCard
-              icon="storefront-outline"
-              label="Sipariş durumu"
-              value={cannotOrder ? 'Siparişe kapalı' : 'Siparişe açık'}
-              valueColor={cannotOrder ? '#B91C1C' : undefined}
-            />
-            <InfoCard
               icon="shield-checkmark-outline"
               label="Minimum"
               value={`${min} koli`}
@@ -532,10 +526,6 @@ export default function ProductDetailScreen() {
               <View style={styles.detailLine}>
                 <Text style={[styles.dockLabel, { color: palette.textSecondary }]}>Minimum sipariş</Text>
                 <Text style={[styles.detailAmount, { color: palette.text }]}>{min} koli</Text>
-              </View>
-              <View style={styles.detailLine}>
-                <Text style={[styles.dockLabel, { color: palette.textSecondary }]}>Sipariş durumu</Text>
-                <Text style={[styles.detailAmount, { color: palette.text }]}>{cannotOrder?'Siparişe kapalı':'Siparişe açık'}</Text>
               </View>
             </View>
             <View style={styles.dockTotalRow}>
