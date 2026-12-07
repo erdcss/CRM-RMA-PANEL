@@ -12,7 +12,7 @@ export type HomepageProductSections = {
  */
 export function availableProductsFirst(products: readonly UnifiedB2BProduct[]): UnifiedB2BProduct[] {
   return [...products].sort((first, second) =>
-    Number(!(Number(first.stock) > 0)) - Number(!(Number(second.stock) > 0)));
+    Number(!(first.allow_backorder === true || Number(first.stock) > 0)) - Number(!(second.allow_backorder === true || Number(second.stock) > 0)));
 }
 
 export function splitHomepageProducts(
