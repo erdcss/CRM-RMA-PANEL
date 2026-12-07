@@ -487,6 +487,10 @@ export default function B2BPaymentPage() {
     (option) => option.installmentNumber === installment,
   );
   const payableTotal = selectedInstallment?.totalPrice ?? preview?.total ?? 0;
+  const subtotalCents = Math.round((preview?.total ?? 0) * 100);
+  const eftDiscount = Math.round(subtotalCents * 4 / 100) / 100;
+  const eftPayable = (subtotalCents - Math.round(subtotalCents * 4 / 100)) / 100;
+  const eftFinalTotal = eftOrder?.total ?? eftPayable;
 
   useEffect(() => {
     const completeFromUrl = (rawUrl: string) => {
@@ -777,7 +781,7 @@ export default function B2BPaymentPage() {
       "Banka: " + bank.bankName,
       "Hesap Sahibi: " + bank.accountHolder,
       "IBAN: " + bank.iban.replace(/\s+/g, ""),
-      "Tutar: " + formatMoney(eftOrder?.total ?? preview?.total ?? 0),
+      "Tutar: " + formatMoney(eftFinalTotal),
       ...(description ? ["Açıklama (zorunlu): " + description] : []),
       ...(eftOrder?.orderNumber ? ["Sipariş No: " + eftOrder.orderNumber] : []),
     ];
@@ -1067,7 +1071,8 @@ export default function B2BPaymentPage() {
                     <CreditCard className="h-5 w-5" />
                     <div className="mt-2 font-bold">Kredi / Banka Kartı</div>
                   </button>:null}
-                  {visibility.bank_transfer?<button type="button" onClick={() => setMethod("bank_transfer")} className={`rounded-xl border p-4 text-left ${method === "bank_transfer" ? "bg-slate-950 text-white" : ""}`}>
+                  {visibility.bank_transfer?<button type="button" onClick={() => setMethod("bank_transfer")} className={`relative rounded-xl border p-4 text-left ${method === "bank_transfer" ? "bg-slate-950 text-white" : ""}`}>
+                    <span className="absolute right-2 top-2 rounded-md bg-emerald-100 px-2 py-1 text-[10px] font-extrabold text-emerald-800 sm:text-xs">%4 iskonto ile öde</span>
                     <Landmark className="h-5 w-5" />
                     <div className="mt-2 font-bold">Havale / EFT</div>
                   </button>:null}
@@ -1240,10 +1245,10 @@ export default function B2BPaymentPage() {
                       <div className="mt-3 rounded-xl border bg-white p-4">
                         <div className="text-xs text-slate-500">Ödenecek Tutar</div>
                         <div className="mt-1 flex items-center justify-between gap-3">
-                          <strong className="text-base">{formatMoney(eftOrder?.total ?? preview.total)}</strong>
+                          <strong className="text-base">{formatMoney(eftFinalTotal)}</strong>
                           <Button type="button" variant="outline" size="sm"
                             aria-label="Ödeme tutarını kopyala"
-                            onClick={() => void copy((eftOrder?.total ?? preview.total).toFixed(2), "Ödeme tutarı kopyalandı")}>
+                            onClick={() => void copy(eftFinalTotal.toFixed(2), "Ödeme tutarı kopyalandı")}>
                             <Copy className="mr-1.5 h-4 w-4" /> Kopyala
                           </Button>
                         </div>
@@ -1339,9 +1344,13 @@ export default function B2BPaymentPage() {
                   </div>
                 ))}
               </div>
+              {method === "bank_transfer" && <div className="mt-4 space-y-2 border-t pt-4 text-sm">
+                <div className="flex items-center justify-between"><span className="text-slate-600">Ara toplam</span><span className="font-medium">{formatMoney(preview.total)}</span></div>
+                <div className="flex items-center justify-between font-bold text-emerald-700"><span>Havale / EFT iskontosu (%4)</span><span>−{formatMoney(eftOrder ? Math.max(0,preview.total-eftOrder.total) : eftDiscount)}</span></div>
+              </div>}
               <div className="mt-4 flex items-center justify-between border-t pt-4">
-                <span className="font-semibold">Toplam</span>
-                <span className="text-xl font-black">{formatMoney(preview.total)}</span>
+                <span className="font-semibold">{method === "bank_transfer" ? "Ödenecek toplam" : "Toplam"}</span>
+                <span className="text-xl font-black">{formatMoney(method === "bank_transfer" ? eftFinalTotal : preview.total)}</span>
               </div>
             </aside>
           </div>
