@@ -1,4 +1,4 @@
-request=dukkan-testflight-20261207-report-dashboard-statement-export
+request=dukkan-testflight-20261207-report-crash-hotfix
 source=chatgpt-user-request
 workflow=caliskan-dukkan-ios-testflight
-requestedSource=29947892c95b7bf0e04022c055121ddf011bd9b7
+requestedSource=cdb70b0090bdfef239181f04f3d95034fc411545
