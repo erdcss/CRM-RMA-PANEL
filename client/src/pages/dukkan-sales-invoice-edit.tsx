@@ -115,6 +115,12 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const isArchiveEdit=archived&&mode==="edit";
   const itemTotal=(line:InvoiceLine)=>Number(line.quantity||0)*Number(line.unitPrice||0)*(1+Number(line.taxRate||0)/100);
   const total=useMemo(()=>lines.reduce((sum,l)=>sum+itemTotal(l),0),[lines]);
+  const quantityTotals=lines.reduce<Record<string,number>>((acc,l)=>{
+    const p=products.find(p=>str(p.id)===l.productId);
+    if(p||l.productName.trim()){const unit=String(p?.unit||l.unit||"adet").toLocaleUpperCase("tr-TR");const q=Number(l.quantity);if(Number.isFinite(q)&&q>0)acc[unit]=(acc[unit]||0)+q;}
+    return acc;
+  },{});
+  const quantityLabel=Object.entries(quantityTotals).map(([unit,q])=>q.toLocaleString("tr-TR",{maximumFractionDigits:3})+" "+unit).join(" · ")||"0 ADET";
   const refreshInvoiceProducts=async()=>{const result=await api(base+"/data/products?includeArchived=1");if(!Array.isArray(result))throw Error("Ürün listesi yenilenemedi.");setProducts(result);};
   const changeLine=(index:number,key:keyof InvoiceLine,value:string)=>{
     setLines(rows=>rows.map((row,i)=>{
@@ -347,6 +353,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
         <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-base font-black">Fatura Ürün Kalemleri</h2>
+            <div className="flex flex-wrap items-center gap-2"><span className="rounded-lg bg-sky-50 px-3 py-2 text-xs font-bold text-[#174777]">Toplam miktar: {quantityLabel}</span>{!isArchiveEdit&&<><span className="text-xs font-semibold text-slate-600">Tüm satırlara KDV:</span>{["0","10","20"].map(rate=><button type="button" key={rate} disabled={busy} aria-pressed={lines.length>0&&lines.every(l=>Number(l.taxRate)===Number(rate))} onClick={()=>setLines(old=>old.map(l=>({...l,taxRate:rate})))} className={"rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-40 "+(lines.length>0&&lines.every(l=>Number(l.taxRate)===Number(rate))?"border-[#122a51] bg-[#122a51] text-white":"border-slate-200 bg-white text-[#174777] hover:bg-sky-50")}>%{rate}</button>)}</>}</div>
             <button type="button" className={btn} onClick={()=>setLines(v=>v.length<200?[...v,blank()]:v)} disabled={busy||lines.length>=200}><Plus size={15}/> Satır Ekle</button>
           </div>
           <div className="space-y-3">{lines.map((line,index)=><div className="grid gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3 md:grid-cols-12" key={index}>
@@ -369,13 +376,13 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
                 <input className={field+" mt-1"} type="number" min="0" step="0.01" required value={line.lineTotal} onChange={e=>changeLine(index,"lineTotal",e.target.value)}/>
               </label>:
               <label className="text-xs font-semibold md:col-span-2">KDV (%)
-                <input className={field+" mt-1"} type="number" min="0" max="100" step="0.01" required value={line.taxRate} onChange={e=>changeLine(index,"taxRate",e.target.value)}/>
+                <select className={field+" mt-1"} aria-label="KDV (%)" value={["0","10","20"].includes(String(Number(line.taxRate)))?String(Number(line.taxRate)):line.taxRate} onChange={e=>changeLine(index,"taxRate",e.target.value)}>{["0","10","20"].map(rate=><option key={rate} value={rate}>%{rate}</option>)}{!["0","10","20"].includes(String(Number(line.taxRate)))&&<option value={line.taxRate}>%{line.taxRate} (mevcut)</option>}</select>
               </label>}
             <div className="flex items-end justify-end md:col-span-2">
               <button className={btn+" text-red-700"} type="button" disabled={lines.length<=1&&!isArchiveEdit} onClick={()=>setLines(old=>old.filter((_,i)=>i!==index))}><Trash2 size={15}/> Kaldır</button>
             </div>
           </div>)}</div>
-          {!isArchiveEdit&&<p className="mt-4 text-right text-lg font-black">Toplam: {money(total)}</p>}
+          {!isArchiveEdit&&<div className="mt-4 flex flex-wrap items-center justify-end gap-4"><span className="text-sm font-semibold text-slate-600">Toplam miktar: {quantityLabel}</span><p className="text-right text-lg font-black">Toplam: {money(total)}</p></div>}
           {isArchiveEdit&&<p className="mt-3 text-xs text-slate-500">Ürün satırları bilgi amaçlıdır. Arşiv tutarı cari ekstredeki tutar alanından güncellenir; stok ve KDV kaydı oluşturulmaz.</p>}
         </section>
         {mode==="copy"&&archived&&<label className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
