@@ -11,7 +11,7 @@ type Product = {
   brand?: string | null; category?: string | null; description?: string | null;
   unit?: string | null; stock: number | string; purchase_price?: string | number | null;
   sale_price?: string | number | null; campaign_price?: string | number | null; units_per_box?: number; min_order_qty?: number;
-  images?: string[] | null; image_data?: string | null; publish_b2b: boolean;
+  images?: string[] | null; image_data?: string | null; publish_b2b: boolean; allow_backorder?: boolean;
   b2b_product_id?: string | null;
 };
 type Fields = {
@@ -55,6 +55,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
   const [campaignEnabled,setCampaignEnabled]=useState(false);
   const [customMarkup,setCustomMarkup]=useState("");
   const [published,setPublished]=useState(false);
+  const [allowBackorder,setAllowBackorder]=useState(false);
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
@@ -119,6 +120,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
         setImages(Array.isArray(product.images)&&product.images.length
           ? product.images:product.image_data?[product.image_data]:[]);
         setPublished(Boolean(product.publish_b2b));
+        setAllowBackorder(product.allow_backorder===true);
       })
       .catch(e=>{if(live)setError((e as Error).message);})
       .finally(()=>{if(live)setLoading(false);});
@@ -255,7 +257,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
            campaignPrice:campaignEnabled?Number(fields.campaignPrice):null,
           unitsPerBox:Number(fields.unitsPerBox),
           minOrderQty:Number(fields.minOrderQty),
-          publishB2B:published,images,
+          publishB2B:published,allowBackorder,images,
         }),
       });
       setNotice("Ürün kaydedildi. Çalışkan B2B bağlantısı güncellendi.");
@@ -468,6 +470,10 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
               </span>
               <input type="checkbox" role="switch" checked={published} onChange={e=>setPublished(e.target.checked)}
                 aria-label="Çalışkan B2B yayın durumu" className="h-6 w-6 accent-emerald-600"/>
+            </label>
+            <label className="mt-3 flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4">
+              <span><span className="block text-sm font-black">Stok Tükenince Satışa Devam Et</span><span className="mt-1 block text-xs text-slate-500">B2B müşterileri stok yetersiz olsa da sipariş verebilir. Fiziksel stok miktarı değişmez; eksik stoklu ödemeler incelemeye alınır.</span></span>
+              <input type="checkbox" role="switch" checked={allowBackorder} onChange={e=>setAllowBackorder(e.target.checked)} aria-label="Stok tükenince satışa devam et" className="h-6 w-6 accent-emerald-600"/>
             </label>
           </section>
           <div className="flex flex-wrap justify-end gap-3 pb-12">
