@@ -187,8 +187,8 @@ export function useB2BCart() {
       setItems([]);
       void Promise.all([
         fetch("/api/b2b/products?compact=1",{credentials:"include",cache:"no-store"})
-          .then(async r=>{if(!r.ok)throw Error("Catalog unavailable");return {ok:true,rows:await r.json() as Array<{id:string|number}>};})
-          .catch(()=>({ok:false,rows:[] as Array<{id:string|number}>})),
+          .then(async r=>{if(!r.ok)throw Error("Catalog unavailable");return {ok:true,rows:await r.json() as Array<{id:string|number;stock?:number|null;allow_backorder?:boolean}>};})
+          .catch(()=>({ok:false,rows:[] as Array<{id:string|number;stock?:number|null;allow_backorder?:boolean}>})),
         fetch("/api/marketplace/cart",{credentials:"include",cache:"no-store"})
           .then(async r=>{
             if(!r.ok)throw Error("Supplier selections unavailable");
@@ -199,10 +199,13 @@ export function useB2BCart() {
           }).catch(()=>({items:[]})),
       ]).then(([catalog,supplier])=>{
         if(!mounted||seq!==version)return;
-        const visibleIds=new Set(catalog.rows.map(p=>String(p.id)));
+        const catalogue=new Map(catalog.rows.map(p=>[String(p.id),p] as const));
         const original=getB2BCart();
-        const local=original.filter(item=>visibleIds.has(item.productId));
-        if(catalog.ok&&local.length!==original.length){
+        const local=normalize(original.filter(item=>catalogue.has(item.productId)).map(item=>{
+          const p=catalogue.get(item.productId)!;
+          return {...item,stock:Math.max(0,Number(p.stock)||0),allowBackorder:p.allow_backorder===true};
+        }));
+        if(catalog.ok&&JSON.stringify(local)!==JSON.stringify(original)){
           window.localStorage.setItem(STORAGE_KEY,JSON.stringify(local));
           syncCustomerCart(local,true);
         }else if(catalog.ok&&local.length>0){
