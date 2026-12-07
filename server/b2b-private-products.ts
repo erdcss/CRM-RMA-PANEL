@@ -9,6 +9,7 @@ export function ensurePrivateProductSchema():Promise<void>{
   if(!schemaReady){
     schemaReady=(async()=>{
       await pool.query("ALTER TABLE b2b_products ADD COLUMN IF NOT EXISTS assigned_customer_id INTEGER REFERENCES users(id) ON DELETE CASCADE");
+      await pool.query("ALTER TABLE b2b_products ADD COLUMN IF NOT EXISTS allow_backorder BOOLEAN NOT NULL DEFAULT FALSE");
       await pool.query("CREATE INDEX IF NOT EXISTS b2b_products_assigned_customer_idx ON b2b_products(assigned_customer_id) WHERE assigned_customer_id IS NOT NULL");
     })().catch(error=>{schemaReady=null;throw error});
   }
