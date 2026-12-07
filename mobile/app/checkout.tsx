@@ -1,3 +1,4 @@
+import { SALES_AGREEMENT_VERSION, SALES_AGREEMENT_SECTIONS } from "@/lib/b2b-sales-agreement";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
@@ -107,6 +108,8 @@ export default function CheckoutScreen() {
   const [account, setAccount] = useState<any>(null);
   const [addressId, setAddressId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
+  const [agreementAccepted,setAgreementAccepted]=useState(false);
+  const [agreementOpen,setAgreementOpen]=useState(false);
   const [shippingMethod, setShippingMethod] = useState<ShippingMethod>('cargo');
   const [freightCompany, setFreightCompany] = useState('');
   const [freightPhone, setFreightPhone] = useState('');
@@ -365,7 +368,7 @@ export default function CheckoutScreen() {
   const eftTotal = bankOrder?.total ?? (subtotalCents-Math.round(subtotalCents*4/100))/100;
 
   const canPay = Boolean(
-    preview &&
+    agreementAccepted && preview &&
       preview.supplierPaymentEnabled !== false &&
       selectedAddress &&
       shippingValid && visibility[shippingMethod] && visibility[paymentMethod] &&
@@ -436,6 +439,8 @@ export default function CheckoutScreen() {
           cartMode: listMode,
           productId: listMode ? null : productId,
           platform: 'mobile',
+          salesAgreementAccepted: agreementAccepted,
+          salesAgreementVersion: SALES_AGREEMENT_VERSION,
           installment,
         },
       };
@@ -500,6 +505,8 @@ export default function CheckoutScreen() {
         cartMode: listMode,
         productId: listMode ? null : productId,
         platform: 'mobile',
+        salesAgreementAccepted: agreementAccepted,
+        salesAgreementVersion: SALES_AGREEMENT_VERSION,
       };
 
       // Retrying with the same reserved reference must never create another order.
@@ -694,6 +701,13 @@ export default function CheckoutScreen() {
           </View>
         </Section>
 
+        <Section title="Mesafeli Satış Sözleşmesi" icon="document-text-outline">
+          <Pressable accessibilityRole="button" onPress={()=>setAgreementOpen(v=>!v)}><Text style={{color:palette.text,fontWeight:'800',textDecorationLine:'underline'}}>Sözleşmeyi {agreementOpen?'kapat':'oku'}</Text></Pressable>
+          {agreementOpen&&<View style={{marginVertical:12}}>{SALES_AGREEMENT_SECTIONS.map((section,i)=><View key={section.title} style={{marginBottom:12}}><Text style={{fontWeight:'800',color:palette.text}}>{i+1}. {section.title}</Text>{section.paragraphs.map(p=><Text key={p} style={{color:palette.text,lineHeight:21,marginTop:5}}>{p}</Text>)}</View>)}</View>}
+          <Pressable accessibilityRole="checkbox" accessibilityState={{checked:agreementAccepted,disabled:Boolean(bankOrder)}} disabled={Boolean(bankOrder)} onPress={()=>setAgreementAccepted(v=>!v)} style={{flexDirection:'row',alignItems:'flex-start',gap:10,marginVertical:12}}><Ionicons name={agreementAccepted?'checkbox':'square-outline'} size={24} color={palette.text}/><Text style={{flex:1,color:palette.text,lineHeight:21}}>Mesafeli Satış Sözleşmesini okudum, kabul ediyorum. Siparişin ödeme yükümlülüğü doğurduğunu biliyorum.</Text></Pressable>
+          <Text style={{fontSize:12,color:palette.muted}}>Onay zorunludur. Sözleşme ve sipariş özeti kayıtlı e-posta adresinize gönderilir.</Text>
+        </Section>
+
         <Section title="Fatura Bilgileri" icon="receipt-outline">
           <InfoLine label="Firma" value={account?.companyName || '—'} />
           <InfoLine label="Vergi no" value={account?.taxNumber || '—'} />
@@ -804,6 +818,7 @@ export default function CheckoutScreen() {
               subtitle="iyzico güvenli ödeme altyapısı"
               icon="card-outline"
               onPress={() => {
+                if(paymentMethod!=='card')setAgreementAccepted(false);
                 setPaymentMethod('card');
                 setBankOrder(null);
               }}
@@ -816,7 +831,7 @@ export default function CheckoutScreen() {
               title="Havale / EFT"
               subtitle="%4 iskonto ile öde · Sipariş kodunuzla banka transferi yapın."
               icon="business-outline"
-              onPress={() => setPaymentMethod('bank_transfer')}
+              onPress={() => {if(paymentMethod!=='bank_transfer')setAgreementAccepted(false);setPaymentMethod('bank_transfer');}}
             />
           ) : null}
 
