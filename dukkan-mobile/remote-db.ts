@@ -104,6 +104,8 @@ export async function getSaleDocument(id:number):Promise<SalesDocument>{
  return request<SalesDocument>(path()+"/invoices/"+id+"/pdf-data");
 }
 
+export type EditableInvoiceDocument={invoice:{id:number;party_id:number;kind:"sale"|"purchase";issued_at:string;revision:number};lines:Array<{product_id:number;quantity:string|number;unit_price:string|number;tax_rate:string|number}>};
+export async function getEditableInvoice(id:number){return request<EditableInvoiceDocument>(path()+"/invoices/"+id+"/pdf-data");}
 export type AiDocumentSection="products"|"stock"|"instruments"|"parties"|"sales"|"purchases";
 export type AiDocumentResult={
  section:AiDocumentSection;
@@ -134,6 +136,7 @@ export async function add(kind:string,f:Form):Promise<any>{
   case "product":return request(path()+"/products","POST",{name:f.name,sku:f.code,barcode:f.barcode||"",unit:f.unit||"adet",purchasePrice:Number(f.purchase),salePrice:Number(f.sale)});
   case "productEdit":return request(path()+"/products/"+Number(f.id),"PATCH",{name:f.name,sku:f.code,barcode:f.barcode||"",unit:f.unit||"adet",purchasePrice:Number(f.purchase),salePrice:Number(f.sale)});
   case "stock":return request(path()+"/stock-movements","POST",{productId:Number(f.productId),delta:Number(f.qty)*(f.direction==="decrease"?-1:1),note:f.notes||""});
+  case "invoiceEdit":return request(path()+"/invoices/"+Number(f.id),"PATCH",{partyId:Number(f.partyId),kind:f.kind,date:f.date,expectedRevision:Number(f.revision),lines:lines(f.lines)});
   case "invoice":return request(path()+"/invoices","POST",{partyId:Number(f.partyId),kind:f.kind,date:f.date,requestKey:Crypto.randomUUID(),lines:lines(f.lines)});
   case "order":return request(path()+"/orders","POST",{partyId:Number(f.partyId),kind:f.kind,number:f.number,lines:lines(f.lines,true)});
   case "bank":return request(path()+"/banks","POST",{name:f.name,iban:f.iban||""});
