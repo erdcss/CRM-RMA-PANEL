@@ -1,4 +1,4 @@
-request=dukkan-testflight-20261127-02
-source=chatgpt-user-approved-profile-retry
+request=dukkan-testflight-20261207-invoice-search
+source=chatgpt-user-request
 workflow=caliskan-dukkan-ios-testflight
-requestedSource=9ef29f6b8f70eaa28d8ad0cf2247049616a9f39b
+requestedSource=74aac5249d0821d818f758e4f2506bb065f63231
