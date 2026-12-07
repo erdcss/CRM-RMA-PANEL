@@ -361,6 +361,7 @@ export default function ProductDetailScreen() {
             />
           </View>
 
+          {product.allow_backorder&&<Text style={{marginTop:10,color:palette.textSecondary,fontSize:12}}>Tedarik durumuna göre teslimat süresi değişebilir.</Text>}
           {Array.isArray(product.features) && product.features.length > 0 ? (
             <View style={styles.features}>
               <Text style={styles.featuresTitle}>Ürün Özellikleri</Text>
