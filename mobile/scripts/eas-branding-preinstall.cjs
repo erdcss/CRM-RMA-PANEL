@@ -59,7 +59,7 @@ async function main(){
   if(!response.ok)throw Error("B2B marka ayarları HTTP "+response.status);
   const branding=await response.json();
   const logo=await download(branding.logo,"logo");
-  const splash=branding.splash?await download(branding.splash,"splash"):null;
+  const splash=null; // Admin artwork is runtime-only.
   const androidIcon=branding.androidIcon?await download(branding.androidIcon,"android-icon"):logo;
   // Expo SDK 54's Android splash plugin must receive an actual PNG image.
   // Background color alone leaves @drawable/splashscreen_logo unresolved at Gradle link time.
@@ -109,18 +109,14 @@ async function main(){
   expo.plugins.push(["expo-splash-screen",{
     backgroundColor:"#101010",
     enableFullScreenImage_legacy:true,
-    ios:{backgroundColor:"#101010",...(splash?{image:splash,resizeMode:"cover"}:{})},
+    ios:{backgroundColor:"#101010",image:androidSplashPath,resizeMode:"contain"},
     android:{image:androidSplashPath,imageWidth:48,backgroundColor:"#101010"}
   }]);
-  expo.splash=splash?{image:splash,resizeMode:"cover",backgroundColor:"#101010"}:{backgroundColor:"#101010"};
+  expo.splash={backgroundColor:"#101010"};
   // Android 12+ uses a system-controlled icon splash; keep the native icon
   // centered while the full-bleed admin-managed image loads in React.
   expo.android.splash={image:androidSplashPath,resizeMode:"contain",backgroundColor:"#101010"};
-  if(splash){
-    expo.ios.splash={image:splash,resizeMode:"cover",backgroundColor:"#101010"};
-  }else{
-    delete expo.ios.splash;
-  }
+  delete expo.ios.splash;
   // The EAS remote build must bundle this file even if no local pre-build script ran.
   await syncB2BCustomSound({
     api, assetsDir, expo, fetchWithRetry: fetchAdminWithRetry,
@@ -130,6 +126,6 @@ async function main(){
   const runtimePath=path.join(root,"lib","managed-splash.ts");
   fs.writeFileSync(runtimePath,"import type { ImageSourcePropType } from 'react-native';\n"+
     "export const managedSplash: ImageSourcePropType | null = null;\n");
-  console.log("[EAS preinstall] B2B simgesi ve iOS ilk kare splash senkronlandı:",path.basename(logo),splash?path.basename(splash):"splash kaldırıldı");
+  console.log("[EAS preinstall] B2B simgesi ve iOS ilk kare splash senkronlandı:",path.basename(logo),"runtime-only");
 }
 main().catch(error=>{console.error("[EAS preinstall] Güncel marka varlıkları alınamadığı için build durduruldu:",error.message);process.exit(1);});
