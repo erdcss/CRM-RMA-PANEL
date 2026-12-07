@@ -434,7 +434,7 @@ async function checkoutProduct(productId: unknown, quantity: unknown, previewOnl
   await ensurePrivateProductSchema();
   const result = await pool.query(
     `SELECT p.id,p.sku,p.name,p.category,${B2B_EFFECTIVE_PRICE_SQL} AS price,
-            p.stock,p.min_order_qty,p.units_per_box,p.image_data,p.images
+            p.stock,p.allow_backorder,p.min_order_qty,p.units_per_box,p.image_data,p.images
      FROM b2b_products p
      ${B2B_TIMED_CAMPAIGN_JOIN}
      WHERE p.id::text = $1
@@ -451,13 +451,13 @@ async function checkoutProduct(productId: unknown, quantity: unknown, previewOnl
   const stock = Math.max(0, Number(row.stock || 0));
   const minOrderQty = Math.max(1, Number(row.min_order_qty || 1));
   const unitsPerBox = Math.max(1, Number(row.units_per_box || 1));
-  const maxBoxQty = Math.max(0, Math.floor(stock / unitsPerBox));
+  const maxBoxQty = row.allow_backorder===true ? Math.max(minOrderQty,10000) : Math.max(0, Math.floor(stock / unitsPerBox));
 
   if (!Number.isFinite(price) || price < 0) throw new Error("Ürün fiyatı geçersiz");
   if (qty < minOrderQty) throw new Error(`Minimum sipariş koli adedi ${minOrderQty}`);
   if (maxBoxQty < minOrderQty) throw new Error("Tam koli siparişi için yeterli stok yok");
   if (qty > maxBoxQty) {
-    throw new Error(`Stok en fazla ${maxBoxQty} koli (${stock} adet) siparişe izin veriyor`);
+    throw new Error("Seçilen sipariş miktarı şu anda karşılanamıyor. Miktarı azaltarak tekrar deneyin.");
   }
 
   return {
@@ -3891,6 +3891,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           timed.title AS timed_campaign_title,
           timed.ends_at AS timed_campaign_end_at,
           p.stock,
+          p.allow_backorder,
           p.min_order_qty,
           p.units_per_box,
           ${imagesSql},
@@ -3998,6 +3999,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           timed.title AS timed_campaign_title,
           timed.ends_at AS timed_campaign_end_at,
           p.stock,
+          p.allow_backorder,
           p.min_order_qty,
           p.units_per_box,
           p.image_data,
