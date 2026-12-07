@@ -32,7 +32,7 @@ export function CompactProductCard({product,width,signedIn,newArrival,onPress,on
   const pack = Math.max(1,Number(product.units_per_box)||1);
   const minBoxes = Math.max(1,Number(product.min_order_qty)||1);
   const stock = Math.max(0,Number(product.stock)||0);
-  const canOrder = stock >= pack * minBoxes;
+  const canOrder = product.allow_backorder===true || stock >= pack * minBoxes;
   // The standard card has no visible timer. Keep a one-shot expiry check so
   // the badge disappears and the catalogue refreshes when the offer ends.
   const endAt = product.timed_campaign_end_at || '';
@@ -85,7 +85,7 @@ export function CompactProductCard({product,width,signedIn,newArrival,onPress,on
       <View style={[styles.stockBadge,!canOrder&&styles.noStockBadge]}>
         <View style={[styles.dot,!canOrder&&styles.noStockDot]}/>
         <Text style={[styles.stockText,!canOrder&&styles.noStockText]} numberOfLines={1}>
-          {canOrder?'Stokta':stock===0?'Stokta yok':'Stok yetersiz'}
+          {canOrder?'Siparişe açık':'Siparişe kapalı'}
         </Text>
       </View>
       <View style={styles.priceBlock}>
