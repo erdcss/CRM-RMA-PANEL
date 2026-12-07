@@ -4,7 +4,7 @@ import {pickAiDocument} from "./ai-document";
 import {Image} from "react-native";
 import {ProductThumbnail} from "./product-thumbnail";
 import {CariMovements} from "./cari-movements";
-import {login,availableStores,setStoreSession,clearStoreSession,list,summary,report,settings,add,setStatus,getSaleDocument,importAiProducts,type AiDocumentSection,type StoreInfo} from "./remote-db";
+import {login,availableStores,setStoreSession,clearStoreSession,list,summary,report,settings,add,setStatus,getSaleDocument,getEditableInvoice,importAiProducts,type AiDocumentSection,type StoreInfo} from "./remote-db";
 import {shareSalesInvoicePdf} from "./invoice-pdf";
 import {DUKKAN_THEME} from "./design-system";
 import {DukkanMobileHeader,DukkanDrawerNavigation,DukkanBottomNavigation,DukkanDashboardOverview,type DukkanTab} from "./dukkan-home";
@@ -184,9 +184,20 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
   const section:Partial<Record<Tab,AiDocumentSection>>={products:"products",movements:"stock",parties:"parties",instruments:"instruments"};
   if(section[tab])void analyzeAi(section[tab]!);
  };
+ const editInvoice=async(r:RecordRow)=>{
+  if(busy)return;
+  setBusy(true);
+  try{
+   const doc=await getEditableInvoice(Number(r.id));
+   setData({id:String(doc.invoice.id),revision:String(doc.invoice.revision),kind:doc.invoice.kind,partyId:String(doc.invoice.party_id),date:String(doc.invoice.issued_at).slice(0,10)});
+   setLines(doc.lines.map(l=>({productId:String(l.product_id),qty:String(l.quantity),price:String(l.unit_price),vat:String(l.tax_rate)})));
+   setFormType("invoiceEdit");
+  }catch(e){Alert.alert("Fatura açılamadı",(e as Error).message);}finally{setBusy(false);}
+ };
+ const canEditInvoice=(r:RecordRow)=>tab==="invoices"&&String(r.status)==="posted"&&["sale","purchase"].includes(String(r.kind))&&["owner","manager","accountant"].includes(session.store.role);
  const submit=async()=>{
   if(!formType||busy)return;
-  if(["invoice","order"].includes(formType)){
+  if(["invoice","invoiceEdit","order"].includes(formType)){
    if(lines.some(x=>!x.productId||Number(x.qty)<=0))return Alert.alert("Ürün satırlarını doldurun","Her ürün için miktar ve fiyat seçilmelidir.");
   }
   if(formType==="payment"&&data.method==="bank"&&!data.bankId)return Alert.alert("Banka seçiniz");
@@ -195,7 +206,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
    const payload={...data,lines};
    const saved=await add(formType,payload);
    setFormType(null);setRefresh(x=>x+1);
-   Alert.alert("Başarılı",formType==="invoice"?"Fatura kaydedildi. Otomatik 14 haneli numara: "+saved.invoice_no:"İşlem ortak mağaza veritabanına kaydedildi.");
+   Alert.alert("Başarılı",formType==="invoiceEdit"?"Fatura güncellendi.":formType==="invoice"?"Fatura kaydedildi. Otomatik 14 haneli numara: "+saved.invoice_no:"İşlem ortak mağaza veritabanına kaydedildi.");
   }catch(e){Alert.alert("İşlem kaydedilemedi",(e as Error).message);}
   finally{setBusy(false);}
  };
@@ -252,7 +263,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
  const lineTotal=lines.reduce((a,l)=>a+(Number(l.qty)||0)*(Number(l.price)||0)*(1+(Number(l.vat)||0)/100),0);
  const fieldView=(field:Field)=><View key={field.key} style={styles.field}>
   <Text style={styles.label}>{field.label}{field.required?" *":""}</Text>
-  {field.kind==="party"&&["invoice","order"].includes(formType||"")?
+  {field.kind==="party"&&["invoice","invoiceEdit","order"].includes(formType||"")?
    <SearchPicker rows={parties} value={String(data[field.key]||"")} onSelect={row=>push(field.key,String(row.id))} placeholder="Müşteri veya tedarikçi ara..." searchFields={["name","code","phone","source_cari_no"]} describe={row=>[row.code,row.phone].filter(Boolean).join(" · ")}/>:
    ["choice","party","product","bank"].includes(field.kind||"")?
    <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} style={{flexGrow:0}}>
@@ -321,6 +332,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
           balance:Number(r.balance||0),source_cari_no:r.source_cari_no?String(r.source_cari_no):null,
           code:r.code?String(r.code):null});return;
       }
+      if(canEditInvoice(r)){void editInvoice(r);return;}
       if(tab==="products"){editProduct(r);return;}
       if("status" in r&&tab==="instruments"&&String(r.status)==="pending")statusAction("instrument",r);
     }}
@@ -332,6 +344,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
           <Pressable accessibilityRole="button" disabled={pdfBusy!==null} onPress={()=>void openInvoicePdf(r)} style={styles.pdfButton}>
            <Text style={styles.pdfButtonText}>{pdfBusy===Number(r.id)?"Hazırlanıyor...":"↓ Satış PDF"}</Text>
           </Pressable>}
+        {canEditInvoice(r)&&<Pressable disabled={busy} onPress={()=>void editInvoice(r)} style={styles.pdfButton}><Text style={styles.pdfButtonText}>Düzenle</Text></Pressable>}
         {r.status&&<Text style={styles.badge}>{val(r.status)}</Text>}</View></Pressable>)}
     {shown.length>250&&<Text style={styles.hint}>İlk 250 kayıt gösteriliyor. Arama ile filtreleyin.</Text>}
    </View>}
@@ -339,17 +352,17 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
   <DukkanBottomNavigation selected={tab} cashier={cashier} onChange={navigate}/>
   <CariMovements party={selectedParty} onClose={()=>setSelectedParty(null)}/>
   {formType&&<KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={styles.overlay}>
-   <View style={styles.modal}><View style={styles.modalHead}><Text style={styles.modalTitle}>{formType==="productEdit"?"Ürünü Düzenle":ACTIONS[tab].find(a=>a.kind===formType)?.label||"Yeni İşlem"}</Text><Pressable onPress={()=>setFormType(null)}><Text style={{fontSize:22,color:f.ink}}>×</Text></Pressable></View>
+   <View style={styles.modal}><View style={styles.modalHead}><Text style={styles.modalTitle}>{formType==="invoiceEdit"?"Faturayı Düzenle":formType==="productEdit"?"Ürünü Düzenle":ACTIONS[tab].find(a=>a.kind===formType)?.label||"Yeni İşlem"}</Text><Pressable onPress={()=>setFormType(null)}><Text style={{fontSize:22,color:f.ink}}>×</Text></Pressable></View>
     <ScrollView contentContainerStyle={{padding:20,paddingBottom:60}} keyboardShouldPersistTaps="always">
      {formType==="invoice"&&<Text style={styles.hint}>Fatura numarası kayıtta otomatik atanacaktır (14 haneli).</Text>}
-      {(FIELDS[formType]||[]).filter(field=>!(formType==="payment"&&field.key==="bankId"&&data.method!=="bank")).map(fieldView)}
-     {["invoice","order"].includes(formType)&&<View>
+      {(FIELDS[formType==="invoiceEdit"?"invoice":formType]||[]).filter(field=>!(formType==="invoiceEdit"&&field.key==="kind")).filter(field=>!(formType==="payment"&&field.key==="bankId"&&data.method!=="bank")).map(fieldView)}
+     {["invoice","invoiceEdit","order"].includes(formType)&&<View>
        <Text style={styles.groupTitle}>Ürün Kalemleri</Text><Text style={styles.hint}>Ürün · Miktar · Birim fiyat · KDV · Satır tutarı</Text>
        {lines.map(lineView)}
        <Pressable style={styles.secondary} onPress={()=>setLines(x=>[...x,{productId:"",qty:"1",price:"0",vat:"20"}])}><Text style={styles.secondaryText}>＋ Ürün Satırı Ekle</Text></Pressable>
        <Text style={styles.total}>Genel toplam (KDV dahil): {lineTotal.toLocaleString("tr-TR",{style:"currency",currency:"TRY"})}</Text>
       </View>}
-     <Pressable disabled={busy} style={styles.primary} onPress={submit}><Text style={styles.primaryText}>{busy?"Kaydediliyor...":"İşlemi Kaydet"}</Text></Pressable>
+     <Pressable disabled={busy} style={styles.primary} onPress={submit}><Text style={styles.primaryText}>{busy?"Kaydediliyor...":formType==="invoiceEdit"?"Değişiklikleri Kaydet":"İşlemi Kaydet"}</Text></Pressable>
     </ScrollView>
     {Platform.OS==="ios"&&<InputAccessoryView nativeID="invoiceNumericDone"><View style={{backgroundColor:f.white,padding:10,alignItems:"flex-end"}}><Pressable onPress={()=>Keyboard.dismiss()}><Text style={{color:f.blue,fontWeight:"700",padding:8}}>Bitti</Text></Pressable></View></InputAccessoryView>}
    </View>
