@@ -5294,6 +5294,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           .catch(e=>console.error("Supplier cart cleanup",e));
         void notifyVerifiedSupplierOrder(String(order.order_number),order.items,stockReview)
           .catch(e=>console.error("Supplier payment notification",e));
+        if(stockReview&&order.user_id)void notifyB2BEvent(Number(order.user_id),"order_created",{
+          orderNumber:String(order.order_number),
+          amount:Number(order.total_amount||0).toLocaleString("tr-TR",{style:"currency",currency:"TRY"}),
+        },`order_created:${order.order_number}`).catch(e=>console.error("Stock review order notification",e));
         void sendBusinessPushToSuperAdmins({
           title: "Yeni sipariş",
           body: `${order.order_number} · Kart ödemesi başarılı${stockReview ? " · Stok kontrolü gerekli" : ""}`,
