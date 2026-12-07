@@ -26,6 +26,12 @@ async function api(path:string,init?:RequestInit){
 }
 const str=(value:unknown)=>String(value??"");
 const number=(value:string)=>Number(value||0);
+const normalizeInvoiceQuantity=(value:unknown)=>{
+  const raw=String(value??"").trim();
+  if(!raw)return "";
+  const n=Number(raw);
+  return Number.isFinite(n)?String(n):raw;
+};
 const validMode=(raw:string|null):Mode=>raw==="edit"||raw==="copy"||raw==="delete"?raw:"view";
 
 /** Deep-linked sales invoice view/editor for posted and imported statement records. */
@@ -86,7 +92,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
       const prod=doc.importedArchive?productRows.filter(p=>normalized(p.name)===normalized(row.product_name)):productRows.filter(p=>str(p.id)===str(row.product_id));
       const productId=doc.importedArchive&&row.product_id?str(row.product_id):prod.length===1?str(prod[0].id):"";
       return {
-        productId,productName:str(row.product_name),quantity:str(row.quantity),
+        productId,productName:str(row.product_name),quantity:normalizeInvoiceQuantity(row.quantity),
         unitPrice:str(row.unit_price),taxRate:doc.importedArchive?"0":str(row.tax_rate??20),
         unit:str(row.unit||"adet"),lineTotal:str(row.line_total)
       };
@@ -115,6 +121,10 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const isArchiveEdit=archived&&mode==="edit";
   const itemTotal=(line:InvoiceLine)=>Number(line.quantity||0)*Number(line.unitPrice||0)*(1+Number(line.taxRate||0)/100);
   const total=useMemo(()=>lines.reduce((sum,l)=>sum+itemTotal(l),0),[lines]);
+  const wholePieceQuantity=(l:InvoiceLine)=>{
+    const unit=String(products.find(p=>str(p.id)===l.productId)?.unit||l.unit||"adet").trim().toLocaleUpperCase("tr-TR");
+    return unit==="ADET"&&(!l.quantity||Number.isInteger(Number(l.quantity)));
+  };
   const quantityTotals=lines.reduce<Record<string,number>>((acc,l)=>{
     const p=products.find(p=>str(p.id)===l.productId);
     if(p||l.productName.trim()){const unit=String(p?.unit||l.unit||"adet").toLocaleUpperCase("tr-TR");const q=Number(l.quantity);if(Number.isFinite(q)&&q>0)acc[unit]=(acc[unit]||0)+q;}
@@ -366,7 +376,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
                 {archived&&line.productName&&<span className="mt-1 block text-[11px] text-amber-800">Kaynak: {line.productName}</span>}
               </div>}
             <label className="text-xs font-semibold md:col-span-2">Miktar
-              <input className={field+" mt-1"} type="number" min="0.001" step="0.001" required value={line.quantity} onChange={e=>changeLine(index,"quantity",e.target.value)}/>
+              <input className={field+" mt-1"} type="number" min={wholePieceQuantity(line)?"1":"0.001"} step={wholePieceQuantity(line)?"1":"0.001"} inputMode={wholePieceQuantity(line)?"numeric":"decimal"} required value={line.quantity} onChange={e=>changeLine(index,"quantity",e.target.value)} onBlur={e=>changeLine(index,"quantity",normalizeInvoiceQuantity(e.currentTarget.value))}/>
             </label>
             <label className="text-xs font-semibold md:col-span-2">Birim fiyat (TL)
               <input className={field+" mt-1"} type="number" min="0" step="0.01" required value={line.unitPrice} onChange={e=>changeLine(index,"unitPrice",e.target.value)}/>
