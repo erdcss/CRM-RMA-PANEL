@@ -823,6 +823,12 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
       return [...old.slice(0,index),...replacements,...old.slice(index+1)];
     });
   };
+  const invoiceQuantityTotals=lines.reduce<Record<string,number>>((acc,l)=>{
+    const p=products.find(p=>String(p.id)===l.productId);
+    if(p){const unit=String(p.unit||"adet").toLocaleUpperCase("tr-TR");const q=Number(l.quantity);if(Number.isFinite(q)&&q>0)acc[unit]=(acc[unit]||0)+q;}
+    return acc;
+  },{});
+  const invoiceQuantityLabel=Object.entries(invoiceQuantityTotals).map(([unit,q])=>formatProductQuantity(q)+" "+unit).join(" · ")||"0 ADET";
   const total=lines.reduce((sum,l)=>sum+Number(l.quantity||0)*Number(l.unitPrice||0)*(1+Number(section==="orders"?0:l.taxRate||0)/100),0);
   const isCariSection=section==="parties"||section==="suppliers";
   const displayed=rows.filter(v=>{
@@ -1213,7 +1219,14 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
               {["sales","purchases"].includes(section)&&<DukkanShippingType base={base} value={draft.shippingType||""} onChange={v=>put("shippingType",v)} disabled={busy}/>}
               {["sales","purchases"].includes(section)&&<p className="mt-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-900">{editingInvoiceId?"Mevcut fatura numarası korunur. Düzenleme stok ve cari hareketlerine yansır.":"Fatura Numarası: Kaydettiğinizde sistem tarafından benzersiz 14 haneli rakam atanacaktır."}</p>}
               {["sales","purchases","orders"].includes(section)&&<div className="mt-5">
-                <h4 className="mb-2 text-sm font-bold">Ürün Kalemleri</h4>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                  <h4 className="text-sm font-bold">Ürün Kalemleri</h4>
+                  {section!=="orders"&&<div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-lg bg-[#e9f3ff] px-3 py-2 text-xs font-bold text-[#174777]">Toplam miktar: {invoiceQuantityLabel}</span>
+                    <span className="text-xs font-semibold text-slate-600">Tüm satırlara KDV:</span>
+                    {["0","10","20"].map(rate=><button key={rate} type="button" disabled={busy} aria-pressed={lines.every(l=>Number(l.taxRate)===Number(rate))} onClick={()=>setLines(old=>old.map(l=>({...l,taxRate:rate})))} className={"rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-40 "+(lines.every(l=>Number(l.taxRate)===Number(rate))?"border-[#122a51] bg-[#122a51] text-white":"border-slate-200 bg-white text-[#174777] hover:bg-sky-50")}>%{rate}</button>)}
+                  </div>}
+                </div>
                 <div className="mb-1 hidden grid-cols-12 gap-2 px-3 text-xs font-bold text-slate-500 md:grid">
                   <span className="col-span-4">Ürün</span><span className="col-span-2">Miktar</span><span className="col-span-2">Birim Fiyatı (TL)</span>
                   <span className="col-span-1">KDV (%)</span><span className="col-span-2 text-right">Tutar (TL)</span><span className="col-span-1 text-center">Sil</span>
@@ -1231,14 +1244,17 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                     <input aria-label="Birim Fiyatı (TL)" className={inputClass} required min="0" step="0.01" type="number" value={l.unitPrice} onChange={e=>updateLine(i,"unitPrice",e.target.value)}/>
                   </label>
                   <label className="md:col-span-1"><span className="mb-1 block text-xs font-semibold md:hidden">KDV (%)</span>
-                    {section!=="orders"?<input aria-label="KDV (%)" className={inputClass} min="0" max="100" step="0.01" type="number" value={l.taxRate} onChange={e=>updateLine(i,"taxRate",e.target.value)}/>:<span className="text-xs text-slate-500">—</span>}
+                    {section!=="orders"?<select aria-label="KDV (%)" className={inputClass} value={["0","10","20"].includes(String(Number(l.taxRate)))?String(Number(l.taxRate)):l.taxRate} onChange={e=>updateLine(i,"taxRate",e.target.value)}>
+                      {["0","10","20"].map(rate=><option key={rate} value={rate}>%{rate}</option>)}
+                      {!["0","10","20"].includes(String(Number(l.taxRate)))&&<option value={l.taxRate}>%{l.taxRate} (mevcut)</option>}
+                    </select>:<span className="text-xs text-slate-500">—</span>}
                   </label>
                   <div className="text-right md:col-span-2"><span className="mb-1 block text-xs font-semibold md:hidden">Tutar (TL)</span>
                     <strong className="text-xs tabular-nums sm:text-sm">{currency(Number(l.quantity||0)*Number(l.unitPrice||0)*(1+Number(section==="orders"?0:l.taxRate||0)/100))}</strong>
                   </div>
                   <button type="button" className="justify-self-end rounded-lg p-2 text-red-500 md:col-span-1" disabled={lines.length===1} onClick={()=>setLines(old=>old.filter((_,n)=>n!==i))} aria-label="Kalemi sil"><Trash2 size={18}/></button>
                 </div>)}
-                <div className="mt-2 flex items-center justify-between gap-3"><button type="button" className="rounded-lg border bg-white px-3 py-2 text-xs font-semibold" disabled={busy||lines.length>=200} onClick={()=>setLines(old=>old.length<200?[...old,{...NEW_LINE}]:old)}>+ Ürün satırı</button><strong className="text-sm">Toplam: {currency(total)}</strong></div>
+                <div className="mt-2 flex items-center justify-between gap-3"><button type="button" className="rounded-lg border bg-white px-3 py-2 text-xs font-semibold" disabled={busy||lines.length>=200} onClick={()=>setLines(old=>old.length<200?[...old,{...NEW_LINE}]:old)}>+ Ürün satırı</button><div className="flex flex-wrap items-center justify-end gap-3">{section!=="orders"&&<span className="text-xs font-semibold text-slate-600">Toplam miktar: {invoiceQuantityLabel}</span>}<strong className="text-sm">Toplam: {currency(total)}</strong></div></div>
               </div>}
               <div className="mt-4 flex flex-wrap justify-end gap-2">{["sales","purchases"].includes(section)&&draft.shippingType&&<button type="submit" data-shipping-print="yes" disabled={busy} className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Kaydet ve Barkod Etiketi Yazdır</button>}<button type="submit" disabled={busy||(section==="products"&&processingProductImages)} className={buttonClass}>{busy?"Kaydediliyor...":editingInvoiceId?"Değişiklikleri Kaydet":"Kaydet ve İşle"}</button></div>
             </form>}
