@@ -1,5 +1,5 @@
 import React,{useMemo,useState} from "react";
-import {Alert,Modal,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from "react-native";
+import {Alert,LayoutAnimation,Modal,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from "react-native";
 import {LinearGradient} from "expo-linear-gradient";
 import {
  ArrowRight,ArrowUpRight,BarChart3,BookOpen,Box,Boxes,CalendarDays,ChevronDown,ChevronRight,
@@ -65,10 +65,13 @@ export function DukkanMobileHeader({company,username,role,online,stores,storeId,
  </LinearGradient>;
 }
 
-export function DukkanDrawerNavigation({visible,tabs,selected,onChange,onClose}:{
+export type InvoiceFilter="all"|"sale"|"purchase"|"sale_return"|"purchase_return";
+export const invoiceSections:{key:InvoiceFilter;title:string}[]=[{key:"sale",title:"Satış Faturaları"},{key:"purchase",title:"Alış Faturaları"},{key:"sale_return",title:"Satış İadeleri"},{key:"purchase_return",title:"Alış İadeleri"}];
+export function DukkanDrawerNavigation({visible,tabs,selected,onChange,onClose,invoiceFilter,onInvoiceChange,cashier}:{
  visible:boolean;tabs:{key:DukkanTab;title:string}[];selected:DukkanTab;
- onChange:(tab:DukkanTab)=>void;onClose:()=>void;
+ onChange:(tab:DukkanTab)=>void;onClose:()=>void;invoiceFilter:InvoiceFilter;onInvoiceChange:(kind:InvoiceFilter)=>void;cashier:boolean;
 }){
+ const [invoiceExpanded,setInvoiceExpanded]=useState(false);
  return <Modal animationType="fade" transparent visible={visible} onRequestClose={onClose} statusBarTranslucent>
   <View style={{flex:1,flexDirection:"row",backgroundColor:"#02061780"}}>
    <View style={{width:"83%",maxWidth:340,backgroundColor:"#ffffff",paddingTop:52,paddingBottom:26,elevation:15}}>
@@ -80,6 +83,12 @@ export function DukkanDrawerNavigation({visible,tabs,selected,onChange,onClose}:
     <ScrollView contentContainerStyle={{padding:12,paddingBottom:35}}>
      {tabs.map(item=>{
       const Icon=tabIcons[item.key],active=item.key===selected;
+      if(item.key==="invoices")return <View key={item.key}>
+       <Pressable accessibilityRole="button" accessibilityState={{expanded:invoiceExpanded,selected:active}} onPress={()=>{LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);setInvoiceExpanded(v=>!v);}} style={{flexDirection:"row",alignItems:"center",gap:13,paddingVertical:14,paddingHorizontal:13,marginVertical:2,borderRadius:13,backgroundColor:active?"#164e86":"transparent"}}>
+        <Icon size={19} color={active?"#ffffff":"#46617d"}/><Text style={{flex:1,fontSize:14,color:active?"#ffffff":"#253d5b",fontWeight:"500"}}>{item.title}</Text>{invoiceExpanded?<ChevronDown size={17} color={active?"#fff":"#46617d"}/>:<ChevronRight size={17} color={active?"#fff":"#46617d"}/>}
+       </Pressable>
+       {invoiceExpanded&&<View style={{marginLeft:25,borderLeftWidth:1,borderLeftColor:"#dbe6f3",paddingLeft:10,paddingVertical:4}}>{invoiceSections.filter(x=>!cashier||!x.key.startsWith("purchase")).map(x=><Pressable key={x.key} accessibilityRole="button" accessibilityState={{selected:active&&invoiceFilter===x.key}} onPress={()=>{onInvoiceChange(x.key);onClose();}} style={{padding:12,borderRadius:10,marginVertical:2,flexDirection:"row",alignItems:"center",gap:10,backgroundColor:active&&invoiceFilter===x.key?"#e1efff":"transparent"}}><FileText size={16} color="#1868d0"/><Text style={{flex:1,fontSize:13,color:"#253d5b",fontWeight:active&&invoiceFilter===x.key?"700":"400"}}>{x.title}</Text></Pressable>)}</View>}
+      </View>;
       return <Pressable key={item.key} accessibilityRole="button" accessibilityState={{selected:active}}
        onPress={()=>{onChange(item.key);onClose();}}
        style={{flexDirection:"row",alignItems:"center",gap:13,paddingVertical:14,paddingHorizontal:13,marginVertical:2,borderRadius:13,backgroundColor:active?"#164e86":"transparent"}}>
