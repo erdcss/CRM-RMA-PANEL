@@ -518,6 +518,45 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     res.setHeader("Cache-Control","private, no-store");
     res.json(result.rows);
   }));
+  // Period report: uncapped posted documents and non-duplicated archive evidence.
+  app.get("/api/dukkan/stores/:storeId/report/period",safe(async(req,res)=>{
+    if(res.locals.dukkanRole==="cashier")deny("Rapor yetkisi gerekiyor");
+    const period=z.enum(["daily","weekly","monthly"]).parse(req.query.period||"monthly");
+    const offset=z.coerce.number().int().min(0).max(1200).parse(req.query.offset||0);
+    const sid=store(req),db=await ready();
+    const unit=period==="daily"?"day":period==="weekly"?"week":"month";
+    const result=await db.query(`
+      WITH bounds AS (
+        SELECT (date_trunc($2::text,timezone('Europe/Istanbul',now()))-$3::int*('1 '||$2)::interval)::date AS start_date
+      ), span AS (
+        SELECT start_date,(start_date+('1 '||$2)::interval)::date AS end_date FROM bounds
+      ), docs AS (
+        SELECT i.issued_at AS day,i.kind,i.grand_total AS amount,false AS archived
+        FROM dukkan_invoices i,span s WHERE i.store_id=$1 AND i.status='posted'
+          AND i.issued_at>=s.start_date AND i.issued_at<s.end_date
+        UNION ALL
+        SELECT ie.document_date,ie.kind,e.debit+e.credit,true
+        FROM dukkan_cari_import_entries ie
+        JOIN dukkan_cari_entries e ON e.id=ie.entry_id AND e.store_id=ie.store_id AND e.party_id=ie.party_id
+        CROSS JOIN span s
+        WHERE ie.store_id=$1 AND ie.voided_at IS NULL AND ie.kind IN ('sale','purchase')
+          AND ie.document_date>=s.start_date AND ie.document_date<s.end_date
+          AND NOT EXISTS(SELECT 1 FROM dukkan_invoices i WHERE i.store_id=ie.store_id AND i.status='posted'
+            AND i.party_id=ie.party_id AND i.kind=ie.kind AND i.invoice_no=ie.document_no)
+      ), days AS (
+        SELECT generate_series(start_date,end_date-1,interval '1 day')::date AS day FROM span
+      )
+      SELECT to_char(days.day,'YYYY-MM-DD') AS day,
+        COALESCE(SUM(amount) FILTER(WHERE kind='sale'),0) AS sales,
+        COALESCE(SUM(amount) FILTER(WHERE kind='purchase'),0) AS purchases,
+        COALESCE(SUM(amount) FILTER(WHERE kind='sale_return'),0) AS sale_returns,
+        COALESCE(SUM(amount) FILTER(WHERE kind='purchase_return'),0) AS purchase_returns,
+        COUNT(docs.kind)::int AS documents,COUNT(*) FILTER(WHERE archived)::int AS archived
+      FROM days LEFT JOIN docs ON docs.day=days.day GROUP BY days.day ORDER BY days.day
+    `,[sid,unit,offset]);
+    res.setHeader("Cache-Control","private, no-store");
+    res.json({period,offset,days:result.rows});
+  }));
   app.get("/api/dukkan/stores/:storeId/report",safe(async(req,res)=>{
     if(res.locals.dukkanRole==="cashier")deny("Rapor yetkisi gerekiyor");
     const db=await ready();const sid=store(req);
