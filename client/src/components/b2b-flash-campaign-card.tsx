@@ -23,8 +23,8 @@ export function B2BFlashCampaignCard({
 }){
   const photo=productPhoto(product);
   const stock=!loggedIn||product.stock==null?null:Number(product.stock);
-  const limited=stock!==null&&Number.isFinite(stock)&&stock>0&&stock<=5;
-  const unavailable=stock!==null&&Number.isFinite(stock)&&stock<=0;
+  const limited=false;
+  const unavailable=product.allow_backorder!==true&&stock!==null&&Number.isFinite(stock)&&stock<=0;
   const price=money(product.price);
   const canShowPrice=loggedIn&&showPrice&&price!==null;
   const seller=product.marketplace||product.seller_slug
