@@ -2,13 +2,14 @@ import React,{useCallback,useEffect,useState} from "react";
 import * as SecureStore from "expo-secure-store";
 import {pickAiDocument} from "./ai-document";
 import {Image} from "react-native";
+import {productImageSource} from "./product-images";
 import {ProductThumbnail} from "./product-thumbnail";
 import {CariMovements} from "./cari-movements";
 import {login,availableStores,setStoreSession,clearStoreSession,list,summary,report,settings,add,setStatus,getSaleDocument,getEditableInvoice,importAiProducts,type AiDocumentSection,type StoreInfo} from "./remote-db";
 import {shareSalesInvoicePdf} from "./invoice-pdf";
 import {DUKKAN_THEME} from "./design-system";
 import {DukkanMobileHeader,DukkanDrawerNavigation,DukkanBottomNavigation,DukkanDashboardOverview,type DukkanTab} from "./dukkan-home";
-import {ActivityIndicator,Alert,Keyboard,InputAccessoryView,KeyboardAvoidingView,Platform,Pressable,SafeAreaView,ScrollView,StatusBar,StyleSheet,Text,TextInput,View} from "react-native";
+import {ActivityIndicator,Alert,Modal,Keyboard,InputAccessoryView,KeyboardAvoidingView,Platform,Pressable,SafeAreaView,ScrollView,StatusBar,StyleSheet,Text,TextInput,View} from "react-native";
 import {StatusBar as ExpoStatusBar} from "expo-status-bar";
 import {today,type Collection,type Form,type Line,type RecordRow} from "./local-db";
 
@@ -90,6 +91,8 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
  const [refresh,setRefresh]=useState(0);
  const [pdfBusy,setPdfBusy]=useState<number|null>(null);
  const [aiBusy,setAiBusy]=useState(false);
+ const [previewProduct,setPreviewProduct]=useState<RecordRow|null>(null);
+ const [previewFailed,setPreviewFailed]=useState(false);
  const [selectedParty,setSelectedParty]=useState<SelectedParty|null>(null);
  const openInvoicePdf=async(invoice:RecordRow)=>{
    const invoiceId=Number(invoice.id);
@@ -333,7 +336,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
           code:r.code?String(r.code):null});return;
       }
       if(canEditInvoice(r)){void editInvoice(r);return;}
-      if(tab==="products"){editProduct(r);return;}
+      if(tab==="products"){setPreviewFailed(false);setPreviewProduct(r);return;}
       if("status" in r&&tab==="instruments"&&String(r.status)==="pending")statusAction("instrument",r);
     }}
       key={String(r.id||i)} style={styles.row}>
@@ -345,11 +348,23 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
            <Text style={styles.pdfButtonText}>{pdfBusy===Number(r.id)?"Hazırlanıyor...":"↓ Satış PDF"}</Text>
           </Pressable>}
         {canEditInvoice(r)&&<Pressable disabled={busy} onPress={()=>void editInvoice(r)} style={styles.pdfButton}><Text style={styles.pdfButtonText}>Düzenle</Text></Pressable>}
+        {tab==="products"&&canManage&&<Pressable onPress={()=>editProduct(r)} style={styles.pdfButton}><Text style={styles.pdfButtonText}>Düzenle</Text></Pressable>}
         {r.status&&<Text style={styles.badge}>{val(r.status)}</Text>}</View></Pressable>)}
     {shown.length>250&&<Text style={styles.hint}>İlk 250 kayıt gösteriliyor. Arama ile filtreleyin.</Text>}
    </View>}
   </ScrollView>
   <DukkanBottomNavigation selected={tab} cashier={cashier} onChange={navigate}/>
+  <Modal visible={previewProduct!==null} animationType="fade" onRequestClose={()=>setPreviewProduct(null)} presentationStyle="fullScreen">
+   <SafeAreaView style={{flex:1,backgroundColor:"#ffffff"}}>
+    <View style={{flexDirection:"row",alignItems:"center",padding:18,gap:12}}>
+     <Text style={{flex:1,color:f.ink,fontSize:18,fontWeight:"700"}}>{String(previewProduct?.name||"Ürün görseli")}</Text>
+     <Pressable accessibilityLabel="Görseli kapat" onPress={()=>setPreviewProduct(null)} style={{padding:12}}><Text style={{fontSize:28,color:f.ink}}>×</Text></Pressable>
+    </View>
+    <View style={{flex:1,alignItems:"center",justifyContent:"center",padding:16}}>
+     {previewProduct&&!previewFailed&&productImageSource(previewProduct,session.store.id,session.token)?<Image source={productImageSource(previewProduct,session.store.id,session.token)!} resizeMode="contain" style={{width:"100%",height:"100%"}} onError={()=>setPreviewFailed(true)}/>:<Text style={styles.hint}>Ürün görseli bulunamadı veya yüklenemedi.</Text>}
+    </View>
+   </SafeAreaView>
+  </Modal>
   <CariMovements party={selectedParty} onClose={()=>setSelectedParty(null)}/>
   {formType&&<KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={styles.overlay}>
    <View style={styles.modal}><View style={styles.modalHead}><Text style={styles.modalTitle}>{formType==="invoiceEdit"?"Faturayı Düzenle":formType==="productEdit"?"Ürünü Düzenle":ACTIONS[tab].find(a=>a.kind===formType)?.label||"Yeni İşlem"}</Text><Pressable onPress={()=>setFormType(null)}><Text style={{fontSize:22,color:f.ink}}>×</Text></Pressable></View>
