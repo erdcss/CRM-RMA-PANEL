@@ -51,7 +51,8 @@ const SCHEMA = [
   "ALTER TABLE dukkan_parties ADD COLUMN IF NOT EXISTS special_code_3 TEXT",
   "ALTER TABLE dukkan_parties ADD COLUMN IF NOT EXISTS notes TEXT",
   "CREATE UNIQUE INDEX IF NOT EXISTS dukkan_parties_source_cari_unique ON dukkan_parties(store_id,source_cari_no) WHERE source_cari_no IS NOT NULL",
-  "CREATE TABLE IF NOT EXISTS dukkan_products (id BIGSERIAL PRIMARY KEY, store_id BIGINT NOT NULL REFERENCES dukkan_stores(id), sku TEXT NOT NULL, barcode TEXT, name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'adet', stock NUMERIC(16,3) NOT NULL DEFAULT 0 CHECK(stock>=0), purchase_price NUMERIC(18,2) NOT NULL DEFAULT 0, sale_price NUMERIC(18,2) NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(store_id,sku), UNIQUE(store_id,id))",
+  "CREATE TABLE IF NOT EXISTS dukkan_products (id BIGSERIAL PRIMARY KEY, store_id BIGINT NOT NULL REFERENCES dukkan_stores(id), sku TEXT NOT NULL, barcode TEXT, name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'adet', stock NUMERIC(16,3) NOT NULL DEFAULT 0, purchase_price NUMERIC(18,2) NOT NULL DEFAULT 0, sale_price NUMERIC(18,2) NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(store_id,sku), UNIQUE(store_id,id))",
+  "ALTER TABLE dukkan_products DROP CONSTRAINT IF EXISTS dukkan_products_stock_check",
   "ALTER TABLE dukkan_products ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ",
   "ALTER TABLE dukkan_products ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ",
   "CREATE INDEX IF NOT EXISTS dukkan_products_store_visibility_idx ON dukkan_products(store_id,archived_at,deleted_at)",
@@ -1927,8 +1928,8 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       const doc=inserted.rows[0];
       const sign=(p.kind==="purchase" || p.kind==="sale_return")?1:-1;
       for(const l of lines){
-        const updated=await c.query("UPDATE dukkan_products SET stock=stock+$3 WHERE store_id=$1 AND id=$2 AND deleted_at IS NULL AND archived_at IS NULL AND stock+$3>=0 RETURNING id",[sid,l.productId,sign*l.quantity]);
-        if(!updated.rowCount) throw Object.assign(new Error("Stok yetersiz veya ürün başka mağazaya ait: "+l.productId),{status:409});
+        const updated=await c.query("UPDATE dukkan_products SET stock=stock+$3 WHERE store_id=$1 AND id=$2 AND deleted_at IS NULL AND archived_at IS NULL AND ($4 OR $3>0 OR stock+$3>=0) RETURNING id",[sid,l.productId,sign*l.quantity,p.kind==="sale"]);
+        if(!updated.rowCount) throw Object.assign(new Error("Ürün erişilemiyor veya iade için stok yetersiz: "+l.productId),{status:409});
         await c.query("INSERT INTO dukkan_invoice_lines(invoice_id,product_id,quantity,unit_price,tax_rate,line_total) VALUES($1,$2,$3,$4,$5,$6)",[doc.id,l.productId,l.quantity,money(l.unitPrice),l.taxRate,l.total]);
         await c.query("INSERT INTO dukkan_stock_movements(store_id,product_id,delta,reason,invoice_id,created_by) VALUES($1,$2,$3,$4,$5,$6)",[sid,l.productId,sign*l.quantity,p.kind,doc.id,user(res)]);
       }
