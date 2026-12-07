@@ -39,7 +39,7 @@ export function B2BProductCard({
   const minBoxes = Math.max(1, Number(product.min_order_qty) || 1);
   const stock = Math.max(0, Number(product.stock) || 0);
   const soldOut = stock === 0;
-  const cannotOrder = loggedIn && stock < pack * minBoxes;
+  const cannotOrder = loggedIn && product.allow_backorder !== true && stock < pack * minBoxes;
   // Company-owned products have no seller_name in the catalog response.
   // Supplier names always come from their verified marketplace listing.
   const sellerName = product.marketplace || product.seller_slug
