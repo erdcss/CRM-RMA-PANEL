@@ -345,17 +345,21 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
       if(tab==="products"){setPreviewFailed(false);setPreviewProduct(r);return;}
       if("status" in r&&tab==="instruments"&&String(r.status)==="pending")statusAction("instrument",r);
     }}
-      key={String(r.id||i)} style={styles.row}>
+      key={String(r.id||i)} style={[styles.row,(tab==="invoices"||tab==="dashboard")&&{padding:14,alignItems:"flex-start",shadowOpacity:0.07,marginBottom:12}]}>
        {tab==="products"&&<ProductThumbnail item={r} storeId={session.store.id}
          token={session.token} size={62}/>}
-       <View style={{flex:1,marginLeft:tab==="products"?10:0}}><Text numberOfLines={2} style={styles.rowTitle}>{rowTitle(r)}</Text><Text numberOfLines={2} style={styles.rowNote}>{rowSubtitle(r)}</Text></View><View style={{alignItems:"flex-end",maxWidth:130}}><Text style={styles.rowAmount}>{rowAmount(r)}</Text>
+       <View style={{flex:1,minWidth:0,marginLeft:tab==="products"?10:0}}>{tab==="invoices"||tab==="dashboard"?<>
+         <View style={{alignSelf:"flex-start",backgroundColor:"#e1efff",borderRadius:8,paddingHorizontal:7,paddingVertical:5}}><Text style={{fontSize:12,fontWeight:"700",color:"#174e8b"}}>{rowTitle(r)}</Text></View>
+         <Text style={{fontSize:17,fontWeight:"800",color:f.ink,marginTop:9,lineHeight:22}}>{String(r.party_name||"Cari hesap")}</Text>
+         <Text style={[styles.rowNote,{fontSize:12}]}>{String(r.date||r.issued_at||r.created_at||"").slice(0,10).split("-").reverse().join(".")}</Text>
+        </>:<><Text numberOfLines={2} style={styles.rowTitle}>{rowTitle(r)}</Text><Text numberOfLines={2} style={styles.rowNote}>{rowSubtitle(r)}</Text></>}</View><View style={{alignItems:"flex-end",maxWidth:130}}><Text style={[styles.rowAmount,(tab==="invoices"||tab==="dashboard")&&{fontSize:18,fontWeight:"800",color:f.ink}]}>{rowAmount(r)}</Text>
         {(tab==="invoices"||tab==="dashboard")&&(["sale","sale_return"].includes(String(r.kind))||(["owner","manager","accountant"].includes(session.store.role)&&["purchase","purchase_return"].includes(String(r.kind))))&&
           <Pressable accessibilityRole="button" disabled={pdfBusy!==null} onPress={()=>void openInvoicePdf(r)} style={styles.pdfButton}>
-           <Text style={styles.pdfButtonText}>{pdfBusy===Number(r.id)?"Hazırlanıyor...":String(r.kind).startsWith("purchase")?"↓ Alış PDF":"↓ Satış PDF"}</Text>
+           <Text style={[styles.pdfButtonText,{fontSize:12,fontWeight:"700"}]}>{pdfBusy===Number(r.id)?"Hazırlanıyor...":String(r.kind).startsWith("purchase")?"↓ Alış PDF":"↓ Satış PDF"}</Text>
           </Pressable>}
-        {canEditInvoice(r)&&<Pressable disabled={busy} onPress={()=>void editInvoice(r)} style={styles.pdfButton}><Text style={styles.pdfButtonText}>Düzenle</Text></Pressable>}
+        {canEditInvoice(r)&&<Pressable disabled={busy} onPress={()=>void editInvoice(r)} style={styles.pdfButton}><Text style={[styles.pdfButtonText,{fontSize:12,fontWeight:"700"}]}>Düzenle</Text></Pressable>}
         {tab==="products"&&canManage&&<Pressable onPress={()=>editProduct(r)} style={styles.pdfButton}><Text style={styles.pdfButtonText}>Düzenle</Text></Pressable>}
-        {r.status&&<Text style={styles.badge}>{val(r.status)}</Text>}</View></Pressable>)}
+        {r.status&&<Text style={[styles.badge,r.status==="posted"&&{backgroundColor:"#e0f6e8",paddingHorizontal:7,paddingVertical:4,borderRadius:8}]}>{r.status==="posted"?"Kaydedildi":val(r.status)}</Text>}</View></Pressable>)}
     {shown.length>250&&<Text style={styles.hint}>İlk 250 kayıt gösteriliyor. Arama ile filtreleyin.</Text>}
    </View>}
   </ScrollView>
@@ -371,7 +375,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
     </View>
    </SafeAreaView>
   </Modal>
-  <CariMovements party={selectedParty} onClose={()=>setSelectedParty(null)}/>
+  <CariMovements party={selectedParty} onClose={()=>setSelectedParty(null)} banks={banks} onChanged={()=>setRefresh(x=>x+1)}/>
   {formType&&<KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={styles.overlay}>
    <View style={styles.modal}><View style={styles.modalHead}><Text style={styles.modalTitle}>{formType==="invoiceEdit"?"Faturayı Düzenle":formType==="productEdit"?"Ürünü Düzenle":ACTIONS[tab].find(a=>a.kind===formType)?.label||"Yeni İşlem"}</Text><Pressable onPress={()=>setFormType(null)}><Text style={{fontSize:22,color:f.ink}}>×</Text></Pressable></View>
     <ScrollView contentContainerStyle={{padding:20,paddingBottom:60}} keyboardShouldPersistTaps="always">
