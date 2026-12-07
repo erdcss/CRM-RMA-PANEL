@@ -6,7 +6,7 @@ export type EditableInvoiceLine = {
 export type SalesInvoiceRevision = {
   storeId:number; invoiceId:number; actorId:number; expectedRevision:number;
   action:"edit"|"delete";
-  payload?:{partyId:number;date?:string;kind:"sale"|"sale_return";lines:EditableInvoiceLine[];shippingType?:string};
+  payload?:{partyId:number;date?:string;kind:"sale"|"sale_return"|"purchase";lines:EditableInvoiceLine[];shippingType?:string};
 };
 const fail=(message:string,status=409):never=>{
   throw Object.assign(new Error(message),{status});
@@ -26,7 +26,7 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
   );
   if(!original.rowCount)fail("Bu mağazada fatura bulunamadı",404);
   const doc=original.rows[0];
-  if(!["sale","sale_return"].includes(doc.kind))fail("Yalnızca satış belgeleri değiştirilebilir",403);
+  if(!["sale","sale_return",...(action==="edit"?["purchase"]:[])].includes(doc.kind))fail("Yalnızca satış belgeleri değiştirilebilir",403);
   if(doc.status!=="posted")fail("Bu fatura daha önce silinmiş veya iptal edilmiş");
   if(Number(doc.revision)!==expectedRevision)
     fail("Fatura başka bir kullanıcı tarafından değiştirildi. Listeyi yenileyin.");
@@ -94,7 +94,7 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
       );
     }
     const debit=doc.kind==="sale"?grandTotal:0;
-    const credit=doc.kind==="sale_return"?grandTotal:0;
+    const credit=doc.kind==="sale_return"||doc.kind==="purchase"?grandTotal:0;
     await c.query(
       "INSERT INTO dukkan_cari_entries(store_id,party_id,debit,credit,description,invoice_id) VALUES($1,$2,$3,$4,$5,$6)",
       [storeId,data!.partyId,debit,credit,doc.kind+" "+doc.invoice_no,invoiceId]
