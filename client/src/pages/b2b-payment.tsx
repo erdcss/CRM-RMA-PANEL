@@ -144,7 +144,8 @@ async function loadCheckoutPreview(
   qty: number,
 ): Promise<CheckoutPreview> {
   if (cartMode) {
-    const adminItems = getB2BCart().map(item=>({productId:item.productId,quantity:item.quantity}));
+    // Send the requested quantities to authoritative server validation; stale local stock must not silently remove enabled backorders.
+    const adminItems = getB2BCart(true).map(item=>({productId:item.productId,quantity:item.quantity}));
     // Both web and iOS use the customer's account-scoped supplier selection.
     const supplierResponse=await fetch("/api/marketplace/cart",{credentials:"include",cache:"no-store"});
     if(!supplierResponse.ok)throw new Error("Sipariş listenizi doğrulayamadık. Yeniden deneyin.");
