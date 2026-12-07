@@ -10,6 +10,7 @@ export type MobileBranding = {
   b2b_mobile_header_tagline_image?: string | null;
   b2b_mobile_header_tagline_mode?: 'text' | 'image';
   b2b_mobile_splash?: string | null;
+  b2b_mobile_splash_release?: string | null;
   business_mobile_logo?: string | null;
   business_mobile_splash?: string | null;
   loaded?: boolean;
@@ -24,6 +25,7 @@ type MobileBrandingResponse = {
   headerTaglineImage?: string | null;
   headerTaglineMode?: 'text' | 'image';
   splash?: string | null;
+  splashRelease?: string | null;
   updatedAt?: number | null;
 };
 
@@ -81,6 +83,7 @@ async function fetchB2BBranding(): Promise<MobileBranding> {
       b2b_mobile_header_tagline_image: normalizeBrandAsset(branding.headerTaglineImage),
       b2b_mobile_header_tagline_mode: branding.headerTaglineMode === 'image' ? 'image' : 'text',
       b2b_mobile_splash: (()=>{const url=normalizeBrandAsset(branding.splash);return url&&!url.startsWith('data:')?url+(url.includes('?')?'&':'?')+'splashVersion='+encodeURIComponent(String(branding.updatedAt||Date.now())):url;})(),
+      b2b_mobile_splash_release: branding.splashRelease || null,
       loaded: true,
     };
   } finally {
