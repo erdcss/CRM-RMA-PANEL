@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Clock3, PackageCheck, Zap } from "lucide-react";
+import { Clock3, Zap } from "lucide-react";
 import { queryClient } from "@/lib/queryClient";
 
 export function formatTimedOfferRemaining(endAt: string, now: number): string {
@@ -16,7 +16,7 @@ export function formatTimedOfferRemaining(endAt: string, now: number): string {
 }
 
 export function B2BTimedOffer({
-  endAt, title, stock, unitsPerBox, compact = false,
+  endAt, title, compact = false,
 }: {
   endAt?: string | null; title?: string | null;
   stock?: number | null; unitsPerBox?: number | null; compact?: boolean;
@@ -38,16 +38,12 @@ export function B2BTimedOffer({
     void queryClient.invalidateQueries({ queryKey: ["/api/b2b/products"] });
   }, [expired]);
   if (!endAt || !Number.isFinite(end) || expired) return null;
-  const boxes = Math.floor(Math.max(0, Number(stock)||0) / Math.max(1, Number(unitsPerBox)||1));
   return <div role="status" aria-label="Süreli kampanya" className={compact
     ? "mt-2 rounded-lg border border-amber-400/25 bg-slate-950 px-2 py-2 text-[#FFCD00]"
     : "mt-3 rounded-xl border border-amber-400/30 bg-slate-950 p-3 text-[#FFCD00]"}>
     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] font-black">
       <span className="inline-flex items-center gap-1"><Zap size={13} fill="currentColor"/> {title || "SÜRELİ FIRSAT"}</span>
       <span className="inline-flex items-center gap-1 font-mono tabular-nums"><Clock3 size={13}/> {formatTimedOfferRemaining(endAt,now)}</span>
-    </div>
-    <div className="mt-1 flex items-center gap-1 text-[11px] font-bold text-white">
-      <PackageCheck size={13}/>{boxes} koli stokta kaldı
     </div>
   </div>;
 }
