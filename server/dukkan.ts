@@ -1,5 +1,5 @@
 import {dukkanStockDocumentGapsSql,reconcileMissingInvoiceStock} from "./dukkan-stock-reconciliation";
-import {dukkanPartyProductHistorySql} from "./dukkan-party-product-history";
+import {dukkanPartyProductHistorySql,dukkanPartyProductMovementsSql} from "./dukkan-party-product-history";
 import type { Express, Request, RequestHandler, Response, NextFunction } from "express";
 import { pool } from "./db";
 import {ensurePrivateProductSchema} from "./b2b-private-products";
@@ -1794,6 +1794,20 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     res.setHeader("Cache-Control","private,no-store");
     if(!history?.party||!history?.product)return res.status(404).json({error:"Cari veya ürün bu mağazada bulunamadı."});
     return res.json({...history,page:paging.page,totalPages:Math.max(1,Math.ceil(Number(history.summary.line_count)/pageSize))});
+  }));
+  // Read only: all posted movements for the selected store, party and product.
+  // Purchase history must never expose purchase prices to sales-only staff.
+  app.get("/api/dukkan/stores/:storeId/parties/:partyId/products/:productId/movements-history",safe(async(req,res)=>{
+    const sid=store(req),partyId=id.parse(req.params.partyId),productId=id.parse(req.params.productId);
+    const paging=z.object({page:z.coerce.number().int().min(1).max(100000).default(1)}).parse(req.query);
+    const canSeePurchases=["owner","manager","accountant"].includes(String(res.locals.dukkanRole));
+    const kinds=canSeePurchases?["sale","sale_return","purchase","purchase_return"]:["sale","sale_return"];
+    const pageSize=40,db=await ready();
+    const result=await db.query(dukkanPartyProductMovementsSql,[sid,partyId,productId,pageSize,(paging.page-1)*pageSize,kinds]);
+    const history=result.rows[0];
+    res.setHeader("Cache-Control","private,no-store");
+    if(!history?.party||!history?.product)return res.status(404).json({error:"Cari veya ürün bu mağazada bulunamadı."});
+    return res.json({...history,canSeePurchases,page:paging.page,totalPages:Math.max(1,Math.ceil(Number(history.summary.line_count)/pageSize))});
   }));
   app.get("/api/dukkan/stores/:storeId/stock-products/:productId/document-gaps",safe(async(req,res)=>{
     accountant(res);const sid=store(req),productId=id.parse(req.params.productId),db=await ready();
