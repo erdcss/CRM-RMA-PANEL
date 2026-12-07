@@ -8,7 +8,7 @@ import {CariMovements} from "./cari-movements";
 import {login,availableStores,setStoreSession,clearStoreSession,list,summary,report,settings,add,setStatus,getSaleDocument,getEditableInvoice,importAiProducts,type AiDocumentSection,type StoreInfo} from "./remote-db";
 import {shareSalesInvoicePdf} from "./invoice-pdf";
 import {DUKKAN_THEME} from "./design-system";
-import {DukkanMobileHeader,DukkanDrawerNavigation,DukkanBottomNavigation,DukkanDashboardOverview,type DukkanTab} from "./dukkan-home";
+import {DukkanMobileHeader,DukkanDrawerNavigation,DukkanBottomNavigation,DukkanDashboardOverview,invoiceSections,type InvoiceFilter,type DukkanTab} from "./dukkan-home";
 import {ActivityIndicator,Alert,Modal,Keyboard,InputAccessoryView,KeyboardAvoidingView,Platform,Pressable,SafeAreaView,ScrollView,StatusBar,StyleSheet,Text,TextInput,View} from "react-native";
 import {StatusBar as ExpoStatusBar} from "expo-status-bar";
 import {today,type Collection,type Form,type Line,type RecordRow} from "./local-db";
@@ -72,6 +72,7 @@ function SearchPicker({rows,value,onSelect,placeholder,describe,searchFields}:{r
 
 function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()=>void;onSwitch:(store:StoreInfo)=>void}){
  const [tab,setTab]=useState<Tab>("dashboard");
+ const [invoiceFilter,setInvoiceFilter]=useState<InvoiceFilter>("all");
  const [drawerOpen,setDrawerOpen]=useState(false);
  const [records,setRecords]=useState<RecordRow[]>([]);
  const [parties,setParties]=useState<RecordRow[]>([]);
@@ -131,7 +132,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
   if(["invoice","order","payment","instrument"].includes(kind)&&parties.length===0)return Alert.alert("Önce cari hesap ekleyin","Bu işlem için cari hesap gerekiyor.");
   setFormType(kind);
   const defaults:Record<string,Form>={
-   invoice:{kind:"sale",date:today()},order:{kind:"sale",date:today()},product:{unit:"Adet",purchase:"0",sale:"0"},
+   invoice:{kind:tab==="invoices"&&invoiceFilter!=="all"&&session.store.role!=="cashier"?invoiceFilter:"sale",date:today()},order:{kind:"sale",date:today()},product:{unit:"Adet",purchase:"0",sale:"0"},
    party:{kind:"customer"},stock:{direction:"increase",qty:"1"},
    payment:{kind:"collection",method:"cash",date:today()},
    cashMovement:{direction:"in"},bankMovement:{direction:"in"},instrument:{kind:"cheque",direction:"received",dueDate:today()},
@@ -179,6 +180,9 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
   finally{setAiBusy(false);}
  };
  const startAi=()=>{
+  if(tab==="invoices"&&invoiceFilter==="sale")return void analyzeAi("sales");
+  if(tab==="invoices"&&invoiceFilter==="purchase"&&session.store.role!=="cashier")return void analyzeAi("purchases");
+  if(tab==="invoices"&&session.store.role==="cashier")return void analyzeAi("sales");
   if(tab==="invoices")return Alert.alert("Belge Türü","Belgeyi hangi bölüme aktaralım?",[
    {text:"Satış",onPress:()=>void analyzeAi("sales")},
    {text:"Satın Alma",onPress:()=>void analyzeAi("purchases")},
@@ -222,7 +226,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
  };
  const doExport=async()=>Alert.alert("Merkezi kayıtlar","Kayıtlar yetkili mağazanın sunucusunda tutulur. Eski yerel SQLite yedekleri otomatik aktarılmaz.");
  const doImport=async()=>Alert.alert("Yedek aktarımı","Eski mobil/Windows SQLite yedeğini saklayın. Doğrulanmış aktarım tamamlanmadan kayıtlar merkezi sisteme yüklenmez.");
- const shown=records.filter(r=>!filter||Object.values(r).some(v=>String(v??"").toLocaleLowerCase("tr-TR").includes(filter.toLocaleLowerCase("tr-TR"))));
+ const shown=records.filter(r=>(tab!=="invoices"||invoiceFilter==="all"||String(r.kind)===invoiceFilter)&&(!filter||Object.values(r).some(v=>String(v??"").toLocaleLowerCase("tr-TR").includes(filter.toLocaleLowerCase("tr-TR")))));
  const rowTitle=(r:RecordRow)=>{
   if(tab==="dashboard"||tab==="invoices")return String(r.number)+" · "+val(r.kind);
   if(tab==="products")return String(r.name);
@@ -252,7 +256,8 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
  const visibleActions=(selected:Tab)=>!isWriter?[]:ACTIONS[selected].filter(a=>!["settings","cashMovement"].includes(a.kind)&&(!cashier||!["product","stock","bank","bankMovement","instrument"].includes(a.kind))&&(!["product","stock"].includes(a.kind)||canManage));
  const editProduct=(item:RecordRow)=>{if(!canManage)return;setData({id:item.id,code:item.code,name:item.name,barcode:item.barcode,unit:item.unit,purchase:Number(item.purchase_cents)/100,sale:Number(item.sale_cents)/100});setFormType("productEdit");};
  const navigate=(destination:Tab)=>{if(!visibleTabs.some(item=>item.key===destination))return;
-   setTab(destination);setFilter("");setFormType(null);};
+   setTab(destination);setInvoiceFilter("all");setFilter("");setFormType(null);};
+ const selectInvoiceSection=(kind:InvoiceFilter)=>{if(session.store.role==="cashier"&&kind.startsWith("purchase"))return;setTab("invoices");setInvoiceFilter(kind);setFilter("");setFormType(null);};
  const confirmLogout=()=>Alert.alert("Çıkış Yap","Çalışkan Dükkan hesabından çıkış yapmak istiyor musunuz?",[
    {text:"Vazgeç",style:"cancel"},{text:"Çıkış Yap",style:"destructive",onPress:onLogout}
  ]);
@@ -296,9 +301,10 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
   <View style={{flex:1,backgroundColor:"#f2f6fc"}}>
   <DukkanMobileHeader company={company} username={session.user.username} role={session.store.role}
     online={error===""} stores={session.stores} storeId={session.store.id} onSwitch={onSwitch} onLogout={confirmLogout} onMenuPress={()=>setDrawerOpen(true)}/>
-  <DukkanDrawerNavigation visible={drawerOpen} tabs={visibleTabs} selected={tab} onChange={navigate} onClose={()=>setDrawerOpen(false)}/>
-  <ScrollView key={tab+session.store.id} style={styles.content} contentContainerStyle={styles.contentInner} keyboardShouldPersistTaps="handled">
-   {tab!=="dashboard"&&<View style={styles.pageHead}><Text style={styles.pageTitle}>{TABS.find(x=>x.key===tab)?.title}</Text><Text style={styles.pageNote}>{tab==="settings"?"Güvenli hesap ve merkezi veri yönetimi":"Mağazanızın güncel kayıtları"}</Text></View>}
+  <DukkanDrawerNavigation visible={drawerOpen} tabs={visibleTabs} selected={tab} onChange={navigate} onClose={()=>setDrawerOpen(false)} invoiceFilter={invoiceFilter} onInvoiceChange={selectInvoiceSection} cashier={cashier}/>
+  <ScrollView key={tab+invoiceFilter+session.store.id} style={styles.content} contentContainerStyle={styles.contentInner} keyboardShouldPersistTaps="handled">
+   {tab!=="dashboard"&&<View style={styles.pageHead}><Text style={styles.pageTitle}>{tab==="invoices"&&invoiceFilter!=="all"?invoiceSections.find(x=>x.key===invoiceFilter)?.title:TABS.find(x=>x.key===tab)?.title}</Text><Text style={styles.pageNote}>{tab==="settings"?"Güvenli hesap ve merkezi veri yönetimi":"Mağazanızın güncel kayıtları"}</Text></View>}
+   {tab==="invoices"&&<ScrollView horizontal showsHorizontalScrollIndicator={false} style={{flexGrow:0,marginBottom:12}}>{[{key:"all" as InvoiceFilter,title:"Tümü"},...invoiceSections.filter(x=>!cashier||!x.key.startsWith("purchase"))].map(x=><Pressable key={x.key} onPress={()=>selectInvoiceSection(x.key)} style={[styles.chip,invoiceFilter===x.key?styles.chipActive:null]}><Text style={{fontSize:12,color:invoiceFilter===x.key?"white":f.ink}}>{x.title}</Text></Pressable>)}</ScrollView>}
    {error!==""&&<Text style={styles.error}>{error}</Text>}
    {!ready?<ActivityIndicator color={f.ink} size="large"/>:null}
    {tab==="dashboard"&&<>
@@ -315,13 +321,13 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
     <Pressable disabled={busy} style={[styles.secondary,{marginVertical:8}]} onPress={doImport}><Text style={styles.secondaryText}>Eski Yedekler Hakkında</Text></Pressable>
     <Text style={styles.hint}>Önemli: Eski çevrimdışı SQLite kayıtları sunucuya otomatik aktarılmaz; yerel yedeklerinizi koruyun.</Text></View>
     <View style={styles.card}><Text style={styles.groupTitle}>Dahili Muhasebe Uyarısı</Text><Text style={styles.hint}>e-Fatura/e-Arşiv oluşturma ve GİB'e gönderim yoktur. Resmî muhasebe belgesi olarak kullanmayın.</Text></View></View>}
-   {["invoices","products","movements","parties","instruments"].includes(tab)&&
+   {["invoices","products","movements","parties","instruments"].includes(tab)&&!(tab==="invoices"&&invoiceFilter.endsWith("_return"))&&
       (!cashier||["invoices","parties"].includes(tab))&&(!["products","movements"].includes(tab)||canManage)&&
       <Pressable disabled={aiBusy} onPress={startAi} style={[styles.secondary,{marginBottom:13}]}>
        <Text style={styles.secondaryText}>{aiBusy?"Belge analiz ediliyor...":"AI ile Belge İçe Aktar (PDF / Fotoğraf)"}</Text>
       </Pressable>}
     {tab!=="dashboard"&&visibleActions(tab).length>0&&<ScrollView horizontal style={{flexGrow:0,marginBottom:17}} showsHorizontalScrollIndicator={false}>
-    {visibleActions(tab).map(x=><Pressable key={x.kind} onPress={()=>open(x.kind)} style={styles.primary}><Text style={styles.primaryText}>＋ {x.label}</Text></Pressable>)}
+    {visibleActions(tab).map(x=><Pressable key={x.kind} onPress={()=>open(x.kind)} style={styles.primary}><Text style={styles.primaryText}>＋ {tab==="invoices"&&invoiceFilter!=="all"?("Yeni "+(LABEL[invoiceFilter]||"Fatura")):x.label}</Text></Pressable>)}
    </ScrollView>}
    {!["settings","report"].includes(tab)&&<View>
     {tab!=="dashboard"&&<TextInput placeholder="Kayıtlarda ara..." placeholderTextColor={f.muted} value={filter} onChangeText={setFilter} style={[styles.input,{marginBottom:14}]}/>}
