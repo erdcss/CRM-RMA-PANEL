@@ -51,6 +51,24 @@ const ACTIONS:Record<Tab,{kind:string;label:string}[]>={
 };
 const LABELS:Record<string,string>={invoices:"Fatura",products:"Ürün",movements:"Stok",parties:"Cari",ledger:"Cari Hareket",orders:"Sipariş",banks:"Banka",cash_movements:"Kasa",payments:"Ödeme",instruments:"Evrak"};
 function moneyStyle(n:number){return n<0?{color:"#bd524e"}:{color:f.green};}
+
+function SearchPicker({rows,value,onSelect,placeholder,describe,searchFields}:{rows:RecordRow[];value:string;onSelect:(row:RecordRow)=>void;placeholder:string;describe:(row:RecordRow)=>string;searchFields:string[]}){
+ const [query,setQuery]=useState("");
+ const [expanded,setExpanded]=useState(!value);
+ const normalize=(v:unknown)=>String(v??"").toLocaleLowerCase("tr-TR").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ı/g,"i");
+ const selected=rows.find(row=>String(row.id)===value);
+ const matches=rows.filter(row=>normalize(query).trim().split(/\s+/).every(word=>searchFields.some(key=>normalize(row[key]).includes(word))));
+ return <View>
+  {selected&&!expanded?<Pressable style={styles.secondary} onPress={()=>{setQuery("");setExpanded(true);}}><Text style={styles.secondaryText}>{selected.name} · Değiştir</Text></Pressable>:<>
+   <TextInput style={styles.input} value={query} onChangeText={setQuery} placeholder={placeholder} placeholderTextColor="#97a4b5" autoCorrect={false} autoCapitalize="none"/>
+   {matches.slice(0,20).map(row=><Pressable key={String(row.id)} accessibilityRole="button" onPress={()=>{onSelect(row);setQuery("");setExpanded(false);}} style={{padding:12,borderBottomWidth:1,borderBottomColor:f.border}}><Text style={{color:f.ink,fontWeight:"600"}}>{row.name}</Text><Text style={styles.hint}>{describe(row)}</Text></Pressable>)}
+   {!matches.length&&<Text style={styles.hint}>Sonuç bulunamadı.</Text>}
+   {matches.length>20&&<Text style={styles.hint}>İlk 20 sonuç. Aramayı daraltın.</Text>}
+   {selected&&<Pressable onPress={()=>setExpanded(false)}><Text style={styles.secondaryText}>Vazgeç</Text></Pressable>}
+  </>}
+ </View>;
+}
+
 function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()=>void;onSwitch:(store:StoreInfo)=>void}){
  const [tab,setTab]=useState<Tab>("dashboard");
  const [drawerOpen,setDrawerOpen]=useState(false);
@@ -234,7 +252,9 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
  const lineTotal=lines.reduce((a,l)=>a+(Number(l.qty)||0)*(Number(l.price)||0)*(1+(Number(l.vat)||0)/100),0);
  const fieldView=(field:Field)=><View key={field.key} style={styles.field}>
   <Text style={styles.label}>{field.label}{field.required?" *":""}</Text>
-  {["choice","party","product","bank"].includes(field.kind||"")?
+  {field.kind==="party"&&["invoice","order"].includes(formType||"")?
+   <SearchPicker rows={parties} value={String(data[field.key]||"")} onSelect={row=>push(field.key,String(row.id))} placeholder="Müşteri veya tedarikçi ara..." searchFields={["name","code","phone","source_cari_no"]} describe={row=>[row.code,row.phone].filter(Boolean).join(" · ")}/>:
+   ["choice","party","product","bank"].includes(field.kind||"")?
    <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} style={{flexGrow:0}}>
     {fieldOptions(field).map(opt=><Pressable key={opt.id} onPress={()=>push(field.key,opt.id)} style={[styles.chip,String(data[field.key]||"")===opt.id?styles.chipActive:null]}><Text style={{fontSize:12,color:String(data[field.key]||"")===opt.id?"white":f.ink}}>{opt.name}</Text></Pressable>)}
     {fieldOptions(field).length===0&&<Text style={styles.hint}>Önce ilgili kartı oluşturun.</Text>}
@@ -249,11 +269,8 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
         storeId={session.store.id} token={session.token} size={48}/>}
     <Text style={styles.label}>Ürün {i+1}</Text>
   </View>
-  <ScrollView horizontal style={{flexGrow:0}} showsHorizontalScrollIndicator={false}>
-   {products.map(p=><Pressable key={String(p.id)} style={[styles.chip,String(line.productId)===String(p.id)?styles.chipActive:null]} onPress={()=>{
-    setLines(x=>x.map((v,n)=>n!==i?v:{...v,productId:String(p.id),price:String(Number(["purchase","purchase_return"].includes(data.kind)?p.purchase_cents:p.sale_cents)/100)}));
-   }}><Text style={{fontSize:12,color:String(line.productId)===String(p.id)?"white":f.ink}}>{p.name}</Text></Pressable>)}
-  </ScrollView>
+  <SearchPicker key={String(line.productId)} rows={products} value={String(line.productId)} placeholder="Ürün adı, stok kodu veya barkod ara..." searchFields={["name","code","barcode"]} describe={p=>[p.code,p.barcode,"Stok: "+qty(p.stock_milli)].filter(Boolean).join(" · ")} onSelect={p=>setLines(x=>x.map((v,n)=>n!==i?v:{...v,productId:String(p.id),price:String(Number(["purchase","purchase_return"].includes(data.kind)?p.purchase_cents:p.sale_cents)/100)}))}/>
+
   <View style={styles.lineInputRow}>{(["qty","price","vat"] as const).map(key=><View key={key} style={{flex:1}}>
     <Text style={styles.smallLabel}>{key==="qty"?"Adet":key==="price"?"Fiyat TL":"KDV %"}</Text>
     <TextInput style={styles.input} value={String(line[key])} keyboardType="decimal-pad" onChangeText={txt=>setLines(x=>x.map((v,n)=>n===i?{...v,[key]:txt}:v))}/>
@@ -323,7 +340,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
   <CariMovements party={selectedParty} onClose={()=>setSelectedParty(null)}/>
   {formType&&<KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={styles.overlay}>
    <View style={styles.modal}><View style={styles.modalHead}><Text style={styles.modalTitle}>{formType==="productEdit"?"Ürünü Düzenle":ACTIONS[tab].find(a=>a.kind===formType)?.label||"Yeni İşlem"}</Text><Pressable onPress={()=>setFormType(null)}><Text style={{fontSize:22,color:f.ink}}>×</Text></Pressable></View>
-    <ScrollView contentContainerStyle={{padding:20,paddingBottom:35}} keyboardShouldPersistTaps="always">
+    <ScrollView contentContainerStyle={{padding:20,paddingBottom:60}} keyboardShouldPersistTaps="always">
      {formType==="invoice"&&<Text style={styles.hint}>Fatura numarası kayıtta otomatik atanacaktır (14 haneli).</Text>}
       {(FIELDS[formType]||[]).filter(field=>!(formType==="payment"&&field.key==="bankId"&&data.method!=="bank")).map(fieldView)}
      {["invoice","order"].includes(formType)&&<View>
