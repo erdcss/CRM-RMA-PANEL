@@ -52,3 +52,11 @@ SELECT (SELECT row_to_json(t) FROM target t) AS product,
   COALESCE((SELECT json_agg(p) FROM page p),'[]'::json) AS rows,
   COALESCE((SELECT json_agg(u) FROM (SELECT unit,SUM(quantity)::text AS quantity FROM history GROUP BY unit ORDER BY unit) u),'[]'::json) AS units
 `;
+
+/** Complete invoice movements; caller restricts allowed transaction kinds by role. */
+export const dukkanPartyProductMovementsSql = dukkanPartyProductHistorySql
+  .replace("p.unit, l.tax_rate","p.unit, l.tax_rate, i.kind AS kind")
+  .replace("l.unit, NULL::numeric","l.unit, NULL::numeric, ie.kind AS kind")
+  .replace("i.kind='sale'","i.kind=ANY($6::text[])")
+  .replace("ie.kind='sale'","ie.kind=ANY($6::text[])")
+  .replace("unit,tax_rate::text","unit,tax_rate::text,kind");
