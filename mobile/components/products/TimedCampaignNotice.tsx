@@ -15,7 +15,7 @@ export function timedCampaignRemaining(endAt: string, now: number) {
 }
 
 export function TimedCampaignNotice({
-  endAt, title, stock, unitsPerBox, compact = false, onExpire,
+  endAt, title, compact = false, onExpire,
 }:{
   endAt?:string|null;title?:string|null;stock?:number|null;
   unitsPerBox?:number|null;compact?:boolean;onExpire?:()=>void;
@@ -36,7 +36,6 @@ export function TimedCampaignNotice({
     onExpire?.();
   },[expired,onExpire]);
   if(!endAt||!Number.isFinite(until)||expired)return null;
-  const boxes=Math.floor(Math.max(0,Number(stock)||0)/Math.max(1,Number(unitsPerBox)||1));
   return <View accessibilityLabel="Süreli kampanya" style={{
     marginTop:compact?7:11,paddingHorizontal:compact?9:13,paddingVertical:compact?8:12,
     backgroundColor:'#111827',borderRadius:11,borderWidth:1,borderColor:'#EAB308',
@@ -54,12 +53,6 @@ export function TimedCampaignNotice({
           {timedCampaignRemaining(endAt,now)}
         </Text>
       </View>
-    </View>
-    <View style={{marginTop:4,flexDirection:'row',gap:5,alignItems:'center'}}>
-      <Ionicons name="cube-outline" size={13} color="#FFFFFF"/>
-      <Text style={{color:'#FFFFFF',fontWeight:'700',fontSize:compact?10:12}}>
-        Kalan stok: {boxes} koli
-      </Text>
     </View>
   </View>;
 }
