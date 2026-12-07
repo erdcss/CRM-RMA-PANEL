@@ -10,6 +10,7 @@ export type B2BCartItem = {
   minOrderQty: number; // minimum box count
   unitsPerBox: number;
   stock: number; // stock in individual units
+  allowBackorder?: boolean;
 };
 
 const STORAGE_KEY = "caliskan-b2b-order-draft-v2";
@@ -50,8 +51,8 @@ function syncCustomerCart(items:B2BCartItem[],ownedOnly=false){
   void cartSyncQueue.catch(error=>console.warn("B2B cart tracking unavailable",error));
 }
 
-function maxBoxes(item: Pick<B2BCartItem, "stock" | "unitsPerBox">) {
-  return Math.max(0, Math.floor(item.stock / Math.max(1, item.unitsPerBox)));
+export function maxBoxes(item: Pick<B2BCartItem, "stock" | "unitsPerBox" | "minOrderQty" | "allowBackorder">) {
+  return item.allowBackorder ? Math.max(item.minOrderQty,10000) : Math.max(0, Math.floor(item.stock / Math.max(1, item.unitsPerBox)));
 }
 
 function normalize(items: unknown): B2BCartItem[] {
@@ -67,7 +68,8 @@ function normalize(items: unknown): B2BCartItem[] {
     const stock = Math.max(0, Number(value.stock || 0));
     const unitsPerBox = Math.max(1, Number(value.unitsPerBox || 1));
     const minOrderQty = Math.max(1, Number(value.minOrderQty || 1));
-    const availableBoxes = Math.max(0, Math.floor(stock / unitsPerBox));
+    const allowBackorder=value.allowBackorder===true&&!productId.startsWith("mp-");
+    const availableBoxes = maxBoxes({stock,unitsPerBox,minOrderQty,allowBackorder});
     const requested = Math.max(minOrderQty, Number(value.quantity || minOrderQty));
     const quantity = Math.min(availableBoxes, requested);
 
@@ -90,7 +92,7 @@ function normalize(items: unknown): B2BCartItem[] {
       quantity,
       minOrderQty,
       unitsPerBox,
-      stock,
+      stock,allowBackorder,
     });
   }
 
