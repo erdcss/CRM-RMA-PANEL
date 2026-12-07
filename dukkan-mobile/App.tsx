@@ -8,7 +8,7 @@ import {login,availableStores,setStoreSession,clearStoreSession,list,summary,rep
 import {shareSalesInvoicePdf} from "./invoice-pdf";
 import {DUKKAN_THEME} from "./design-system";
 import {DukkanMobileHeader,DukkanDrawerNavigation,DukkanBottomNavigation,DukkanDashboardOverview,type DukkanTab} from "./dukkan-home";
-import {ActivityIndicator,Alert,KeyboardAvoidingView,Platform,Pressable,SafeAreaView,ScrollView,StatusBar,StyleSheet,Text,TextInput,View} from "react-native";
+import {ActivityIndicator,Alert,Keyboard,InputAccessoryView,KeyboardAvoidingView,Platform,Pressable,SafeAreaView,ScrollView,StatusBar,StyleSheet,Text,TextInput,View} from "react-native";
 import {StatusBar as ExpoStatusBar} from "expo-status-bar";
 import {today,type Collection,type Form,type Line,type RecordRow} from "./local-db";
 
@@ -60,8 +60,8 @@ function SearchPicker({rows,value,onSelect,placeholder,describe,searchFields}:{r
  const matches=rows.filter(row=>normalize(query).trim().split(/\s+/).every(word=>searchFields.some(key=>normalize(row[key]).includes(word))));
  return <View>
   {selected&&!expanded?<Pressable style={styles.secondary} onPress={()=>{setQuery("");setExpanded(true);}}><Text style={styles.secondaryText}>{selected.name} · Değiştir</Text></Pressable>:<>
-   <TextInput style={styles.input} value={query} onChangeText={setQuery} placeholder={placeholder} placeholderTextColor="#97a4b5" autoCorrect={false} autoCapitalize="none"/>
-   {matches.slice(0,20).map(row=><Pressable key={String(row.id)} accessibilityRole="button" onPress={()=>{onSelect(row);setQuery("");setExpanded(false);}} style={{padding:12,borderBottomWidth:1,borderBottomColor:f.border}}><Text style={{color:f.ink,fontWeight:"600"}}>{row.name}</Text><Text style={styles.hint}>{describe(row)}</Text></Pressable>)}
+   <TextInput style={styles.input} value={query} onChangeText={setQuery} returnKeyType="done" onSubmitEditing={()=>Keyboard.dismiss()} placeholder={placeholder} placeholderTextColor="#97a4b5" autoCorrect={false} autoCapitalize="none"/>
+   {matches.slice(0,20).map(row=><Pressable key={String(row.id)} accessibilityRole="button" onPress={()=>{onSelect(row);Keyboard.dismiss();setQuery("");setExpanded(false);}} style={{padding:12,borderBottomWidth:1,borderBottomColor:f.border}}><Text style={{color:f.ink,fontWeight:"600"}}>{row.name}</Text><Text style={styles.hint}>{describe(row)}</Text></Pressable>)}
    {!matches.length&&<Text style={styles.hint}>Sonuç bulunamadı.</Text>}
    {matches.length>20&&<Text style={styles.hint}>İlk 20 sonuç. Aramayı daraltın.</Text>}
    {selected&&<Pressable onPress={()=>setExpanded(false)}><Text style={styles.secondaryText}>Vazgeç</Text></Pressable>}
@@ -273,7 +273,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
 
   <View style={styles.lineInputRow}>{(["qty","price","vat"] as const).map(key=><View key={key} style={{flex:1}}>
     <Text style={styles.smallLabel}>{key==="qty"?"Adet":key==="price"?"Fiyat TL":"KDV %"}</Text>
-    <TextInput style={styles.input} value={String(line[key])} keyboardType="decimal-pad" onChangeText={txt=>setLines(x=>x.map((v,n)=>n===i?{...v,[key]:txt}:v))}/>
+    <TextInput style={styles.input} value={String(line[key])} keyboardType="decimal-pad" returnKeyType="done" onSubmitEditing={()=>Keyboard.dismiss()} inputAccessoryViewID={Platform.OS==="ios"?"invoiceNumericDone":undefined} onChangeText={txt=>setLines(x=>x.map((v,n)=>n===i?{...v,[key]:txt}:v))}/>
    </View>)}
   </View>
   {lines.length>1&&<Pressable onPress={()=>setLines(x=>x.filter((_,n)=>n!==i))}><Text style={{color:"#b24a53",fontWeight:"500",marginTop:8}}>Satırı Kaldır</Text></Pressable>}
@@ -351,6 +351,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
       </View>}
      <Pressable disabled={busy} style={styles.primary} onPress={submit}><Text style={styles.primaryText}>{busy?"Kaydediliyor...":"İşlemi Kaydet"}</Text></Pressable>
     </ScrollView>
+    {Platform.OS==="ios"&&<InputAccessoryView nativeID="invoiceNumericDone"><View style={{backgroundColor:f.white,padding:10,alignItems:"flex-end"}}><Pressable onPress={()=>Keyboard.dismiss()}><Text style={{color:f.blue,fontWeight:"700",padding:8}}>Bitti</Text></Pressable></View></InputAccessoryView>}
    </View>
   </KeyboardAvoidingView>}
   </View>
