@@ -37,6 +37,7 @@ function AppContent() {
   const { mode } = useAppearance();
   const [minimumSplashFinished, setMinimumSplashFinished] = useState(false);
   const [startupSplash,setStartupSplash]=useState<string|null|undefined>(undefined);
+  const [startupBundledSplash,setStartupBundledSplash]=useState(false);
   const [imageFailed,setImageFailed]=useState(false);
   const [startupFinished,setStartupFinished]=useState(false);
   const [paintedSplashUrl, setPaintedSplashUrl] = useState<string | null>(null);
@@ -116,8 +117,11 @@ function AppContent() {
   // Freeze one fresh branding result for this launch; a later refresh cannot
   // replace a visible splash or reopen it after navigation.
   useEffect(()=>{
-    if(branding.loaded&&startupSplash===undefined)setStartupSplash(branding.b2b_mobile_splash||null);
-  },[branding.loaded,branding.b2b_mobile_splash,startupSplash]);
+    if(branding.loaded&&startupSplash===undefined){
+      setStartupBundledSplash(branding.b2b_mobile_splash_release==='thermos-20261208'&&Boolean(branding.b2b_mobile_splash));
+      setStartupSplash(branding.b2b_mobile_splash||null);
+    }
+  },[branding.loaded,branding.b2b_mobile_splash,branding.b2b_mobile_splash_release,startupSplash]);
   useEffect(()=>{
     if(!startupSplash||paintedSplashUrl||imageFailed)return;
     const timer=setTimeout(()=>setImageFailed(true),7000);
@@ -207,7 +211,7 @@ function AppContent() {
           {liveSplashUrl && !imageFailed ? (
             <ImageBackground
               key={liveSplashUrl}
-              source={{ uri: liveSplashUrl, cache: 'reload' }}
+              source={startupBundledSplash ? require('../assets/thermos-collection-splash.png') : { uri: liveSplashUrl, cache: 'reload' }}
               resizeMode="cover"
               style={StyleSheet.absoluteFillObject}
               onError={()=>setImageFailed(true)}
