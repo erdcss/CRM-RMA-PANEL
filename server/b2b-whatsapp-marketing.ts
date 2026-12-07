@@ -42,6 +42,7 @@ export async function ensureMarketingSchema(){
     "language TEXT NOT NULL DEFAULT 'tr',segment TEXT NOT NULL,",
     "status TEXT NOT NULL DEFAULT 'draft',created_at TIMESTAMPTZ NOT NULL DEFAULT now(),",
     "launched_at TIMESTAMPTZ,cancelled_at TIMESTAMPTZ);",
+    "ALTER TABLE b2b_wa_marketing_campaigns ADD COLUMN IF NOT EXISTS selected_user_ids INTEGER[];",
     "CREATE TABLE IF NOT EXISTS b2b_wa_marketing_deliveries(",
     "id BIGSERIAL PRIMARY KEY,campaign_id BIGINT REFERENCES b2b_wa_marketing_campaigns(id),",
     "user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,",
@@ -123,12 +124,13 @@ export async function processMarketingQueue(){
         // Recheck before every send, including campaign cancellation and opt-out.
         const allowed=await pool.query([
           "SELECT c.opted_in,",
-          "(d.kind='welcome' OR k.status='running') AS campaign_allowed,",
+          "(d.kind='welcome' OR (k.status='running' AND (k.segment<>'selected' OR (u.role='b2b_customer' AND u.application_status='approved' AND u.is_active=1 AND regexp_replace(coalesce(u.phone,''),'[^0-9]','','g')=d.phone)))) AS campaign_allowed,",
           "COALESCE(k.template_name,$2) AS template_name,",
           "COALESCE(k.language,'tr') AS template_language",
           "FROM b2b_wa_marketing_deliveries d",
           "LEFT JOIN b2b_wa_marketing_campaigns k ON k.id=d.campaign_id",
           "JOIN b2b_wa_marketing_consent c ON c.user_id=d.user_id",
+          "JOIN users u ON u.id=d.user_id",
           "WHERE d.id=$1"
         ].join(" "),[row.id,(process.env.WHATSAPP_MARKETING_WELCOME_TEMPLATE||"").trim()]);
         if(!await automationEnabled(row.kind==="welcome"?"marketing_welcome":"bulk")){await pool.query("UPDATE b2b_wa_marketing_deliveries SET status='pending',updated_at=now() WHERE id=$1",[row.id]);continue;}
@@ -213,6 +215,18 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
     }catch(error){console.error("WhatsApp marketing webhook error",error);return res.sendStatus(500);}
   });
   const base="/api/admin/b2b-whatsapp-marketing";
+  app.get(base+"/customers",requireAdmin,async(_req,res)=>{
+    res.setHeader("Cache-Control","private, no-store");
+    try{
+      await ensureMarketingSchema();
+      const result=await pool!.query(`SELECT u.id,u.company_name,u.first_name,u.last_name,u.company_category,u.phone,u.email,u.application_status,
+        COALESCE(c.opted_in,FALSE) AS opted_in, COALESCE((u.role='b2b_customer' AND u.application_status='approved' AND u.is_active=1 AND c.opted_in=TRUE AND COALESCE(u.company_name,'') NOT IN ('Çalışkan B2B - Apple İnceleme','Çalışkan B2B - Google Play İnceleme') AND regexp_replace(coalesce(u.phone,''),'[^0-9]','','g') ~ '^905[0-9]{9}$'),FALSE) AS sendable
+        FROM users u LEFT JOIN b2b_wa_marketing_consent c ON c.user_id=u.id
+        WHERE u.role='b2b_customer' AND COALESCE(u.company_name,'') NOT IN ('Çalışkan B2B - Apple İnceleme','Çalışkan B2B - Google Play İnceleme')
+        ORDER BY u.company_name NULLS LAST,u.id`);
+      return res.json({customers:result.rows});
+    }catch(error){console.error("Marketing customers",error);return res.status(503).json({error:"Müşteriler alınamadı"});}
+  });
   app.get(base+"/overview",requireAdmin,async(_req,res)=>{
     try{
       await ensureMarketingSchema();
@@ -226,7 +240,7 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
         ].join(" ")),
         pool!.query("SELECT status,count(*)::int AS count FROM b2b_wa_marketing_deliveries WHERE kind='welcome' GROUP BY status"),
         pool!.query([
-          "SELECT k.*,count(d.id)::int AS recipients,",
+          "SELECT k.*,CASE WHEN k.segment='selected' AND k.status='draft' THEN cardinality(k.selected_user_ids) ELSE count(d.id)::int END AS recipients,",
           "count(d.id) FILTER(WHERE d.status IN ('accepted','sent','delivered','read'))::int AS accepted,",
           "count(d.id) FILTER(WHERE d.status IN ('delivered','read'))::int AS delivered,",
           "count(d.id) FILTER(WHERE d.status='read')::int AS read,",
@@ -248,15 +262,21 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
     const template=String(req.body?.templateName||"").trim();
     const lang=String(req.body?.language||"tr").trim();
     const segment=String(req.body?.segment||"").trim();
+    const rawIds:unknown=req.body?.customerIds;
+    const selectedIds=Array.isArray(rawIds)&&rawIds.length<=5000&&rawIds.every(x=>typeof x==="number"&&Number.isSafeInteger(x)&&x>0&&x<=2147483647)?Array.from(new Set(rawIds as number[])):[];
     if(title.length<3||title.length>120||!validTemplate(template)||!validLang(lang)||
-       !["pending","approved","all"].includes(segment))
+       !["pending","approved","all","selected"].includes(segment)||(segment==="selected"&&!selectedIds.length))
       return res.status(400).json({error:"Kampanya adı, onaylı Meta şablon adı, dil ve hedef kitle gerekli"});
     try{
       await ensureMarketingSchema();
+      if(segment==="selected"){
+        const eligible=await pool!.query(`SELECT u.id FROM users u JOIN b2b_wa_marketing_consent c ON c.user_id=u.id WHERE u.id=ANY($1::int[]) AND u.role='b2b_customer' AND u.application_status='approved' AND u.is_active=1 AND c.opted_in=TRUE AND COALESCE(u.company_name,'') NOT IN ('Çalışkan B2B - Apple İnceleme','Çalışkan B2B - Google Play İnceleme') AND regexp_replace(coalesce(u.phone,''),'[^0-9]','','g') ~ '^905[0-9]{9}$'`,[selectedIds]);
+        if(eligible.rowCount!==selectedIds.length)return res.status(409).json({error:"Seçimde artık gönderime uygun olmayan firma var. Listeyi yenileyin."});
+      }
       const result=await pool!.query([
-        "INSERT INTO b2b_wa_marketing_campaigns(title,template_name,language,segment)",
-        "VALUES($1,$2,$3,$4) RETURNING *"
-      ].join(" "),[title,template,lang,segment]);
+        "INSERT INTO b2b_wa_marketing_campaigns(title,template_name,language,segment,selected_user_ids)",
+        "VALUES($1,$2,$3,$4,$5::int[]) RETURNING *"
+      ].join(" "),[title,template,lang,segment,segment==="selected"?selectedIds:null]);
       return res.status(201).json(result.rows[0]);
     }catch{return res.status(503).json({error:"Taslak oluşturulamadı"});}
   });
@@ -291,10 +311,10 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
           "WHERE u.role='b2b_customer' AND c.opted_in=TRUE",
           "AND u.company_name NOT IN ('Çalışkan B2B - Apple İnceleme','Çalışkan B2B - Google Play İnceleme')",
           "AND regexp_replace(coalesce(u.phone,''),'[^0-9]','','g') ~ '^905[0-9]{9}$'",
-          "AND ($2='all' OR u.application_status=$2)",
+          "AND (($2='selected' AND u.id=ANY($3::int[]) AND u.application_status='approved' AND u.is_active=1) OR ($2<>'selected' AND ($2='all' OR u.application_status=$2)))",
           "ORDER BY regexp_replace(u.phone,'[^0-9]','','g'),u.id DESC",
           "ON CONFLICT DO NOTHING RETURNING id"
-        ].join(" "),[id,segment]);
+        ].join(" "),[id,segment,campaign.rows[0].selected_user_ids||[]]);
         if(!queued.rowCount)await client.query("UPDATE b2b_wa_marketing_campaigns SET status='completed' WHERE id=$1",[id]);
         await client.query("COMMIT");
         return res.json({ok:true,queued:queued.rowCount});
