@@ -79,8 +79,44 @@ export async function postCariPayment(partyId:number,data:{direction:"collection
 }
 export type ReportPeriod="daily"|"weekly"|"monthly";
 export type ReportDay={day:string;sales:string|number;purchases:string|number;sale_returns:string|number;purchase_returns:string|number;documents:number;archived:number};
-export async function getPeriodReport(period:ReportPeriod,offset:number){
- return request<{period:ReportPeriod;offset:number;days:ReportDay[]}>(path()+"/report/period?period="+period+"&offset="+offset);
+type PeriodReport={period:ReportPeriod;offset:number;days:ReportDay[];fallback?:boolean};
+const reportFields=["sales","purchases","sale_returns","purchase_returns","documents","archived"] as const;
+function validateReport(value:unknown,period:ReportPeriod,offset:number):PeriodReport{
+ const data=value as Partial<PeriodReport>|null;
+ if(!data||!Array.isArray(data.days)||!data.days.length||data.days.length>31||data.period!==period||Number(data.offset)!==offset)throw Error("Rapor sunucusundan geçerli dönem verisi alınamadı.");
+ const days=data.days.map(d=>{
+  if(!d||typeof d.day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(d.day)||reportFields.some(k=>d[k]===null||d[k]===undefined||d[k]===""||!Number.isFinite(Number(d[k]))))throw Error("Rapor verisi eksik veya geçersiz.");
+  return {day:d.day,sales:Number(d.sales),purchases:Number(d.purchases),sale_returns:Number(d.sale_returns),purchase_returns:Number(d.purchase_returns),documents:Number(d.documents),archived:Number(d.archived)};
+ });
+ return {period,offset,days};
+}
+async function compatiblePeriodReport(period:ReportPeriod,offset:number):Promise<PeriodReport>{
+ // Turkish calendar boundaries independent of the handset time zone.
+ const now=new Date(Date.now()+3*60*60*1000);
+ const start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()));
+ if(period==="monthly"){start.setUTCDate(1);start.setUTCMonth(start.getUTCMonth()-offset);}
+ else start.setUTCDate(start.getUTCDate()-(period==="weekly"?((start.getUTCDay()+6)%7)+7*offset:offset));
+ const end=new Date(start);if(period==="monthly")end.setUTCMonth(end.getUTCMonth()+1);else end.setUTCDate(end.getUTCDate()+(period==="weekly"?7:1));
+ const days:ReportDay[]=[];
+ for(let d=new Date(start);d<end;d.setUTCDate(d.getUTCDate()+1))days.push({day:d.toISOString().slice(0,10),sales:0,purchases:0,sale_returns:0,purchase_returns:0,documents:0,archived:0});
+ const invoices=await list("invoices");
+ if(!Array.isArray(invoices)||invoices.length>=5000)throw Error("Tam rapor için güncel sunucu bağlantısı gerekiyor. Eksik toplam gösterilmedi.");
+ const byDay=new Map(days.map(d=>[d.day,d]));
+ for(const r of invoices){
+  if(r.status!=="posted"&&r.status!=="archived_import")continue;
+  const d=byDay.get(String(r.date||"").slice(0,10));
+  if(!d)continue;
+  if(r.total_cents===null||r.total_cents===undefined||!Number.isFinite(Number(r.total_cents)))throw Error("Fatura toplamı doğrulanamadı.");
+  const amount=Number(r.total_cents)/100;
+  const field=({sale:"sales",purchase:"purchases",sale_return:"sale_returns",purchase_return:"purchase_returns"} as const)[String(r.kind) as "sale"|"purchase"|"sale_return"|"purchase_return"];
+  if(!field)continue;
+  d[field]=Math.round((Number(d[field])+amount)*100)/100;d.documents++;if(r.status==="archived_import")d.archived++;
+ }
+ return {...validateReport({period,offset,days},period,offset),fallback:true};
+}
+export async function getPeriodReport(period:ReportPeriod,offset:number):Promise<PeriodReport>{
+ try{return validateReport(await request<unknown>(path()+"/report/period?period="+period+"&offset="+offset),period,offset);}
+ catch{return compatiblePeriodReport(period,offset);}
 }
 export async function summary(){
  const r=await request<any>(path()+"/report");
