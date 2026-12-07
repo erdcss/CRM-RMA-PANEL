@@ -226,6 +226,150 @@ async function clearApprovedCaliskanGroupOnce(db:NonNullable<typeof pool>){
   }finally{c.release();}
 }
 
+// Owner-requested direct one-time GINT import, not an interactive endpoint.
+async function seedRequestedGintThermos(db: NonNullable<typeof pool>) {
+  const batchKey="gint-thermos-21-20261207-v1";
+  const shops=await db.query("SELECT id FROM dukkan_stores WHERE LOWER(TRIM(name))=LOWER('ÇALIŞKAN GROUP') ORDER BY id LIMIT 2");
+  if(shops.rows.length!==1)return {status:shops.rows.length?"ambiguous_store":"no_matching_store"};
+  const sid=Number(shops.rows[0].id);
+  if(!Number.isSafeInteger(sid)||sid<=0)throw new Error("Mağaza kimliği doğrulanamadı.");
+    const rows: ReadonlyArray<readonly [string,number]> = [
+      [
+        "1200 ML Ayıcık Desenli Pipetli Çelik Termos – Pembe",
+        750
+      ],
+      [
+        "1200 ML Miracle Desenli Pipetli Çelik Termos – Siyah",
+        750
+      ],
+      [
+        "1200 ML Catcat Desenli Pipetli Çelik Termos – Mavi",
+        750
+      ],
+      [
+        "1200 ML Kiraz Desenli Pipetli Çelik Termos – Kırmızı",
+        750
+      ],
+      [
+        "Degrade Renkli Kulplu Pipetli Çelik Termos – Pembe Yeşil",
+        650
+      ],
+      [
+        "Kulplu Çelik Termos – Turkuaz",
+        650
+      ],
+      [
+        "Hayalet Desenli Taşıma Kulplu Çelik Termos – Açık Pembe",
+        650
+      ],
+      [
+        "Gül Desenli Taşıma Kulplu Çelik Termos – Pembe",
+        650
+      ],
+      [
+        "Penguin Fashion Çelik Termos – Gümüş",
+        450
+      ],
+      [
+        "Penguin Fashion Çelik Termos – Gold",
+        450
+      ],
+      [
+        "Penguin Fashion Çelik Termos – Siyah",
+        350
+      ],
+      [
+        "Sevimli Karakter Desenli Taşıma Kulplu Çelik Termos – Mavi",
+        650
+      ],
+      [
+        "Halloween Desenli Taşıma Kulplu Çelik Termos – Pembe",
+        650
+      ],
+      [
+        "Bal Kabağı ve Hayalet Desenli Çelik Termos – Yeşil",
+        650
+      ],
+      [
+        "Puantiyeli Taşıma Kulplu Çelik Termos – Beyaz",
+        650
+      ],
+      [
+        "Ayıcık ve Kalp Desenli Taşıma Kulplu Çelik Termos – Beyaz",
+        650
+      ],
+      [
+        "Hayalet Desenli Taşıma Kulplu Çelik Termos – Fuşya",
+        650
+      ],
+      [
+        "Halloween Kedi Desenli Taşıma Kulplu Çelik Termos – Yeşil",
+        650
+      ],
+      [
+        "Grinch Desenli Taşıma Kulplu Çelik Termos – Beyaz",
+        650
+      ],
+      [
+        "Lorenzo Black 2,5 Litre Çelik Termos",
+        550
+      ],
+      [
+        "Lorenzo Black 1,5 Litre Çelik Termos",
+        450
+      ]
+    ];
+    const prepared=rows.map(([name,purchasePrice],index)=>({
+      name,purchasePrice,salePrice:Math.round(purchasePrice*110)/100,
+      sku:"G-"+String(index+1).padStart(3,"0"),
+    }));
+
+  const c=await db.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",["gint_catalog_20261207_"+sid]);
+    await c.query("CREATE TABLE IF NOT EXISTS dukkan_requested_product_batches(store_id BIGINT NOT NULL REFERENCES dukkan_stores(id),batch_key TEXT NOT NULL,inserted_count INT NOT NULL,updated_count INT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(store_id,batch_key))");
+    const prior=await c.query("SELECT inserted_count FROM dukkan_requested_product_batches WHERE store_id=$1 AND batch_key=$2",[sid,batchKey]);
+    if(prior.rows.length){
+      await c.query("COMMIT");
+      return {status:"already_completed",storeId:sid,inserted:Number(prior.rows[0].inserted_count)};
+    }
+      const existing=await c.query(
+        "SELECT * FROM dukkan_products WHERE store_id=$1 AND (UPPER(TRIM(sku))=ANY($2::text[]) OR UPPER(TRIM(b2b_source_sku))=ANY($2::text[])) FOR UPDATE",
+        [sid,prepared.map(p=>p.sku)]);
+      const pending=prepared.filter(p=>{
+        const matches=existing.rows.filter(e=>[e.sku,e.b2b_source_sku].some(v=>String(v||"").trim().toUpperCase()===p.sku));
+        if(!matches.length)return true;
+        const e=matches[0];
+        if(matches.length!==1||e.deleted_at||e.archived_at||e.name!==p.name||e.brand!=="GINT"||
+          e.category!=="TERMOS"||String(e.unit).toUpperCase()!=="ADET"||
+          Number(e.purchase_price)!==p.purchasePrice||Number(e.sale_price)!==p.salePrice||
+          Number(e.units_per_box)!==6||Number(e.min_order_qty)!==1)
+          throw Object.assign(new Error("Stok kodu çakışması: "+p.sku+". Hiçbir yeni ürün kaydedilmedi."),{status:409});
+        return false;
+      });
+      const created=[];
+      for(const p of pending){
+        const saved=await c.query(
+          "INSERT INTO dukkan_products(store_id,name,sku,unit,purchase_price,sale_price,brand,category,units_per_box,min_order_qty,publish_b2b,images) "+
+          "VALUES($1,$2,$3,'ADET',$4,$5,'GINT','TERMOS',6,1,FALSE,'[]'::jsonb) RETURNING *",
+          [sid,p.name,p.sku,money(p.purchasePrice),money(p.salePrice)]);
+        // Standard hidden catalog bridge; never publishes products without photos.
+        const linked=await syncDukkanToB2B(c,saved.rows[0]);
+        created.push({id:linked.id,sku:p.sku});
+      }
+
+    const verified=await c.query("SELECT sku FROM dukkan_products WHERE store_id=$1 AND deleted_at IS NULL AND archived_at IS NULL AND UPPER(TRIM(COALESCE(b2b_source_sku,sku)))=ANY($2::text[])",[sid,prepared.map(p=>p.sku)]);
+    if(verified.rows.length!==prepared.length)throw new Error("GINT ürün sayısı doğrulanamadı, işlem geri alındı.");
+    await c.query("INSERT INTO dukkan_requested_product_batches(store_id,batch_key,inserted_count,updated_count) VALUES($1,$2,$3,0)",[sid,batchKey,created.length]);
+    await c.query("COMMIT");
+    return {status:"completed",storeId:sid,inserted:created.length,existing:prepared.length-pending.length,verified:verified.rows.length};
+  }catch(error){
+    await c.query("ROLLBACK").catch(()=>undefined);
+    throw error;
+  }finally{c.release();}
+}
+
 let schemaPromise: Promise<void> | undefined;
 async function ready() {
   if (!pool) throw Object.assign(new Error("PostgreSQL bağlantısı gerekli"), { status: 503 });
@@ -261,6 +405,12 @@ async function ready() {
         console.info("Dukkan Lorenzo 23 catalog import:",result);
       }catch(error){
         console.error("Dukkan Lorenzo 23 catalog import blocked; no partial changes:",error);
+      }
+      try{
+        const result=await seedRequestedGintThermos(pool!);
+        console.info("Dukkan GINT 21 direct catalog import:",result);
+      }catch(error){
+        console.error("Dukkan GINT 21 import blocked; transaction rolled back:",error);
       }
       // Owner-requested Musullu PDF direct transfer: 116 products, 142 PDF images.
       // Always hidden on B2B with zero on-hand stock; one-time transaction.
@@ -1486,135 +1636,6 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     res.setHeader("Cache-Control","private,no-store");
     res.status(201).json(outcome);
   }));
-  // Explicit manager-triggered GINT catalog import. No opening inventory or publication.
-  app.post("/api/dukkan/stores/:storeId/products/import/gint-20261207",safe(async(req,res)=>{
-    manager(res);
-    const sid=store(req);
-    const rows: ReadonlyArray<readonly [string,number]> = [
-      [
-        "1200 ML Ayıcık Desenli Pipetli Çelik Termos – Pembe",
-        750
-      ],
-      [
-        "1200 ML Miracle Desenli Pipetli Çelik Termos – Siyah",
-        750
-      ],
-      [
-        "1200 ML Catcat Desenli Pipetli Çelik Termos – Mavi",
-        750
-      ],
-      [
-        "1200 ML Kiraz Desenli Pipetli Çelik Termos – Kırmızı",
-        750
-      ],
-      [
-        "Degrade Renkli Kulplu Pipetli Çelik Termos – Pembe Yeşil",
-        650
-      ],
-      [
-        "Kulplu Çelik Termos – Turkuaz",
-        650
-      ],
-      [
-        "Hayalet Desenli Taşıma Kulplu Çelik Termos – Açık Pembe",
-        650
-      ],
-      [
-        "Gül Desenli Taşıma Kulplu Çelik Termos – Pembe",
-        650
-      ],
-      [
-        "Penguin Fashion Çelik Termos – Gümüş",
-        450
-      ],
-      [
-        "Penguin Fashion Çelik Termos – Gold",
-        450
-      ],
-      [
-        "Penguin Fashion Çelik Termos – Siyah",
-        350
-      ],
-      [
-        "Sevimli Karakter Desenli Taşıma Kulplu Çelik Termos – Mavi",
-        650
-      ],
-      [
-        "Halloween Desenli Taşıma Kulplu Çelik Termos – Pembe",
-        650
-      ],
-      [
-        "Bal Kabağı ve Hayalet Desenli Çelik Termos – Yeşil",
-        650
-      ],
-      [
-        "Puantiyeli Taşıma Kulplu Çelik Termos – Beyaz",
-        650
-      ],
-      [
-        "Ayıcık ve Kalp Desenli Taşıma Kulplu Çelik Termos – Beyaz",
-        650
-      ],
-      [
-        "Hayalet Desenli Taşıma Kulplu Çelik Termos – Fuşya",
-        650
-      ],
-      [
-        "Halloween Kedi Desenli Taşıma Kulplu Çelik Termos – Yeşil",
-        650
-      ],
-      [
-        "Grinch Desenli Taşıma Kulplu Çelik Termos – Beyaz",
-        650
-      ],
-      [
-        "Lorenzo Black 2,5 Litre Çelik Termos",
-        550
-      ],
-      [
-        "Lorenzo Black 1,5 Litre Çelik Termos",
-        450
-      ]
-    ];
-    const prepared=rows.map(([name,purchasePrice],index)=>({
-      name,purchasePrice,salePrice:Math.round(purchasePrice*110)/100,
-      sku:"G-"+String(index+1).padStart(3,"0"),
-    }));
-    const result=await transaction(async c=>{
-      const shop=await c.query("SELECT id FROM dukkan_stores WHERE id=$1 AND LOWER(TRIM(name))=LOWER('ÇALIŞKAN GROUP')",[sid]);
-      if(!shop.rowCount)throw Object.assign(new Error("Bu aktarım yalnızca ÇALIŞKAN GROUP mağazası içindir."),{status:403});
-      await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",["gint_catalog_20261207_"+sid]);
-      const existing=await c.query(
-        "SELECT * FROM dukkan_products WHERE store_id=$1 AND (UPPER(TRIM(sku))=ANY($2::text[]) OR UPPER(TRIM(b2b_source_sku))=ANY($2::text[])) FOR UPDATE",
-        [sid,prepared.map(p=>p.sku)]);
-      const pending=prepared.filter(p=>{
-        const matches=existing.rows.filter(e=>[e.sku,e.b2b_source_sku].some(v=>String(v||"").trim().toUpperCase()===p.sku));
-        if(!matches.length)return true;
-        const e=matches[0];
-        if(matches.length!==1||e.deleted_at||e.archived_at||e.name!==p.name||e.brand!=="GINT"||
-          e.category!=="TERMOS"||String(e.unit).toUpperCase()!=="ADET"||
-          Number(e.purchase_price)!==p.purchasePrice||Number(e.sale_price)!==p.salePrice||
-          Number(e.units_per_box)!==6||Number(e.min_order_qty)!==1)
-          throw Object.assign(new Error("Stok kodu çakışması: "+p.sku+". Hiçbir yeni ürün kaydedilmedi."),{status:409});
-        return false;
-      });
-      const created=[];
-      for(const p of pending){
-        const saved=await c.query(
-          "INSERT INTO dukkan_products(store_id,name,sku,unit,purchase_price,sale_price,brand,category,units_per_box,min_order_qty,publish_b2b,images) "+
-          "VALUES($1,$2,$3,'ADET',$4,$5,'GINT','TERMOS',6,1,FALSE,'[]'::jsonb) RETURNING *",
-          [sid,p.name,p.sku,money(p.purchasePrice),money(p.salePrice)]);
-        // Standard hidden catalog bridge; never publishes products without photos.
-        const linked=await syncDukkanToB2B(c,saved.rows[0]);
-        created.push({id:linked.id,sku:p.sku});
-      }
-      return {created:created.length,existing:prepared.length-pending.length,total:prepared.length,records:created};
-    });
-    if(result.created)notifyMetaCatalogChange();
-    res.setHeader("Cache-Control","private,no-store");
-    res.status(201).json(result);
-  }));
-
   app.post("/api/dukkan/stores/:storeId/products",safe(async(req,res)=>{
     manager(res);
     const p=productPayload.parse(req.body),sid=store(req);
