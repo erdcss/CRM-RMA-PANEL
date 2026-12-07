@@ -334,36 +334,51 @@ async function seedRequestedGintThermos(db: NonNullable<typeof pool>) {
       await c.query("COMMIT");
       return {status:"already_completed",storeId:sid,inserted:Number(prior.rows[0].inserted_count)};
     }
-      const existing=await c.query(
-        "SELECT * FROM dukkan_products WHERE store_id=$1 AND (UPPER(TRIM(sku))=ANY($2::text[]) OR UPPER(TRIM(b2b_source_sku))=ANY($2::text[])) FOR UPDATE",
-        [sid,prepared.map(p=>p.sku)]);
-      const pending=prepared.filter(p=>{
-        const matches=existing.rows.filter(e=>[e.sku,e.b2b_source_sku].some(v=>String(v||"").trim().toUpperCase()===p.sku));
-        if(!matches.length)return true;
-        const e=matches[0];
-        if(matches.length!==1||e.deleted_at||e.archived_at||e.name!==p.name||e.brand!=="GINT"||
-          e.category!=="TERMOS"||String(e.unit).toUpperCase()!=="ADET"||
-          Number(e.purchase_price)!==p.purchasePrice||Number(e.sale_price)!==p.salePrice||
-          Number(e.units_per_box)!==6||Number(e.min_order_qty)!==1)
-          throw Object.assign(new Error("Stok kodu çakışması: "+p.sku+". Hiçbir yeni ürün kaydedilmedi."),{status:409});
-        return false;
-      });
-      const created=[];
-      for(const p of pending){
-        const saved=await c.query(
-          "INSERT INTO dukkan_products(store_id,name,sku,unit,purchase_price,sale_price,brand,category,units_per_box,min_order_qty,publish_b2b,images) "+
-          "VALUES($1,$2,$3,'ADET',$4,$5,'GINT','TERMOS',6,1,FALSE,'[]'::jsonb) RETURNING *",
-          [sid,p.name,p.sku,money(p.purchasePrice),money(p.salePrice)]);
-        // Standard hidden catalog bridge; never publishes products without photos.
-        const linked=await syncDukkanToB2B(c,saved.rows[0]);
-        created.push({id:linked.id,sku:p.sku});
+    // Preserve all existing codes, including deleted/archived product history.
+    const existing=await c.query(
+      "SELECT id,sku,b2b_source_sku,name,brand,category,unit,purchase_price,sale_price,units_per_box,min_order_qty,deleted_at,archived_at FROM dukkan_products WHERE store_id=$1 AND (UPPER(TRIM(sku)) LIKE 'G-%' OR UPPER(TRIM(b2b_source_sku)) LIKE 'G-%' OR (brand='GINT' AND category='TERMOS')) FOR UPDATE",
+      [sid]);
+    const norm=(value:unknown)=>String(value||"").trim().toUpperCase();
+    const occupied=new Set<string>();
+    for(const e of existing.rows){for(const value of [e.sku,e.b2b_source_sku])if(value)occupied.add(norm(value));}
+    const reserved=new Set(prepared.map(p=>p.sku));
+    const mapped:Array<{requested:string;sku:string;id:string;name:string}>=[];
+    const remapped:Array<{requested:string;sku:string;name:string}>=[];
+    let next=22;
+    let inserted=0;
+    for(const p of prepared){
+      const same=existing.rows.filter(e=>!e.deleted_at&&!e.archived_at&&e.name===p.name&&e.brand==="GINT"&&
+        e.category==="TERMOS"&&norm(e.unit)==="ADET"&&Number(e.purchase_price)===p.purchasePrice&&
+        Number(e.sale_price)===p.salePrice&&Number(e.units_per_box)===6&&Number(e.min_order_qty)===1);
+      const old=same.find(e=>norm(e.b2b_source_sku||e.sku)===p.sku)||same[0];
+      if(old){
+        const code=String(old.b2b_source_sku||old.sku);
+        mapped.push({requested:p.sku,sku:code,id:String(old.id),name:p.name});
+        if(norm(code)!==p.sku)remapped.push({requested:p.sku,sku:code,name:p.name});
+        continue;
       }
-
-    const verified=await c.query("SELECT sku FROM dukkan_products WHERE store_id=$1 AND deleted_at IS NULL AND archived_at IS NULL AND UPPER(TRIM(COALESCE(b2b_source_sku,sku)))=ANY($2::text[])",[sid,prepared.map(p=>p.sku)]);
-    if(verified.rows.length!==prepared.length)throw new Error("GINT ürün sayısı doğrulanamadı, işlem geri alındı.");
-    await c.query("INSERT INTO dukkan_requested_product_batches(store_id,batch_key,inserted_count,updated_count) VALUES($1,$2,$3,0)",[sid,batchKey,created.length]);
+      let sku=p.sku;
+      if(occupied.has(sku)){
+        do{sku="G-"+String(next++).padStart(3,"0");}while(occupied.has(sku)||reserved.has(sku));
+        remapped.push({requested:p.sku,sku,name:p.name});
+      }
+      occupied.add(sku);
+      const saved=await c.query(
+        "INSERT INTO dukkan_products(store_id,name,sku,unit,purchase_price,sale_price,brand,category,units_per_box,min_order_qty,publish_b2b,images) "+
+        "VALUES($1,$2,$3,'ADET',$4,$5,'GINT','TERMOS',6,1,FALSE,'[]'::jsonb) RETURNING *",
+        [sid,p.name,sku,money(p.purchasePrice),money(p.salePrice)]);
+      const linked=await syncDukkanToB2B(c,saved.rows[0]);
+      mapped.push({requested:p.sku,sku,id:String(linked.id),name:p.name});
+      inserted++;
+    }
+    const verified=await c.query("SELECT id,sku,b2b_source_sku,name,brand,category,unit,purchase_price,sale_price,units_per_box,min_order_qty FROM dukkan_products WHERE store_id=$1 AND deleted_at IS NULL AND archived_at IS NULL AND id=ANY($2::bigint[])",[sid,mapped.map(p=>p.id)]);
+    if(verified.rows.length!==prepared.length||!mapped.every((m,i)=>{
+      const v=verified.rows.find(e=>String(e.id)===m.id),p=prepared[i];
+      return v&&v.name===p.name&&norm(v.b2b_source_sku||v.sku)===norm(m.sku)&&v.brand==="GINT"&&v.category==="TERMOS"&&norm(v.unit)==="ADET"&&Number(v.purchase_price)===p.purchasePrice&&Number(v.sale_price)===p.salePrice&&Number(v.units_per_box)===6&&Number(v.min_order_qty)===1;
+    }))throw new Error("GINT ürünleri doğrulanamadı, işlem geri alındı.");
+    await c.query("INSERT INTO dukkan_requested_product_batches(store_id,batch_key,inserted_count,updated_count) VALUES($1,$2,$3,0)",[sid,batchKey,inserted]);
     await c.query("COMMIT");
-    return {status:"completed",storeId:sid,inserted:created.length,existing:prepared.length-pending.length,verified:verified.rows.length};
+    return {status:"completed",storeId:sid,inserted,existing:prepared.length-inserted,verified:verified.rows.length,remapped,skus:mapped.map(m=>m.sku)};
   }catch(error){
     await c.query("ROLLBACK").catch(()=>undefined);
     throw error;
