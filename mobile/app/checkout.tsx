@@ -1,3 +1,4 @@
+import { SALES_AGREEMENT_VERSION, SALES_AGREEMENT_SECTIONS } from "@/lib/b2b-sales-agreement";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
@@ -107,6 +108,8 @@ export default function CheckoutScreen() {
   const [account, setAccount] = useState<any>(null);
   const [addressId, setAddressId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
+  const [agreementAccepted,setAgreementAccepted]=useState(false);
+  const [agreementOpen,setAgreementOpen]=useState(false);
   const [shippingMethod, setShippingMethod] = useState<ShippingMethod>('cargo');
   const [freightCompany, setFreightCompany] = useState('');
   const [freightPhone, setFreightPhone] = useState('');
@@ -360,9 +363,12 @@ export default function CheckoutScreen() {
     (option) => option.installmentNumber === installment,
   );
   const payableTotal = selectedCardId !== null ? preview?.total ?? 0 : selectedInstallment?.totalPrice ?? preview?.total ?? 0;
+  const subtotalCents = Math.round((preview?.total ?? 0)*100);
+  const eftDiscount = Math.round(subtotalCents*4/100)/100;
+  const eftTotal = bankOrder?.total ?? (subtotalCents-Math.round(subtotalCents*4/100))/100;
 
   const canPay = Boolean(
-    preview &&
+    agreementAccepted && preview &&
       preview.supplierPaymentEnabled !== false &&
       selectedAddress &&
       shippingValid && visibility[shippingMethod] && visibility[paymentMethod] &&
@@ -433,6 +439,8 @@ export default function CheckoutScreen() {
           cartMode: listMode,
           productId: listMode ? null : productId,
           platform: 'mobile',
+          salesAgreementAccepted: agreementAccepted,
+          salesAgreementVersion: SALES_AGREEMENT_VERSION,
           installment,
         },
       };
@@ -497,6 +505,8 @@ export default function CheckoutScreen() {
         cartMode: listMode,
         productId: listMode ? null : productId,
         platform: 'mobile',
+        salesAgreementAccepted: agreementAccepted,
+        salesAgreementVersion: SALES_AGREEMENT_VERSION,
       };
 
       // Retrying with the same reserved reference must never create another order.
@@ -634,7 +644,7 @@ export default function CheckoutScreen() {
           </View>
         ) : null}
 
-        <Section title="Sipariş Özeti" icon="bag-handle-outline" collapsible defaultCollapsed summaryValue={money(paymentMethod === 'card' ? payableTotal : preview.total)}>
+        <Section title="Sipariş Özeti" icon="bag-handle-outline" collapsible defaultCollapsed summaryValue={money(paymentMethod === 'card' ? payableTotal : eftTotal)}>
           {checkoutLines.map((line, index) => {
             const lineImage = absoluteMediaUrl(line.product.image);
             return (
@@ -682,12 +692,20 @@ export default function CheckoutScreen() {
             <Text style={styles.summaryLabel}>Ürün toplamı</Text>
             <Text style={styles.summaryValue}>{money(preview.total)}</Text>
           </View>
+          {paymentMethod === 'bank_transfer' ? <View style={styles.summaryLine}><Text style={[styles.summaryLabel,{color:'#16803c'}]}>Havale / EFT iskontosu (%4)</Text><Text style={[styles.summaryValue,{color:'#16803c'}]}>−{money(bankOrder ? Math.max(0,preview.total-bankOrder.total) : eftDiscount)}</Text></View> : null}
           <View style={[styles.summaryLine, styles.summaryTotal]}>
             <Text style={styles.totalLabel}>Ödenecek toplam</Text>
             <Text style={styles.totalValue}>
-              {money(paymentMethod === 'card' ? payableTotal : preview.total)}
+              {money(paymentMethod === 'card' ? payableTotal : eftTotal)}
             </Text>
           </View>
+        </Section>
+
+        <Section title="Mesafeli Satış Sözleşmesi" icon="document-text-outline">
+          <Pressable accessibilityRole="button" onPress={()=>setAgreementOpen(v=>!v)}><Text style={{color:palette.text,fontWeight:'800',textDecorationLine:'underline'}}>Sözleşmeyi {agreementOpen?'kapat':'oku'}</Text></Pressable>
+          {agreementOpen&&<View style={{marginVertical:12}}>{SALES_AGREEMENT_SECTIONS.map((section,i)=><View key={section.title} style={{marginBottom:12}}><Text style={{fontWeight:'800',color:palette.text}}>{i+1}. {section.title}</Text>{section.paragraphs.map(p=><Text key={p} style={{color:palette.text,lineHeight:21,marginTop:5}}>{p}</Text>)}</View>)}</View>}
+          <Pressable accessibilityRole="checkbox" accessibilityState={{checked:agreementAccepted,disabled:Boolean(bankOrder)}} disabled={Boolean(bankOrder)} onPress={()=>setAgreementAccepted(v=>!v)} style={{flexDirection:'row',alignItems:'flex-start',gap:10,marginVertical:12}}><Ionicons name={agreementAccepted?'checkbox':'square-outline'} size={24} color={palette.text}/><Text style={{flex:1,color:palette.text,lineHeight:21}}>Mesafeli Satış Sözleşmesini okudum, kabul ediyorum. Siparişin ödeme yükümlülüğü doğurduğunu biliyorum.</Text></Pressable>
+          <Text style={{fontSize:12,color:palette.textSecondary}}>Onay zorunludur. Sözleşme ve sipariş özeti kayıtlı e-posta adresinize gönderilir.</Text>
         </Section>
 
         <Section title="Fatura Bilgileri" icon="receipt-outline">
@@ -800,6 +818,7 @@ export default function CheckoutScreen() {
               subtitle="iyzico güvenli ödeme altyapısı"
               icon="card-outline"
               onPress={() => {
+                if(paymentMethod!=='card')setAgreementAccepted(false);
                 setPaymentMethod('card');
                 setBankOrder(null);
               }}
@@ -810,9 +829,9 @@ export default function CheckoutScreen() {
             <ChoiceCard
               active={paymentMethod === 'bank_transfer'}
               title="Havale / EFT"
-              subtitle="Sipariş kodunuzla banka transferi yapın."
+              subtitle="%4 iskonto ile öde · Sipariş kodunuzla banka transferi yapın."
               icon="business-outline"
-              onPress={() => setPaymentMethod('bank_transfer')}
+              onPress={() => {if(paymentMethod!=='bank_transfer')setAgreementAccepted(false);setPaymentMethod('bank_transfer');}}
             />
           ) : null}
 
@@ -1126,6 +1145,7 @@ export default function CheckoutScreen() {
                 value={settings?.bankTransfer.accountHolder || '—'}
               />
               <CopyRow label="IBAN" value={settings?.bankTransfer.iban || '—'} />
+              <CopyRow label="Ödenecek tutar (%4 iskontolu)" value={eftTotal.toFixed(2)} />
               {bankReference || bankOrder ? (
                 <>
                   <Text style={styles.transferCodeLabel}>Havale açıklama kodunuz</Text>
@@ -1193,7 +1213,7 @@ export default function CheckoutScreen() {
                 ? 'Hazırlanıyor…'
                 : paymentMethod === 'card'
                   ? `${money(payableTotal)} · Ödemeyi Tamamla`
-                  : `${money(preview.total)} · Ödemeyi Tamamladım`}
+                  : `${money(eftTotal)} · Ödemeyi Tamamladım`}
             </Text>
           </Pressable>
         {paymentMethod === 'bank_transfer' ? (
