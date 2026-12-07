@@ -4,8 +4,9 @@ import {pickAiDocument} from "./ai-document";
 import {Image} from "react-native";
 import {productImageSource} from "./product-images";
 import {ProductThumbnail} from "./product-thumbnail";
+import {ReportsDashboard} from "./reports-dashboard";
 import {CariMovements} from "./cari-movements";
-import {login,availableStores,setStoreSession,clearStoreSession,list,summary,report,settings,add,setStatus,getSaleDocument,getEditableInvoice,importAiProducts,type AiDocumentSection,type StoreInfo} from "./remote-db";
+import {login,availableStores,setStoreSession,clearStoreSession,list,summary,settings,add,setStatus,getSaleDocument,getEditableInvoice,importAiProducts,type AiDocumentSection,type StoreInfo} from "./remote-db";
 import {shareSalesInvoicePdf} from "./invoice-pdf";
 import {DUKKAN_THEME} from "./design-system";
 import {DukkanMobileHeader,DukkanDrawerNavigation,DukkanBottomNavigation,DukkanDashboardOverview,invoiceSections,type InvoiceFilter,type DukkanTab} from "./dukkan-home";
@@ -79,7 +80,6 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
  const [products,setProducts]=useState<RecordRow[]>([]);
  const [banks,setBanks]=useState<RecordRow[]>([]);
  const [sums,setSums]=useState<any>({});
- const [monthly,setMonthly]=useState<RecordRow[]>([]);
  const [company,setCompany]=useState("İşletmem");
  const [existingSettings,setExistingSettings]=useState<Record<string,string>>({});
  const [ready,setReady]=useState(false);
@@ -118,7 +118,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
      finance.payables=-balances.filter(value=>value<0).reduce((sum,value)=>sum+value,0);
    }
    setSums(finance);setExistingSettings(sets);setCompany(sets.company||"İşletmem");
-   if(tab==="report")setMonthly((await report()).monthly);
+   if(tab==="report")setRecords([]);
    else if(tab==="dashboard")setRecords((await list("invoices")).slice(0,10));
    else if(tab==="settings")setRecords([]);
    else setRecords(await list(tab as Collection));
@@ -314,8 +314,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
        onNavigate={navigate} onRefresh={()=>setRefresh(n=>n+1)}
      />
    </>}
-   {tab==="report"&&<View><View style={styles.cards}><View style={styles.stat}><Text style={styles.statName}>Faturalar</Text><Text style={styles.statValue}>{sums.documents||0}</Text></View><View style={styles.stat}><Text style={styles.statName}>Geciken Çek / Senet</Text><Text style={styles.statValue}>{sums.overdue||0}</Text></View></View>
-     <Text style={styles.groupTitle}>Aylık alış / satış</Text>{monthly.map(r=><View style={styles.row} key={String(r.month)}><Text style={styles.rowTitle}>{r.month}</Text><Text style={styles.rowNote}>Satış {money(r.sales)}   ·   Alış {money(r.purchases)}</Text></View>)}</View>}
+   {tab==="report"&&<ReportsDashboard company={company} refresh={refresh}/>}
    {tab==="settings"&&<View><View style={styles.card}><Text style={styles.groupTitle}>Veriler ve Güvenlik</Text><Text style={styles.hint}>Bu uygulama Çalışkan Admin tarafından atanan mağazanın PostgreSQL veritabanını kullanır. Önceki sürümdeki SQLite verileri otomatik aktarılmaz.</Text>
     <Pressable disabled={busy} style={[styles.primary,{marginVertical:8}]} onPress={doExport}><Text style={styles.primaryText}>Yerel / Merkezi Veri Bilgisi</Text></Pressable>
     <Pressable disabled={busy} style={[styles.secondary,{marginVertical:8}]} onPress={doImport}><Text style={styles.secondaryText}>Eski Yedekler Hakkında</Text></Pressable>
