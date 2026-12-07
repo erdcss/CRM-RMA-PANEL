@@ -83,6 +83,37 @@ export async function queueApprovalWhatsApp(userId:number):Promise<boolean>{
   return Boolean(result.rowCount);
 }
 
+// Only explicit Graph 400 rejections without a message ID can be manually retried.
+const retryableErrors=["meta_http_400_error_131037","meta_http_400_error_141010","meta_http_400_error_132001","meta_http_400_error_132000","meta_http_400_error_132012"];
+let templateCache:{key:string;until:number;issue:string|null}|undefined;
+function validApprovalTemplate(t:any){
+  if(t?.status!=="APPROVED"||t?.category!=="UTILITY"||(t.parameter_format&&t.parameter_format!=="POSITIONAL")||!Array.isArray(t.components))return false;
+  const bodies=t.components.filter((c:any)=>c.type==="BODY");
+  if(bodies.length!==1||typeof bodies[0].text!=="string")return false;
+  const vars=bodies[0].text.match(/\{\{[^{}]+\}\}/g)||[];
+  if(vars.join(",")!=="{{1}},{{2}}")return false;
+  return t.components.every((c:any)=>c.type==="BODY"||
+    (c.type==="FOOTER"&&typeof c.text==="string"&&!c.text.includes("{{"))||
+    (c.type==="HEADER"&&c.format==="TEXT"&&typeof c.text==="string"&&!c.text.includes("{{"))||
+    (c.type==="BUTTONS"&&Array.isArray(c.buttons)&&c.buttons.every((b:any)=>
+      (b.type==="URL"&&typeof b.url==="string"&&!b.url.includes("{{"))||b.type==="PHONE_NUMBER")));
+}
+async function approvalTemplateIssue(force=false):Promise<string|null>{
+  const cfg=templateConfig(),waba=(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID||"").trim();
+  if(!cfg||!/^\d{5,25}$/.test(waba))return "approval_template_config_missing";
+  const key=[waba,cfg.template,cfg.language,cfg.version].join("|");
+  if(!force&&templateCache?.key===key&&templateCache.until>Date.now())return templateCache.issue;
+  let issue:string|null=null;
+  try{
+    const query=new URLSearchParams({name:cfg.template,fields:"name,status,category,language,parameter_format,components",limit:"100"});
+    const res=await fetch("https://graph.facebook.com/"+cfg.version+"/"+waba+"/message_templates?"+query,{headers:{Authorization:"Bearer "+cfg.token},signal:AbortSignal.timeout(12000)});
+    const data=await res.json().catch(()=>({})) as any;
+    if(!res.ok||!Array.isArray(data.data))issue="approval_template_check_failed";
+    else if(!data.data.some((t:any)=>t.name===cfg.template&&t.language===cfg.language&&validApprovalTemplate(t)))issue="approval_utility_template_not_approved_or_incompatible";
+  }catch{issue="approval_template_check_failed";}
+  templateCache={key,until:Date.now()+60000,issue};
+  return issue;
+}
 async function sendApprovalTemplate(to:string,company:string,email:string){
   const cfg=templateConfig();
   if(!cfg)throw Error("whatsapp_not_configured");
@@ -129,6 +160,14 @@ export async function processApprovalWhatsAppQueue(){
       "UPDATE b2b_wa_approval_deliveries SET status='unknown',error_code='send_outcome_unknown',updated_at=NOW()",
       "WHERE status='sending' AND updated_at<NOW()-interval '3 minutes'"
     ].join(" "));
+    // Do not turn a missing/pending template into a permanent delivery failure.
+    const waiting=await pool.query("SELECT 1 FROM b2b_wa_approval_deliveries WHERE status='pending' LIMIT 1");
+    if(!waiting.rowCount)return;
+    const issue=await approvalTemplateIssue();
+    if(issue){
+      await pool.query("UPDATE b2b_wa_approval_deliveries SET error_code=$1,updated_at=NOW() WHERE status='pending' AND error_code IS DISTINCT FROM $1",[issue]);
+      return;
+    }
     const claimed=await pool.query([
       "WITH claim AS (SELECT id FROM b2b_wa_approval_deliveries",
       "WHERE status='pending' ORDER BY queued_at LIMIT 10 FOR UPDATE SKIP LOCKED)",
@@ -214,6 +253,29 @@ export async function applyApprovalWhatsAppWebhook(
 }
 
 export function registerApprovalWhatsAppRoutes(app:Express,requireAdmin:RequestHandler){
+  app.post("/api/admin/b2b-approval-whatsapp/:id/retry",requireAdmin,async(req,res)=>{
+    res.setHeader("Cache-Control","private,no-store");
+    const id=Number(req.params.id);
+    if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Geçersiz firma kimliği"});
+    try{
+      if(!await automationEnabled("approval_whatsapp"))return res.status(409).json({error:"Firma onay WhatsApp otomasyonu kapalı"});
+      await ensureApprovalWhatsAppSchema();
+      const issue=await approvalTemplateIssue(true);
+      if(issue)return res.status(409).json({error:"Onaylı Utility şablonu doğrulanamadı: "+issue});
+      const result=await pool!.query(`UPDATE b2b_wa_approval_deliveries d SET status='pending',error_code=NULL,updated_at=NOW()
+        FROM users u JOIN b2b_wa_approval_consent c ON c.user_id=u.id
+        WHERE u.id=$1 AND d.user_id=u.id AND d.approved_at=u.approved_at
+          AND d.status='failed' AND d.wamid IS NULL AND d.error_code=ANY($2::text[])
+          AND d.queued_at>=NOW()-interval '24 hours' AND c.opted_in=TRUE
+          AND u.role='b2b_customer' AND u.application_status='approved' AND u.is_active=1
+          AND u.credentials_sent_at IS NOT NULL AND u.must_change_password=1
+          AND u.company_name NOT IN ('Çalışkan B2B - Apple İnceleme','Çalışkan B2B - Google Play İnceleme')
+        RETURNING d.id`,[id,retryableErrors]);
+      if(!result.rowCount)return res.status(409).json({error:"Bu bildirim güvenli yeniden gönderim koşullarını karşılamıyor."});
+      void processApprovalWhatsAppQueue().catch(e=>console.error("Approval WhatsApp retry",e));
+      return res.json({ok:true});
+    }catch(error){console.error("Approval WhatsApp retry request",error);return res.status(503).json({error:"Bildirim tekrar kuyruğa alınamadı"});}
+  });
   app.get("/api/admin/b2b-approval-whatsapp/:id",requireAdmin,async(req,res)=>{
     res.setHeader("Cache-Control","private,no-store");
     const id=Number(req.params.id);
@@ -222,16 +284,16 @@ export function registerApprovalWhatsAppRoutes(app:Express,requireAdmin:RequestH
       await ensureApprovalWhatsAppSchema();
       const data=await pool!.query([
         "SELECT u.id,u.application_status,u.is_active,",
-        "COALESCE(c.opted_in,FALSE) AS opted_in,d.status,d.error_code,d.updated_at",
+        "COALESCE(c.opted_in,FALSE) AS opted_in,d.status,d.error_code,d.updated_at,d.wamid,d.queued_at,d.approved_at AS delivery_approved_at,u.approved_at,u.must_change_password,u.credentials_sent_at",
         "FROM users u LEFT JOIN b2b_wa_approval_consent c ON c.user_id=u.id",
-        "LEFT JOIN LATERAL (SELECT status,error_code,updated_at",
+        "LEFT JOIN LATERAL (SELECT status,error_code,updated_at,wamid,queued_at,approved_at",
         "FROM b2b_wa_approval_deliveries WHERE user_id=u.id",
         "ORDER BY approved_at DESC,id DESC LIMIT 1) d ON TRUE",
         "WHERE u.id=$1 AND u.role='b2b_customer'"
       ].join(" "),[id]);
       if(!data.rowCount)return res.status(404).json({error:"Firma bulunamadı"});
       const item=data.rows[0];
-      const missing=["WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMBER_ID","WHATSAPP_APPROVAL_TEMPLATE_NAME"]
+      const missing=["WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMBER_ID","WHATSAPP_APPROVAL_TEMPLATE_NAME","WHATSAPP_BUSINESS_ACCOUNT_ID"]
         .filter(name=>!process.env[name]?.trim());
       return res.json({
         optedIn:item.opted_in===true,
@@ -239,6 +301,8 @@ export function registerApprovalWhatsAppRoutes(app:Express,requireAdmin:RequestH
         errorCode:item.error_code||null,
         updatedAt:item.updated_at||null,
         connected:Boolean(templateConfig()),
+        templateName:templateConfig()?.template||null,templateLanguage:templateConfig()?.language||"tr",
+        canRetry:item.opted_in===true&&item.status==="failed"&&!item.wamid&&retryableErrors.includes(item.error_code)&&Date.now()-new Date(item.queued_at).getTime()<=86400000&&Number(item.is_active)===1&&item.application_status==="approved"&&Number(item.must_change_password)===1&&!!item.credentials_sent_at&&new Date(item.approved_at).getTime()===new Date(item.delivery_approved_at).getTime(),
         missing,
       });
     }catch(error){

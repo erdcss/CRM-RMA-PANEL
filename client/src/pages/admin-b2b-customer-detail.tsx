@@ -15,6 +15,7 @@ import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription,DialogFo
 import {Badge} from "@/components/ui/badge";
 import {Tabs,TabsContent,TabsList,TabsTrigger} from "@/components/ui/tabs";
 import {useToast} from "@/hooks/use-toast";
+import {useCaliskanConfirm} from "@/components/caliskan-confirm";
 import {apiRequest,queryClient} from "@/lib/queryClient";
 
 export type B2BProfile={
@@ -35,7 +36,7 @@ type Item={id:string;order_number?:string;invoice_number?:string;total_amount?:s
   voided_at?:string|null;contact_name?:string;};
 type ApprovalWhatsAppStatus={
   optedIn:boolean;status:string;errorCode:string|null;updatedAt:string|null;
-  connected:boolean;missing:string[];
+  connected:boolean;missing:string[];templateName?:string|null;templateLanguage?:string;canRetry?:boolean;
 };
 type Overview={customer:B2BProfile;stats:{
   orderCount:number;orderTotal:number;paidTotal:number;awaitingPayment:number;
@@ -147,6 +148,7 @@ const whatsappNumberFor=(phone?:string|null)=>{
 export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string;source?:"application"|"customer"}){
   const [,navigate]=useLocation();
   const {toast}=useToast();
+  const {confirm:confirmApprovalRetry,confirmation:approvalRetryConfirmation}=useCaliskanConfirm();
   const [page,setPage]=useState(1);
   const [tab,setTab]=useState("overview");
   const [taxOfficeDraft,setTaxOfficeDraft]=useState("");
@@ -161,12 +163,17 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
     queryFn:()=>get<Overview>(`/api/admin/b2b-customer-center/${encodeURIComponent(id)}`),
     retry:false,
   });
-  const {data:approvalWhatsApp,isError:approvalWhatsAppError}=useQuery<ApprovalWhatsAppStatus>({
+  const {data:approvalWhatsApp,isError:approvalWhatsAppError,refetch:refetchApprovalWhatsApp}=useQuery<ApprovalWhatsAppStatus>({
     queryKey:["/api/admin/b2b-approval-whatsapp",id],
     queryFn:()=>get<ApprovalWhatsAppStatus>(`/api/admin/b2b-approval-whatsapp/${encodeURIComponent(id)}`),
     enabled:data?.customer.applicationStatus==="approved",
     refetchInterval:15000,
     retry:1,
+  });
+  const retryApprovalWhatsApp=useMutation({
+    mutationFn:async()=>{await apiRequest("POST",`/api/admin/b2b-approval-whatsapp/${encodeURIComponent(id)}/retry`,{});},
+    onSuccess:()=>{toast({title:"WhatsApp bildirimi tekrar kuyruğa alındı",description:"Meta kabul ve teslimat durumunu takip edin."});void refetchApprovalWhatsApp();},
+    onError:(e:Error)=>toast({title:"Tekrar gönderilemedi",description:e.message,variant:"destructive"}),
   });
   const {data:timeline,isLoading:historyLoading,isError:historyError}=useQuery<Timeline>({
     queryKey:["/api/admin/b2b-customer-center",id,"activity",page],
@@ -323,6 +330,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
         </div>
       </div>
 
+      {approvalRetryConfirmation}
       {approved?<section className="rounded-2xl border bg-background p-4 shadow-sm sm:p-5" aria-label="Otomatik WhatsApp bildirim durumu">
         <h2 className="flex items-center gap-2 text-base font-bold">
           <MessageCircle className="h-5 w-5"/> Otomatik WhatsApp Onay Bildirimi
@@ -347,6 +355,9 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
         </div>
         {approvalWhatsApp?.optedIn&&approvalWhatsApp.missing.length>0?
           <p className="mt-2 text-xs text-amber-700">Eksik sunucu ayarları: {approvalWhatsApp.missing.join(", ")}</p>:null}
+        {approvalWhatsApp?.templateName&&<p className="mt-2 text-xs text-muted-foreground">Utility şablonu: {approvalWhatsApp.templateName} ({approvalWhatsApp.templateLanguage||"tr"})</p>}
+        {approvalWhatsApp?.errorCode&&<div className="mt-2 rounded-lg border p-3 text-sm text-red-600"><p>{approvalWhatsApp.errorCode==="approval_utility_template_not_approved_or_incompatible"||approvalWhatsApp.errorCode==="meta_http_400_error_132001"?"Meta'da onaylı, iki numaralı gövde değişkeni içeren Utility şablonunu kontrol edin.":approvalWhatsApp.errorCode==="meta_http_400_error_131037"||approvalWhatsApp.errorCode==="meta_http_400_error_141010"?"Meta işletme adı veya işletme doğrulaması nedeniyle gönderimi kısıtlıyor.":approvalWhatsApp.errorCode==="approval_template_check_failed"?"Meta şablon durumu doğrulanamadı.": "WhatsApp gönderim hatası."}</p><p className="mt-1 break-all text-xs">Hata kodu: {approvalWhatsApp.errorCode}</p><a className="mt-2 inline-block text-xs underline" href="https://business.facebook.com/wa/manage/message-templates/" target="_blank" rel="noreferrer">Meta şablonlarını aç</a></div>}
+        <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={()=>void refetchApprovalWhatsApp()}><RefreshCw className="mr-2 h-4 w-4"/>Durumu yenile</Button>{approvalWhatsApp?.canRetry&&<Button size="sm" disabled={retryApprovalWhatsApp.isPending} onClick={async()=>{if(await confirmApprovalRetry("Bu firmaya onay bildirimi tekrar gönderim kuyruğuna alınacak. Meta ücretleri uygulanabilir.","WhatsApp onay bildirimi","Tekrar gönder"))retryApprovalWhatsApp.mutate();}}>Tekrar gönder</Button>}</div>
         {approvalWhatsApp?.updatedAt?
           <p className="mt-2 text-xs text-muted-foreground">Son durum: {trDate(approvalWhatsApp.updatedAt)}</p>:null}
         <p className="mt-2 text-xs text-muted-foreground">
