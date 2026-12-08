@@ -52,6 +52,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const [notice,setNotice]=useState("");
   const [partyId,setPartyId]=useState("");
   const [date,setDate]=useState("");
+  const [time,setTime]=useState("");
   const [shippingType,setShippingType]=useState("");
   const [shippingLabel,setShippingLabel]=useState(false);
   const [amount,setAmount]=useState("");
@@ -83,6 +84,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
     const now=new Date();
     const localToday=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
     setDate(target==="copy"?localToday:str(inv.issued_at).slice(0,10));
+    setTime(str(inv.issued_time).slice(0,5));
     setAmount(str(inv.grand_total));
     setDescription(str(inv.source_description||""));
     setTaxReviewed(false);
@@ -191,7 +193,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
         }));
         if(submitLines.some(l=>!l.productId))throw Error("Her ürün için stoktaki karşılığını seçin. Kaynağı eşleşmeyen arşiv ürünlerini kontrol edin.");
         const payload:Entry={partyId:Number(partyId),kind:str(current.kind),
-          date,lines:submitLines,shippingType};
+          date,lines:submitLines,shippingType,...(purchaseDocument&&time?{time}:{})};
         if(mode==="edit")payload.expectedRevision=Number(current.revision);
         else payload.requestKey=crypto.randomUUID();
         saved=await api(mode==="edit"?standardPath:base+"/invoices",{
@@ -302,7 +304,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
       </section>:readOnly?<><section className="rounded-2xl border border-slate-200 bg-white p-5">
         <div className="mb-4 grid gap-3 sm:grid-cols-3">
           <div><div className="text-xs text-slate-500">Cari hesap</div><strong>{current.party_name}</strong></div>
-          <div><div className="text-xs text-slate-500">Tarih</div><strong>{str(current.issued_at).slice(0,10)}</strong></div>
+          <div><div className="text-xs text-slate-500">Tarih</div><strong>{str(current.issued_at).slice(0,10)}{purchaseDocument&&current.issued_time?" · "+str(current.issued_time).slice(0,5):""}</strong></div>
           <div><div className="text-xs text-slate-500">İşlem türü</div><strong>{({sale:"Satış",sale_return:"Satış İadesi",purchase:"Alış",purchase_return:"Alış İadesi"} as Record<string,string>)[str(current.kind)]||str(current.kind)}</strong></div>
         </div>
         <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead className="bg-slate-100 text-xs text-slate-600"><tr>
@@ -348,6 +350,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
             <label className="text-xs font-semibold">Fatura tarihi
               <input className={field+" mt-1"} type="date" required value={date} onChange={e=>setDate(e.target.value)}/>
             </label>
+            {purchaseDocument&&!isArchiveEdit&&<label className="text-xs font-semibold">Fatura saati<input className={field+" mt-1"} type="time" value={time} onChange={e=>setTime(e.target.value)}/></label>}
             <div className="flex flex-col justify-end gap-1 text-xs"><span className="font-semibold">Belge numarası</span><span className="rounded-xl bg-slate-50 p-3">{mode==="copy"?"Kaydetme sırasında yeni numara oluşturulur":current.invoice_no}</span></div>
           </div>
           {!isArchiveEdit&&<DukkanShippingType base={base} value={shippingType} onChange={setShippingType} disabled={busy}/>}
