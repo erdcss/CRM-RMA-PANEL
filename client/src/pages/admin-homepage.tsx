@@ -1,3 +1,4 @@
+import { SLIDER_BANNER_PURPOSE, isExactSliderBannerSize, sliderBannerSizeError } from "@shared/b2b-slider-banner";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronRight, Home, Plus, Save, Trash2 } from "lucide-react";
@@ -116,7 +117,7 @@ export default function AdminHomepage() {
     });
   }
 
-  async function uploadMedia(file: File, onReady: (id: string, imageWidth?: number, imageHeight?: number) => void | Promise<void>, purpose?: "mobile_banner", publishImmediately=false) {
+  async function uploadMedia(file: File, onReady: (id: string, imageWidth?: number, imageHeight?: number) => void | Promise<void>, purpose?: "mobile_banner" | typeof SLIDER_BANNER_PURPOSE, publishImmediately=false) {
     if (file.size > 3 * 1024 * 1024) {
       toast({ title: "Görsel büyük", description: "En fazla 3 MB PNG, JPEG, WebP veya GIF yüklenebilir.", variant: "destructive" });
       return;
@@ -129,6 +130,15 @@ export default function AdminHomepage() {
         reader.onerror = () => reject(new Error("Görsel okunamadı"));
         reader.readAsDataURL(file);
       });
+      if (purpose === SLIDER_BANNER_PURPOSE) {
+        const size = await new Promise<{width:number;height:number}>((resolve,reject)=>{
+          const image = new Image();
+          image.onload=()=>resolve({width:image.naturalWidth,height:image.naturalHeight});
+          image.onerror=()=>reject(new Error("Görsel ölçüleri okunamadı."));
+          image.src=dataUrl;
+        });
+        if(!isExactSliderBannerSize(size)) throw new Error(sliderBannerSizeError(size));
+      }
       const response = await fetch("/api/admin/homepage/media", {
         method: "POST", credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -597,11 +607,12 @@ export default function AdminHomepage() {
                   <label className="cursor-pointer rounded-lg border px-4 py-2 text-sm font-semibold hover:bg-muted">
                     {banner.imageId ? "Görseli Değiştir" : "Banner Görseli Ekle"}
                     <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" disabled={uploading}
-                      onChange={(e) => { const file = e.target.files?.[0]; if (file) void (async () => { await uploadMedia(file, (imageId, imageWidth, imageHeight) => setBanners(items => items.map(x => x.id === banner.id ? { ...x, imageId, imageWidth, imageHeight } : x)), "mobile_banner"); })(); e.target.value = ""; }} />
+                      onChange={(e) => { const file = e.target.files?.[0]; if (file) void (async () => { await uploadMedia(file, (imageId, imageWidth, imageHeight) => setBanners(items => items.map(x => x.id === banner.id ? { ...x, imageId, imageWidth, imageHeight } : x)), SLIDER_BANNER_PURPOSE); })(); e.target.value = ""; }} />
                   </label>
                   <div className="rounded-lg border border-dashed bg-muted/30 px-3 py-2 text-xs text-muted-foreground" role="note">
-                    <strong className="block text-sm text-foreground">Önerilen mobil banner: 1600 × 400 px (4:1)</strong>
+                    <strong className="block text-sm text-foreground">Zorunlu mobil banner: 1600 × 400 px (4:1)</strong>
                     <span>Maksimum 3 MB · PNG, JPG, WebP veya GIF</span>
+                     <span className="block font-semibold text-destructive">Farklı piksel ölçüleri kabul edilmez.</span>
                     <span className="block">Hazır tasarımın üzerinde yazı varsa başlık, açıklama ve buton metnini boş bırakın. Yazılar girilirse sol panelde, görsel sağda gösterilir.</span>
                   </div>
                   {banner.imageId ? <div className="w-full max-w-[420px]">
