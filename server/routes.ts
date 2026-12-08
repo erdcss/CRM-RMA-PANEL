@@ -1819,7 +1819,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await ensureMobilePushTable();
       startAgreementMailWorker();
       if (process.env.B2B_BACKGROUND_WORKERS_ENABLED === "true") {
-        startMarketingWorker();
+        // CRM owns marketing dispatch; storefront must not claim rich campaigns with its legacy worker.
         startApprovalWhatsAppWorker();
         startB2BCartReminderWorker();
         startB2BStockAlertWorker();
