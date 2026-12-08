@@ -32,3 +32,12 @@ test('banner opens opaque product IDs without numeric coercion',()=>{
    assert.deepEqual(bannerDestination({...base,productId:id}),{kind:'product',id});
  for(const id of ['../admin','mp-42','0','-1','a/b'])assert.equal(bannerDestination({...base,productId:id}),null);
 });
+
+test('banner opens parent and child collections and rejects missing targets',()=>{
+ const base={id:'x',title:'',subtitle:'',buttonText:'',imageId:''};
+ const category='Elektrikli Ev Aletleri',subcategoryId='a'.repeat(24);
+ assert.deepEqual(bannerDestination({...base,linkType:'category',category}),{kind:'category',category});
+ assert.deepEqual(bannerDestination({...base,linkType:'subcategory',category,subcategoryId}),{kind:'subcategory',category,subcategoryId});
+ assert.equal(bannerDestination({...base,linkType:'subcategory',category}),null);
+ assert.equal(bannerDestination({...base,linkType:'category',category:'..'}),null);
+});

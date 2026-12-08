@@ -164,3 +164,18 @@ test('banner product assignment survives saving and reloading opaque catalog IDs
  assert.deepEqual(normalizeHomeLayout(layout).banners.map(b=>b.productId),ids);
  assert.ok(normalizeHomeLayout({banners:['../admin','mp-42','0','-1','a/b'].map(productId=>({linkType:'product',productId}))}).banners.every(b=>b.linkType==='none'));
 });
+
+test('category banner destinations survive normalization and clear irrelevant targets',()=>{
+ const category='Elektrikli Ev Aletleri',subcategoryId='a'.repeat(24);
+ const layout=normalizeHomeLayout({banners:[
+   {linkType:'category',category,subcategoryId,productId:125},
+   {linkType:'subcategory',category,subcategoryId},
+   {linkType:'subcategory',category,subcategoryId:'invalid'},
+   {linkType:'category',category:'  '},
+ ]});
+ const [parent,child,bad,empty]=normalizeHomeLayout(layout).banners;
+ assert.equal(parent.linkType,'category');assert.equal(parent.category,category);
+ assert.equal(parent.subcategoryId,undefined);assert.equal(parent.productId,null);
+ assert.equal(child.linkType,'subcategory');assert.equal(child.category,category);assert.equal(child.subcategoryId,subcategoryId);
+ assert.equal(bad.linkType,'none');assert.equal(empty.linkType,'none');
+});
