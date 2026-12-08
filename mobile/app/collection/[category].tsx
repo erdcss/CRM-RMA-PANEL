@@ -114,7 +114,7 @@ export default function CollectionScreen() {
   const visible = useMemo(
     () => products.filter(product =>
       (isSubcategory
-        ? Boolean(subcategory && productMatchesSubcategory(product, subcategory))
+        ? Boolean(subcategory && productMatchesSubcategory(product, subcategory, category))
         : productMatchesCollection(product, category, categoryCard)) &&
       matchesSearch(product, searchTerm)),
     [products, category, categoryCard, subcategory, isSubcategory, searchTerm],
