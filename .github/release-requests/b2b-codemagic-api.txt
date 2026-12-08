@@ -1,13 +1,11 @@
-ÇALIŞKAN B2B iOS 1.3.22 — Retry after home regression fix
+ÇALIŞKAN B2B iOS 1.3.23 — Animated checkout summary drawer
 Operation: testflight
-Request: b2b-single-splash-checkout-regression-fix-20261208-1221
+Request: b2b-checkout-drawer-20261208-1323
 Repository: erdcss/CRM-RMA-PANEL
 Branch: main
-App version: 1.3.22
+App version: 1.3.23
 Bundle ID: com.caliskangroup.rma
 Codemagic Workflow: caliskan-b2b-testflight
-Previous failed build: 6b17253044187183bf364738
-Fix: align quick action regression assertions with optional fifth new-arrivals action; preserve uploaded icons and responsive layout.
-Source regression assertions: 30 passed before release request.
+Included: sticky collapsible order summary, animated 4% EFT discount and savings, persistent payment button, safe area and keyboard handling, mandatory agreement approval, unchanged payment validation.
 Publishing: TestFlight only. Public App Store submission disabled.
-Exactly one replacement iOS build requested.
+Exactly one iOS build requested.
