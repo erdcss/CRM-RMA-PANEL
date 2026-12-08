@@ -1,3 +1,4 @@
+import {ensureMarketingSchema} from "./b2b-whatsapp-marketing";
 import type {Express,RequestHandler,Request} from "express";
 import {storage} from "./storage";
 import {pool} from "./db";
@@ -24,7 +25,37 @@ function fail(res:any,error:unknown){
 const noStore=(res:any)=>res.setHeader("Cache-Control","private, no-store");
 
 export function registerB2BAdminCustomerCenter(app:Express,requireAdmin:RequestHandler, sessionUserId:(req:Request)=>number|undefined) {
-  app.get("/api/admin/b2b-customers",requireAdmin,async(_req,res)=>{
+  app.patch("/api/admin/b2b-customer-center/:id/phone",requireAdmin,async(req,res)=>{
+    noStore(res);
+    const id=validId(req.params.id),actor=Number(sessionUserId(req)||0);
+    const raw=typeof req.body?.phone==="string"?req.body.phone.trim():"";
+    const normalize=(v:string)=>{const d=v.replace(/\D/g,"");return /^5\d{9}$/.test(d)?"90"+d:/^05\d{9}$/.test(d)?"9"+d:d;};
+    const phone=normalize(raw);
+    if(!id||!/^\+?[0-9 ()-]{10,24}$/.test(raw)||!/^905\d{9}$/.test(phone))return res.status(400).json({error:"Geçerli Türkiye cep telefonu girin."});
+    if(!actor||!pool)return res.status(503).json({error:"Yönetici oturumu veya veritabanı erişimi yok."});
+    try{
+      await ensureMarketingSchema();
+      const c=await pool.connect();
+      try{
+        await c.query("BEGIN");
+        await c.query("SELECT pg_advisory_xact_lock(hashtext('b2b_customer_phone_change'))");
+        const old=(await c.query("SELECT id,role,phone,company_name FROM users WHERE id=$1 FOR UPDATE",[id])).rows[0];
+        if(!old||old.role!=="b2b_customer"||["Çalışkan B2B - Apple İnceleme","Çalışkan B2B - Google Play İnceleme"].includes(old.company_name)){await c.query("ROLLBACK");return res.status(404).json({error:"Firma bulunamadı."});}
+        const duplicate=await c.query("SELECT id FROM users WHERE id<>$1 AND RIGHT(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),10)=RIGHT($2,10) LIMIT 1",[id,phone]);
+        if(duplicate.rowCount){await c.query("ROLLBACK");return res.status(409).json({error:"Bu numara başka bir hesapta kayıtlı."});}
+        if(normalize(String(old.phone||""))!==phone){
+          await c.query("UPDATE b2b_wa_marketing_consent SET opted_in=FALSE,agreed_at=NULL,updated_at=NOW() WHERE user_id=$1",[id]);
+          await c.query("UPDATE b2b_wa_marketing_deliveries SET status='skipped',error_code='phone_changed',updated_at=NOW() WHERE user_id=$1 AND status='pending'",[id]);
+        }
+        await c.query("CREATE TABLE IF NOT EXISTS b2b_phone_change_audit(id BIGSERIAL PRIMARY KEY,customer_id INTEGER NOT NULL,admin_id INTEGER NOT NULL,old_phone TEXT,new_phone TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+        await c.query("UPDATE users SET phone=$2 WHERE id=$1",[id,phone]);
+        await c.query("INSERT INTO b2b_phone_change_audit(customer_id,admin_id,old_phone,new_phone) VALUES($1,$2,$3,$4)",[id,actor,old.phone,phone]);
+        await c.query("COMMIT");
+        return res.json({ok:true,phone});
+      }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
+    }catch(e){return fail(res,e);}
+  });
+    app.get("/api/admin/b2b-customers",requireAdmin,async(_req,res)=>{
     noStore(res);
     try {
       const users=await storage.listUsers();
