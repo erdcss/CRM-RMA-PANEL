@@ -122,7 +122,7 @@ export default function CollectionScreen() {
   const subcategoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of subcategories) {
-      counts.set(item.id, products.filter(product => productMatchesSubcategory(product, item)).length);
+      counts.set(item.id, products.filter(product => productMatchesSubcategory(product, item, category)).length);
     }
     return counts;
   }, [products, subcategories]);
