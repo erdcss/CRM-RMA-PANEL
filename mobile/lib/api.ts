@@ -148,6 +148,7 @@ export type B2BProduct = {
   images?: string[] | null;
   barcode?: string | null;
   collection_name?: string | null;
+  manual_category_assignments?: {category:string;subcategoryId:string|null}[] | null;
   tags?: string[] | null;
   category?: string | null;
   brand?: string | null;
