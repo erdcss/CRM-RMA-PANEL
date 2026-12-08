@@ -7,6 +7,7 @@ export type UnifiedB2BProduct = {
   category?: string | null;
   brand?: string | null;
   collection_name?: string | null;
+  manual_category_assignments?: {category:string;subcategoryId:string|null}[] | null;
   tags?: string[] | null;
   price?: number | string | null;
   original_price?: number | string | null;
