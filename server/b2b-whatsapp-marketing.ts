@@ -1,3 +1,4 @@
+import {resolveAsset,productImageAsset,productImageHeader} from "./b2b-whatsapp-product-media";
 import type {Express, Request, RequestHandler} from "express";
 import {createHmac, timingSafeEqual} from "node:crypto";
 import {pool} from "./db";
@@ -30,6 +31,40 @@ function config(){
 }
 function validTemplate(name:string){return /^[a-z][a-z0-9_]{2,127}$/.test(name);}
 function validLang(lang:string){return /^[a-z]{2}(?:_[A-Z]{2})?$/.test(lang);}
+// Support only approved positional body parameters and optional image header.
+function campaignShape(t:any):{body:string;count:number;image:boolean}|null{
+  if(t?.status!=="APPROVED"||t?.category!=="MARKETING"||!Array.isArray(t.components)||t.parameter_format==="NAMED")return null;
+  let body="",count=0,image=false,seenBody=false,seenHeader=false;
+  for(const x of t.components){
+    if(x.type==="BODY"&&!seenBody&&typeof x.text==="string"){
+      seenBody=true;body=x.text;
+      const slots=[...new Set(Array.from(body.matchAll(/\{\{(\d+)\}\}/g),(m:RegExpMatchArray)=>Number(m[1])))].sort((a,b)=>a-b);
+      if(slots.length>20||slots.some((n,i)=>n!==i+1)||body.replace(/\{\{\d+\}\}/g,"").includes("{{"))return null;
+      count=slots.length;
+    }else if(x.type==="HEADER"&&!seenHeader){
+      seenHeader=true;
+      if(x.format==="IMAGE")image=true;
+      else if(x.format!=="TEXT"||typeof x.text!=="string"||x.text.includes("{{"))return null;
+    }else if(x.type==="FOOTER"&&typeof x.text==="string"&&!x.text.includes("{{")){}
+    else if(x.type==="BUTTONS"&&Array.isArray(x.buttons)&&x.buttons.every((b:any)=>(b.type==="URL"&&typeof b.url==="string"&&!b.url.includes("{{"))||b.type==="PHONE_NUMBER")){}
+    else return null;
+  }
+  return seenBody?{body,count,image}:null;
+}
+async function metaTemplates(name?:string){
+  const cfgValue=config(),waba=(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID||"").trim();
+  if(!cfgValue||!/^\d{5,25}$/.test(waba))throw Error("WhatsApp Cloud API veya işletme hesabı ID eksik.");
+  const params=new URLSearchParams({fields:"name,status,category,language,components,parameter_format",limit:"100"});
+  if(name)params.set("name",name);
+  const response=await fetch("https://graph.facebook.com/"+cfgValue.version+"/"+waba+"/message_templates?"+params.toString(),{headers:{Authorization:"Bearer "+cfgValue.token},signal:AbortSignal.timeout(12000)});
+  const result=await response.json().catch(()=>({})) as any;
+  if(!response.ok||!Array.isArray(result.data))throw Error("Meta şablonları alınamadı (HTTP "+response.status+", kod "+String(result.error?.code||"—")+").");
+  return {templates:result.data as any[],hasMore:Boolean(result.paging?.next)};
+}
+async function welcomeName(){
+  const result=await pool!.query("SELECT value FROM platform_settings WHERE key='b2b_whatsapp_marketing_welcome_template' LIMIT 1");
+  return String(result.rows[0]?.value||process.env.WHATSAPP_MARKETING_WELCOME_TEMPLATE||"").trim();
+}
 export async function ensureMarketingSchema(){
   if(!pool)throw Error("Veritabanı erişimi yok");
   if(!schemaReady)schemaReady=pool.query([
@@ -43,6 +78,9 @@ export async function ensureMarketingSchema(){
     "status TEXT NOT NULL DEFAULT 'draft',created_at TIMESTAMPTZ NOT NULL DEFAULT now(),",
     "launched_at TIMESTAMPTZ,cancelled_at TIMESTAMPTZ);",
     "ALTER TABLE b2b_wa_marketing_campaigns ADD COLUMN IF NOT EXISTS selected_user_ids INTEGER[];",
+    "ALTER TABLE b2b_wa_marketing_campaigns ADD COLUMN IF NOT EXISTS content JSONB NOT NULL DEFAULT '{}'::jsonb;",
+    "ALTER TABLE b2b_wa_marketing_campaigns ADD COLUMN IF NOT EXISTS send_components JSONB NOT NULL DEFAULT '[]'::jsonb;",
+    "CREATE TABLE IF NOT EXISTS platform_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());",
     "CREATE TABLE IF NOT EXISTS b2b_wa_marketing_deliveries(",
     "id BIGSERIAL PRIMARY KEY,campaign_id BIGINT REFERENCES b2b_wa_marketing_campaigns(id),",
     "user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,",
@@ -78,7 +116,7 @@ export async function queueMarketingWelcome(userId:number){
     "ON CONFLICT DO NOTHING"
   ].join(" "),[userId]);
 }
-async function sendTemplate(cfg:NonNullable<ReturnType<typeof config>>,to:string,name:string,lang:string){
+async function sendTemplate(cfg:NonNullable<ReturnType<typeof config>>,to:string,name:string,lang:string,components:any[]=[]){
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),13000);
   try{
@@ -86,7 +124,7 @@ async function sendTemplate(cfg:NonNullable<ReturnType<typeof config>>,to:string
       method:"POST",headers:{"Authorization":"Bearer "+cfg.token,"Content-Type":"application/json"},
       signal:controller.signal,
       body:JSON.stringify({messaging_product:"whatsapp",to,type:"template",
-        template:{name,language:{code:lang}}})
+        template:{name,language:{code:lang},...(components.length?{components}:{})}})
     });
     const json=await response.json().catch(()=>({})) as {messages?:Array<{id?:string}>;error?:{code?:number}};
     const id=String(json.messages?.[0]?.id||"").slice(0,255);
@@ -110,6 +148,7 @@ export async function processMarketingQueue(){
       "WHERE d.status='pending' AND NOT EXISTS(",
       "SELECT 1 FROM b2b_wa_marketing_consent c WHERE c.user_id=d.user_id AND c.opted_in=TRUE)"
     ].join(" "));
+    const welcomeTemplate=await welcomeName();
     // Atomic claims avoid duplicate dispatches across Railway replicas.
     const claimed=await pool.query([
       "UPDATE b2b_wa_marketing_deliveries SET status='sending',updated_at=now()",
@@ -118,7 +157,7 @@ export async function processMarketingQueue(){
       "WHERE d.status='pending' AND ((d.kind='welcome' AND $1::boolean) OR (k.status='running' AND $2::boolean))",
       "ORDER BY d.queued_at ASC LIMIT 10 FOR UPDATE OF d SKIP LOCKED)",
       "RETURNING id,user_id,phone,kind,campaign_id"
-    ].join(" "),[validTemplate((process.env.WHATSAPP_MARKETING_WELCOME_TEMPLATE||"").trim())&&await automationEnabled("marketing_welcome"),await automationEnabled("bulk")]);
+    ].join(" "),[validTemplate(welcomeTemplate)&&await automationEnabled("marketing_welcome"),await automationEnabled("bulk")]);
     for(const row of claimed.rows){
       try{
         // Recheck before every send, including campaign cancellation and opt-out.
@@ -126,16 +165,16 @@ export async function processMarketingQueue(){
           "SELECT c.opted_in,",
           "(d.kind='welcome' OR (k.status='running' AND (k.segment<>'selected' OR (u.role='b2b_customer' AND u.application_status='approved' AND u.is_active=1 AND regexp_replace(coalesce(u.phone,''),'[^0-9]','','g')=d.phone)))) AS campaign_allowed,",
           "COALESCE(k.template_name,$2) AS template_name,",
-          "COALESCE(k.language,'tr') AS template_language",
+          "COALESCE(k.language,'tr') AS template_language,k.send_components,u.phone AS current_phone",
           "FROM b2b_wa_marketing_deliveries d",
           "LEFT JOIN b2b_wa_marketing_campaigns k ON k.id=d.campaign_id",
           "JOIN b2b_wa_marketing_consent c ON c.user_id=d.user_id",
           "JOIN users u ON u.id=d.user_id",
           "WHERE d.id=$1"
-        ].join(" "),[row.id,(process.env.WHATSAPP_MARKETING_WELCOME_TEMPLATE||"").trim()]);
+        ].join(" "),[row.id,welcomeTemplate]);
         if(!await automationEnabled(row.kind==="welcome"?"marketing_welcome":"bulk")){await pool.query("UPDATE b2b_wa_marketing_deliveries SET status='pending',updated_at=now() WHERE id=$1",[row.id]);continue;}
         const a=allowed.rows[0];const to=phone(row.phone);
-        if(!a?.opted_in||!a?.campaign_allowed||!to){
+        if(!a?.opted_in||!a?.campaign_allowed||!to||phone(a.current_phone)!==to){
           await pool.query("UPDATE b2b_wa_marketing_deliveries SET status='skipped',error_code='not_eligible',updated_at=now() WHERE id=$1",[row.id]);
           continue;
         }
@@ -144,7 +183,7 @@ export async function processMarketingQueue(){
           await pool.query("UPDATE b2b_wa_marketing_deliveries SET status='pending',updated_at=now() WHERE id=$1",[row.id]);
           continue;
         }
-        const wamid=await sendTemplate(cfg,to,a.template_name,a.template_language);
+        const wamid=await sendTemplate(cfg,to,a.template_name,a.template_language,Array.isArray(a.send_components)?a.send_components:[]);
         await pool.query("UPDATE b2b_wa_marketing_deliveries SET status='accepted',wamid=$2,error_code=NULL,updated_at=now() WHERE id=$1",[row.id,wamid]);
       }catch(error){
         const code=error instanceof Error?error.message:"unexpected";
@@ -240,7 +279,7 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
         ].join(" ")),
         pool!.query("SELECT status,count(*)::int AS count FROM b2b_wa_marketing_deliveries WHERE kind='welcome' GROUP BY status"),
         pool!.query([
-          "SELECT k.*,CASE WHEN k.segment='selected' AND k.status='draft' THEN cardinality(k.selected_user_ids) ELSE count(d.id)::int END AS recipients,",
+          "SELECT k.id,k.title,k.template_name,k.language,k.segment,k.status,k.created_at,k.launched_at,k.cancelled_at,CASE WHEN k.segment='selected' AND k.status='draft' THEN cardinality(k.selected_user_ids) ELSE count(d.id)::int END AS recipients,",
           "count(d.id) FILTER(WHERE d.status IN ('accepted','sent','delivered','read'))::int AS accepted,",
           "count(d.id) FILTER(WHERE d.status IN ('delivered','read'))::int AS delivered,",
           "count(d.id) FILTER(WHERE d.status='read')::int AS read,",
@@ -250,12 +289,28 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
           "GROUP BY k.id ORDER BY k.created_at DESC LIMIT 100"
         ].join(" "))
       ]);
-      const missing=["WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMBER_ID","WHATSAPP_MARKETING_WELCOME_TEMPLATE","WHATSAPP_APP_SECRET","WHATSAPP_WEBHOOK_VERIFY_TOKEN"].filter(k=>!process.env[k]?.trim());
+      const welcomeTemplate=await welcomeName();
+      const missing=["WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMBER_ID","WHATSAPP_BUSINESS_ACCOUNT_ID","WHATSAPP_APP_SECRET","WHATSAPP_WEBHOOK_VERIFY_TOKEN"].filter(k=>!process.env[k]?.trim());
+      const readyForWelcome=missing.length===0&&validTemplate(welcomeTemplate);
       res.setHeader("Cache-Control","no-store");
       return res.json({connected:Boolean(config()&&process.env.WHATSAPP_APP_SECRET&&process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN),
-        readyForWelcome:missing.length===0,
+        readyForWelcome,welcomeTemplate,
         missing,audience:audience.rows[0],welcome:welcome.rows,campaigns:campaigns.rows});
     }catch(error){console.error("Marketing overview",error);return res.status(503).json({error:"Kampanya raporu alınamadı"});}
+  });
+  app.get(base+"/templates",requireAdmin,async(_req,res)=>{
+    res.setHeader("Cache-Control","no-store");
+    try{const result=await metaTemplates();return res.json({templates:result.templates.flatMap(t=>{const shape=campaignShape(t);return shape?[{name:t.name,language:t.language,sendable:true,welcomeEligible:t.language==="tr"&&staticMarketingTemplate(t),...shape}]:[]}),hasMore:result.hasMore});}
+    catch(e){return res.status(502).json({error:e instanceof Error?e.message:"Şablonlar alınamadı."});}
+  });
+  app.put(base+"/welcome-template",requireAdmin,async(req,res)=>{
+    const name=String(req.body?.name||"").trim();
+    if(!validTemplate(name))return res.status(400).json({error:"Geçerli şablon seçin."});
+    try{await ensureMarketingSchema();const result=await metaTemplates(name);
+      if(!result.templates.some(t=>t.name===name&&t.language==="tr"&&staticMarketingTemplate(t)))return res.status(409).json({error:"Türkçe, onaylı ve parametresiz Marketing şablonu gerekli."});
+      await pool!.query("INSERT INTO platform_settings(key,value,updated_at) VALUES('b2b_whatsapp_marketing_welcome_template',$1,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[name]);
+      return res.json({ok:true});
+    }catch(e){return res.status(502).json({error:e instanceof Error?e.message:"Tanıtım şablonu kaydedilemedi."});}
   });
   app.post(base+"/campaigns",requireAdmin,async(req,res)=>{
     const title=String(req.body?.title||"").trim();
@@ -269,14 +324,24 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
       return res.status(400).json({error:"Kampanya adı, onaylı Meta şablon adı, dil ve hedef kitle gerekli"});
     try{
       await ensureMarketingSchema();
+      const templates=await metaTemplates(template);
+      const shape=campaignShape(templates.templates.find(t=>t.name===template&&t.language===lang));
+      if(!shape)return res.status(409).json({error:"Onaylı ve desteklenen Marketing şablonu seçin."});
+      const values=req.body?.values??[];
+      const imageData=req.body?.imageData??"";
+      const imageProductId=req.body?.imageProductId??"";
+      if(!Array.isArray(values)||values.length!==shape.count||values.some((v:any)=>typeof v!=="string"||!v.trim()||v.length>700||/[\r\n\t]| {5}/.test(v)))return res.status(400).json({error:"Şablonun tüm metin alanlarını tek satır halinde doldurun."});
+      if(typeof imageData!=="string"||imageData.length>2500000||typeof imageProductId!=="string"||imageProductId.length>128||(!shape.image&&(imageData||imageProductId))||(shape.image&&Boolean(imageData)===Boolean(imageProductId)))return res.status(400).json({error:"Görsel başlıklı şablon için tek görsel seçin."});
+      if(imageData&&!/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(imageData))return res.status(400).json({error:"Geçerli JPG, PNG veya WebP görseli seçin."});
+      if(imageProductId&&!await productImageAsset(imageProductId))return res.status(400).json({error:"Yayındaki ürünün görseli bulunamadı."});
       if(segment==="selected"){
         const eligible=await pool!.query(`SELECT u.id FROM users u JOIN b2b_wa_marketing_consent c ON c.user_id=u.id WHERE u.id=ANY($1::int[]) AND u.role='b2b_customer' AND u.application_status='approved' AND u.is_active=1 AND c.opted_in=TRUE AND COALESCE(u.company_name,'') NOT IN ('Çalışkan B2B - Apple İnceleme','Çalışkan B2B - Google Play İnceleme') AND regexp_replace(coalesce(u.phone,''),'[^0-9]','','g') ~ '^905[0-9]{9}$'`,[selectedIds]);
         if(eligible.rowCount!==selectedIds.length)return res.status(409).json({error:"Seçimde artık gönderime uygun olmayan firma var. Listeyi yenileyin."});
       }
       const result=await pool!.query([
-        "INSERT INTO b2b_wa_marketing_campaigns(title,template_name,language,segment,selected_user_ids)",
-        "VALUES($1,$2,$3,$4,$5::int[]) RETURNING *"
-      ].join(" "),[title,template,lang,segment,segment==="selected"?selectedIds:null]);
+        "INSERT INTO b2b_wa_marketing_campaigns(title,template_name,language,segment,selected_user_ids,content)",
+        "VALUES($1,$2,$3,$4,$5::int[],$6::jsonb) RETURNING id,title,status"
+      ].join(" "),[title,template,lang,segment,segment==="selected"?selectedIds:null,JSON.stringify({values,imageData,imageProductId})]);
       return res.status(201).json(result.rows[0]);
     }catch{return res.status(503).json({error:"Taslak oluşturulamadı"});}
   });
@@ -289,19 +354,26 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
     try{
       if(!await automationEnabled("bulk"))return res.status(409).json({error:"Toplu mesaj otomasyonu kapalı"});
       await ensureMarketingSchema();
-      const draft=await pool!.query("SELECT template_name,language FROM b2b_wa_marketing_campaigns WHERE id=$1 AND status='draft'",[id]);
+      const draft=await pool!.query("SELECT template_name,language,content FROM b2b_wa_marketing_campaigns WHERE id=$1 AND status='draft'",[id]);
       if(!draft.rowCount)return res.status(409).json({error:"Kampanya taslağı bulunamadı"});
-      const cfg=config()!,waba=(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID||"").trim();
-      if(!/^\d{5,25}$/.test(waba))return res.status(409).json({error:"WhatsApp işletme hesabı ID eksik"});
-      const templateQuery=new URLSearchParams({name:draft.rows[0].template_name,fields:"name,status,category,language,components",limit:"100"});
-      const meta=await fetch("https://graph.facebook.com/"+cfg.version+"/"+waba+"/message_templates?"+templateQuery.toString(),{headers:{Authorization:"Bearer "+cfg.token},signal:AbortSignal.timeout(12000)});
-      const templates=await meta.json().catch(()=>({})) as any;
-      if(!meta.ok||!Array.isArray(templates.data))return res.status(502).json({error:"Meta şablon onayı doğrulanamadı. Gönderim başlatılmadı."});
-      if(!templates.data.some((t:any)=>t.name===draft.rows[0].template_name&&t.language===draft.rows[0].language&&staticMarketingTemplate(t)))return res.status(409).json({error:"Seçilen şablon onaylı, parametresiz Marketing şablonu değil. Gönderim başlatılmadı."});
+      const cfg=config()!;
+      const saved=draft.rows[0];
+      const result=await metaTemplates(saved.template_name);
+      const shape=campaignShape(result.templates.find(t=>t.name===saved.template_name&&t.language===saved.language));
+      if(!shape)return res.status(409).json({error:"Meta şablonu artık onaylı veya desteklenen durumda değil."});
+      const content=saved.content||{},values=content.values||[];
+      if(!Array.isArray(values)||values.length!==shape.count)return res.status(409).json({error:"Şablon alanları değişmiş. Yeni taslak hazırlayın."});
+      const components:any[]=[];
+      if(shape.image){
+        const asset=content.imageProductId?await productImageAsset(content.imageProductId):await resolveAsset(content.imageData);
+        if(!asset)return res.status(409).json({error:"Kampanya görseli bulunamadı."});
+        components.push({type:"header",parameters:[await productImageHeader(asset,cfg)]});
+      }
+      if(values.length)components.push({type:"body",parameters:values.map((v:string)=>({type:"text",text:v}))});
       const client=await pool!.connect();
       try{
         await client.query("BEGIN");
-        const campaign=await client.query("UPDATE b2b_wa_marketing_campaigns SET status='running',launched_at=now() WHERE id=$1 AND status='draft' RETURNING *",[id]);
+        const campaign=await client.query("UPDATE b2b_wa_marketing_campaigns SET status='running',launched_at=now(),send_components=$2::jsonb WHERE id=$1 AND status='draft' RETURNING *",[id,JSON.stringify(components)]);
         if(!campaign.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Kampanya bulunamadı veya daha önce başlatıldı"});}
         const segment=campaign.rows[0].segment;
         const queued=await client.query([
