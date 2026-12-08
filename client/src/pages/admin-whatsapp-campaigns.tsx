@@ -1,3 +1,5 @@
+import {loadB2BHomepageCategories,findB2BCategoryCard,b2bCategoryHref,b2bSubcategoryHref,type B2BHomepageCategories} from "@/lib/b2b-categories";
+import {fileToCompressedDataUrl} from "@/lib/compress-image";
 import {useEffect,useState} from "react";
 import {AlertCircle,CheckCircle2,ClipboardCopy,Loader2,Megaphone,RefreshCw,Send,XCircle} from "lucide-react";
 import {Button} from "@/components/ui/button";
@@ -13,7 +15,7 @@ type Campaign={
   status:string;created_at:string;recipients:number;accepted:number;delivered:number;read:number;failed:number;
 };
 type Overview={
-  connected:boolean;readyForWelcome:boolean;missing:string[];
+  connected:boolean;readyForWelcome:boolean;missing:string[];welcomeTemplate?:string;
   audience:{total:number;pending:number;approved:number};
   welcome:Array<{status:string;count:number}>;campaigns:Campaign[];
 };
@@ -44,11 +46,38 @@ function CampaignPanel(){
   const [success,setSuccess]=useState("");
   const [title,setTitle]=useState("");
   const [templateName,setTemplateName]=useState("");
-  const [approvedTemplates,setApprovedTemplates]=useState<{name:string;language:string;sendable:boolean}[]>([]);
+  const [approvedTemplates,setApprovedTemplates]=useState<{name:string;language:string;sendable:boolean;welcomeEligible:boolean;body:string;count:number;image:boolean}[]>([]);
+  const [welcomeDraft,setWelcomeDraft]=useState("");
+  const [values,setValues]=useState<string[]>([]);
+  const [activeSlot,setActiveSlot]=useState(0);
+  const [imageData,setImageData]=useState("");
+  const [imageProductId,setImageProductId]=useState("");
+  const [imageBusy,setImageBusy]=useState(false);
+  const [tree,setTree]=useState<B2BHomepageCategories|null>(null);
+  const [category,setCategory]=useState("");
+  const [subcategory,setSubcategory]=useState("");
+  const [productSearch,setProductSearch]=useState("");
+  const [products,setProducts]=useState<{id:string;name:string;sku:string;url:string;hasImage:boolean}[]>([]);
+  const [catalogError,setCatalogError]=useState("");
+  const [productLoading,setProductLoading]=useState(false);
   const [templateError,setTemplateError]=useState("");
   const [templateLoading,setTemplateLoading]=useState(false);
   const [language,setLanguage]=useState("tr");
   const [segment,setSegment]=useState("all");
+  const selectedTemplate=approvedTemplates.find(x=>x.name===templateName&&x.language===language);
+  useEffect(()=>{void loadB2BHomepageCategories().then(setTree).catch(()=>setCatalogError("Kategoriler alınamadı."));},[]);
+  useEffect(()=>{let live=true;const timer=window.setTimeout(()=>{setProductLoading(true);void fetch("/api/admin/b2b-whatsapp-inbox/products?q="+encodeURIComponent(productSearch),{credentials:"include",cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||"Ürünler alınamadı.");if(live)setProducts(d.products||[]);}).catch(e=>{if(live)setCatalogError(e.message);}).finally(()=>{if(live)setProductLoading(false);});},250);return()=>{live=false;window.clearTimeout(timer);};},[productSearch]);
+  const insert=(text:string)=>setValues(old=>old.map((v,i)=>i===activeSlot?[v,text].filter(Boolean).join(" ").slice(0,700):v));
+  async function saveWelcome(){
+    if(!welcomeDraft||busy)return;
+    if(!await confirm("Seçilen onaylı tanıtım şablonu, otomasyon açıksa sıradaki izinli başvurulara gönderilebilir.","Tanıtım şablonunu kaydet","Onayla"))return;
+    setBusy(true);setError("");setSuccess("");
+    try{await request("/welcome-template","PUT",{name:welcomeDraft});setSuccess("Tanıtım şablonu kaydedildi.");await reload();}catch(e){setError(e instanceof Error?e.message:"Şablon kaydedilemedi");}finally{setBusy(false);}
+  }
+  async function uploadImage(file?:File){
+    if(!file)return;setImageBusy(true);setError("");
+    try{if(!["image/jpeg","image/png","image/webp"].includes(file.type))throw Error("JPG, PNG veya WebP seçin.");const data=await fileToCompressedDataUrl(file);if(data.length>2500000)throw Error("Görsel çok büyük.");setImageData(data);setImageProductId("");}catch(e){setError(e instanceof Error?e.message:"Görsel hazırlanamadı.");}finally{setImageBusy(false);}
+  }
   async function reload(){
     try{setData(await request<Overview>("/overview"));setError("");}
     catch(e){setError(e instanceof Error?e.message:"Bağlantı hatası");}
@@ -56,7 +85,7 @@ function CampaignPanel(){
   }
   async function loadTemplates(){
     setTemplateLoading(true);setTemplateError("");
-    try{const response=await fetch("/api/admin/b2b-whatsapp-inbox/templates",{credentials:"include",cache:"no-store"});const data=await response.json();if(!response.ok)throw Error(data.error||"Şablonlar alınamadı");setApprovedTemplates((data.templates||[]).filter((x:any)=>x.sendable===true));if(data.hasMore)setTemplateError("İlk 100 şablon listeleniyor.");}
+    try{const response=await fetch(API+"/templates",{credentials:"include",cache:"no-store"});const data=await response.json();if(!response.ok)throw Error(data.error||"Şablonlar alınamadı");setApprovedTemplates((data.templates||[]).filter((x:any)=>x.sendable===true));if(data.hasMore)setTemplateError("İlk 100 şablon listeleniyor.");}
     catch(e){setTemplateError(e instanceof Error?e.message:"Şablonlar alınamadı");setApprovedTemplates([]);}
     finally{setTemplateLoading(false);}
   }
@@ -65,9 +94,9 @@ function CampaignPanel(){
     if(busy)return;
     setBusy(true);setError("");setSuccess("");
     try{
-      await request("/campaigns","POST",{title,templateName,language,segment});
+      await request("/campaigns","POST",{title,templateName,language,segment,values,imageData,imageProductId});
       setSuccess("Kampanya taslağı kaydedildi. Meta onaylı şablon kullanılmalı.");
-      setTitle("");setTemplateName("");
+      setTitle("");setTemplateName("");setValues([]);setImageData("");setImageProductId("");
       await reload();
     }catch(e){setError(e instanceof Error?e.message:"Kayıt hatası");}
     finally{setBusy(false);}
@@ -99,7 +128,7 @@ function CampaignPanel(){
       <div className={"rounded-xl border p-4 "+(data?.readyForWelcome?"bg-emerald-50/50 border-emerald-200":"bg-amber-50/40 border-amber-200")}>
         <div className="flex items-center gap-2 font-bold">
           {data?.readyForWelcome?<CheckCircle2 className="h-5 w-5 text-emerald-700"/>:<AlertCircle className="h-5 w-5 text-amber-700"/>}
-          {data?.readyForWelcome?"WhatsApp tanıtım yapılandırması hazır":"WhatsApp Cloud API bağlantısı bekleniyor"}
+          {!data?"Bağlantı durumu kontrol ediliyor":data.readyForWelcome?"WhatsApp tanıtım yapılandırması hazır":data.connected&&!data.missing.length?"Cloud API ayarları mevcut · tanıtım şablonu seçin":"WhatsApp yapılandırması eksik"}
         </div>
         <p className="mt-2 text-sm">Meta'daki gerçek gönderici numara, kalıcı erişim anahtarı, webhook ve onaylı Marketing şablonu olmadan mesaj gönderilmez. Mevcut WhatsApp Business numarası otomatik olarak taşınmaz.</p>
         {data?.missing?.length?<p className="mt-2 break-all text-xs text-muted-foreground">Eksik sunucu ayarları: {data.missing.join(", ")}</p>:null}
@@ -129,19 +158,21 @@ function CampaignPanel(){
           <Button size="sm" className="mt-3" variant="outline" onClick={()=>{void navigator.clipboard.writeText(example);}}>
             <ClipboardCopy className="mr-2 h-4 w-4"/>Metni kopyala
           </Button>
-          <p className="mt-2 text-xs text-muted-foreground">Onaylanan şablon adını sunucuda WHATSAPP_MARKETING_WELCOME_TEMPLATE olarak tanımlayın. Ekrandaki metin kendiliğinden API'ye gönderilmez.</p>
+          <p className="mt-2 text-xs text-muted-foreground">Aktif tanıtım şablonu: {data?.welcomeTemplate||"Seçilmedi"}. Meta onayından sonra aşağıdan seçin.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2"><select aria-label="Tanıtım şablonu" className="min-w-0 flex-1 rounded-md border bg-background p-2 text-sm" value={welcomeDraft} onChange={e=>setWelcomeDraft(e.target.value)}><option value="">Onaylı Türkçe tanıtım şablonu seç</option>{approvedTemplates.filter(x=>x.welcomeEligible).map(x=><option key={x.name} value={x.name}>{x.name}</option>)}</select><Button size="sm" disabled={!welcomeDraft||busy} onClick={()=>void saveWelcome()}>Tanıtım şablonunu kaydet</Button><a className="text-sm underline" href="https://business.facebook.com/wa/manage/message-templates" target="_blank" rel="noreferrer">Meta şablonları</a></div>
+          {welcomeDraft&&<p className="mt-2 whitespace-pre-wrap text-xs">{approvedTemplates.find(x=>x.name===welcomeDraft&&x.welcomeEligible)?.body}</p>}
         </div>
       </section>
       <section className="rounded-xl border bg-background p-5 space-y-4">
         <div>
           <h2 className="font-bold text-lg">Yeni WhatsApp kampanyası</h2>
-          <p className="text-sm text-muted-foreground">Kampanya içeriği önce Meta WhatsApp Manager'da Marketing şablonu olarak onaylatılmalıdır. Burada Meta tarafından onaylanmış, parametre gerektirmeyen şablonları seçin.</p>
+          <p className="text-sm text-muted-foreground">Kampanya içeriği önce Meta WhatsApp Manager'da Marketing şablonu olarak onaylatılmalıdır. Onaylı şablonun metin alanlarını ve varsa görsel başlığını doldurun. Ürün ve kategori bağlantıları, emojiler yalnızca izin verilen değişken alanlarına eklenir.</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1.5 text-sm"><span className="font-semibold">Kampanya adı</span>
             <Input value={title} onChange={e=>setTitle(e.target.value)} maxLength={120} placeholder="Kasım ayı yeni ürün fırsatları"/></label>
           <label className="space-y-1.5 text-sm"><span className="font-semibold">Meta şablon adı</span>
-            <select className="h-10 w-full rounded-md border bg-background px-3" value={templateName?templateName+"|"+language:""} onChange={e=>{const [n,l]=e.target.value.split("|");setTemplateName(n||"");setLanguage(l||"tr");}}><option value="">{templateLoading?"Yükleniyor...":"Onaylı şablon seç"}</option>{approvedTemplates.map(x=><option key={x.name+"|"+x.language} value={x.name+"|"+x.language}>{x.name} ({x.language})</option>)}</select><Button size="sm" variant="outline" type="button" disabled={templateLoading} onClick={()=>void loadTemplates()}>Şablonları yenile</Button>{templateError&&<span className="block text-xs text-muted-foreground">{templateError}</span>}</label>
+            <select className="h-10 w-full rounded-md border bg-background px-3" value={templateName?templateName+"|"+language:""} onChange={e=>{const [n,l]=e.target.value.split("|");setTemplateName(n||"");setLanguage(l||"tr");setValues(Array(approvedTemplates.find(x=>x.name===n&&x.language===l)?.count||0).fill(""));setActiveSlot(0);setImageData("");setImageProductId("");}}><option value="">{templateLoading?"Yükleniyor...":"Onaylı şablon seç"}</option>{approvedTemplates.map(x=><option key={x.name+"|"+x.language} value={x.name+"|"+x.language}>{x.name} ({x.language})</option>)}</select><Button size="sm" variant="outline" type="button" disabled={templateLoading} onClick={()=>void loadTemplates()}>Şablonları yenile</Button>{templateError&&<span className="block text-xs text-muted-foreground">{templateError}</span>}</label>
           <label className="space-y-1.5 text-sm"><span className="font-semibold">Şablon dili</span>
             <Input value={language} readOnly/></label>
           <label className="space-y-1.5 text-sm"><span className="font-semibold">Hedef kitle</span>
@@ -152,7 +183,18 @@ function CampaignPanel(){
             </select>
           </label>
         </div>
-        <Button disabled={busy||title.trim().length<3||!approvedTemplates.some(x=>x.name===templateName&&x.language===language)} onClick={()=>void create()}>
+        {selectedTemplate&&<div className="grid gap-4 lg:grid-cols-2">
+          <div className="space-y-3 rounded-xl border p-4">
+            <h3 className="font-bold">Kampanya içeriği</h3>
+            {values.map((value,i)=><label key={i} className="block space-y-1 text-sm"><span>Şablon alanı {i+1}</span><Input value={value} onFocus={()=>setActiveSlot(i)} onChange={e=>setValues(old=>old.map((v,j)=>j===i?e.target.value:v))} maxLength={700}/></label>)}
+            {selectedTemplate.count>0?<><label className="block text-xs font-medium">Eklenecek metin alanı<select className="mt-1 w-full rounded-md border bg-background p-2" value={activeSlot} onChange={e=>setActiveSlot(Number(e.target.value))}>{values.map((_,i)=><option key={i} value={i}>Alan {i+1}</option>)}</select></label><div className="flex flex-wrap gap-1">{["🔥","🎁","📦","⚡","🛒","✅","⭐","💥","❄️","☕"].map(emoji=><Button key={emoji} size="sm" variant="outline" type="button" onClick={()=>insert(emoji)}>{emoji}</Button>)}</div>
+            <div className="space-y-2 rounded-lg border p-3"><p className="font-semibold text-sm">Kategori / alt kategori</p><select aria-label="Ana kategori" value={category} onChange={e=>{setCategory(e.target.value);setSubcategory("");}} className="w-full rounded-md border bg-background p-2 text-sm"><option value="">Kategori seç</option>{tree?.categories.map(c=><option key={c} value={c}>{findB2BCategoryCard(tree,c)?.label||c}</option>)}</select><select aria-label="Alt kategori" value={subcategory} onChange={e=>setSubcategory(e.target.value)} className="w-full rounded-md border bg-background p-2 text-sm"><option value="">Alt kategori seç (isteğe bağlı)</option>{findB2BCategoryCard(tree??undefined,category)?.subcategories?.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><Button size="sm" disabled={!category} onClick={()=>{const card=findB2BCategoryCard(tree??undefined,category);const child=card?.subcategories?.find(c=>c.id===subcategory);insert((child?.name||card?.label||category)+" https://b2b.ecalisgan.com"+(subcategory?b2bSubcategoryHref(category,subcategory):b2bCategoryHref(category)));}}>Bağlantıyı ekle</Button></div></>:<p className="text-xs text-muted-foreground">Bu şablonun metni sabittir. Emoji, ürün veya kategori bağlantısı eklemek için değişkenli onaylı şablon seçin.</p>}
+            {(selectedTemplate.count>0||selectedTemplate.image)&&<div className="space-y-2 rounded-lg border p-3"><p className="font-semibold text-sm">Ürün seç</p><Input value={productSearch} onChange={e=>setProductSearch(e.target.value)} placeholder="Ürün adı / stok kodu"/>{catalogError&&<p className="text-xs text-red-600">{catalogError}</p>}{productLoading?<p className="text-xs">Yükleniyor...</p>:<div className="max-h-52 overflow-y-auto space-y-2">{products.map(p=><div key={p.id} className="flex flex-wrap items-center gap-2 border-b pb-2">{p.hasImage&&<img src={"/api/admin/b2b-whatsapp-inbox/product-image/"+encodeURIComponent(p.id)} className="h-12 w-12 object-contain rounded border" alt=""/>}<span className="min-w-0 flex-1 text-xs">{p.name}</span>{selectedTemplate.count>0&&<Button size="sm" variant="outline" onClick={()=>insert(p.name+" "+p.url)}>Ekle</Button>}{selectedTemplate.image&&p.hasImage&&<Button size="sm" variant="outline" onClick={()=>{setImageProductId(p.id);setImageData("");}}>Görseli seç</Button>}</div>)}</div>}</div>}
+            {selectedTemplate.image&&<div className="rounded-lg border p-3 space-y-2"><p className="text-sm font-bold">Kampanya görseli</p><Input type="file" accept="image/jpeg,image/png,image/webp" disabled={imageBusy} onChange={e=>void uploadImage(e.target.files?.[0])}/>{(imageData||imageProductId)&&<Button size="sm" variant="outline" onClick={()=>{setImageData("");setImageProductId("");}}>Görseli kaldır</Button>}</div>}
+          </div>
+          <div className="rounded-xl border bg-emerald-50 p-4 text-slate-900"><h3 className="mb-3 text-sm font-bold">WhatsApp önizleme</h3><div className="rounded-xl bg-white p-3 shadow-sm">{selectedTemplate.image&&(imageData||imageProductId)?<img className="mb-3 max-h-60 w-full object-contain" src={imageData||"/api/admin/b2b-whatsapp-inbox/product-image/"+encodeURIComponent(imageProductId)} alt="Kampanya görseli"/>:null}<p className="whitespace-pre-wrap break-words text-sm">{selectedTemplate.body.replace(/\{\{(\d+)\}\}/g,(match,n)=>values[Number(n)-1]||match)}</p></div><p className="mt-2 text-xs">Onaylı gövde metni önizlemesi; Meta şablonunun sabit başlık, alt bilgi ve butonları da gönderimde korunur.</p></div>
+        </div>}
+        <Button disabled={busy||imageBusy||title.trim().length<3||!selectedTemplate||values.some(v=>!v.trim())||Boolean(selectedTemplate?.image&&!imageData&&!imageProductId)} onClick={()=>void create()}>
           {busy?<Loader2 className="mr-2 h-4 w-4 animate-spin"/>:<Megaphone className="mr-2 h-4 w-4"/>}Kampanya taslağı oluştur
         </Button>
       </section>
