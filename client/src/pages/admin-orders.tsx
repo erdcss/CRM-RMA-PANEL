@@ -19,8 +19,8 @@ type Order = {
   card_last4?: string | null;
   created_at?: string | null;
 };
-async function loadOrders(): Promise<Order[]> {
-  const response = await fetch("/api/admin/orders", { credentials: "include" });
+async function loadOrders(payment: "paid" | "bank_review"): Promise<Order[]> {
+  const response = await fetch(`/api/admin/orders?payment=${payment}`, { credentials: "include", cache: "no-store" });
   if (!response.ok) throw new Error("Siparişler alınamadı");
   return response.json();
 }
@@ -54,10 +54,15 @@ function deliveryLabel(method?: string | null) {
   }
 }
 export default function AdminOrders() {
-  const [section,setSection]=useState<"orders"|"pending">(()=>typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("tab")==="pending"?"pending":"orders");
+  const [section,setSection]=useState<"orders"|"bank_review"|"pending">(()=>{
+    const tab=typeof window!=="undefined"?new URLSearchParams(window.location.search).get("tab"):null;
+    return tab==="pending"?"pending":tab==="bank_review"?"bank_review":"orders";
+  });
+  const payment=section==="bank_review"?"bank_review":"paid";
   const { data = [], isLoading, isError, refetch } = useQuery<Order[]>({
-    queryKey: ["/api/admin/orders"],
-    queryFn: loadOrders,
+    queryKey: ["/api/admin/orders",payment],
+    queryFn: ()=>loadOrders(payment),
+    enabled:section!=="pending",
   });
   return <div className="h-full overflow-y-auto bg-muted/20">
     <div className="mx-auto max-w-7xl p-5 sm:p-8">
@@ -66,7 +71,7 @@ export default function AdminOrders() {
         <div className="flex-1">
           <h1 className="text-2xl font-black tracking-tight">Siparişler</h1>
           <p className="text-sm text-muted-foreground">
-            Siparişe tıklayarak teslimat, ödeme, ürünler, fatura ve adresleri ayrı detay sayfasında yönetin.
+            Tahsilatı doğrulanan kredi kartı ve Havale/EFT siparişlerini yönetin. Bildirilen havaleler ayrı sekmede kontrol edilir.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void refetch()}>Yenile</Button>
@@ -74,13 +79,15 @@ export default function AdminOrders() {
       <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Sipariş ekranı bölümleri">
         <Button role="tab" aria-selected={section==="orders"} variant={section==="orders"?"default":"outline"}
           onClick={()=>setSection("orders")}><ShoppingCart className="mr-2 h-4 w-4"/>Verilen Siparişler</Button>
+        <Button role="tab" aria-selected={section==="bank_review"} variant={section==="bank_review"?"default":"outline"}
+          onClick={()=>setSection("bank_review")}><Clock3 className="mr-2 h-4 w-4"/>Banka Onayı Bekleyenler</Button>
         <Button role="tab" aria-selected={section==="pending"} variant={section==="pending"?"default":"outline"}
           onClick={()=>setSection("pending")}><Clock3 className="mr-2 h-4 w-4"/>Sepette Bekleyen Ürünler</Button>
       </div>
       {section==="pending"?<AdminPendingCarts/>:<div className="overflow-hidden rounded-2xl border bg-background">
         {isLoading ? <div className="p-8 text-sm text-muted-foreground">Siparişler yükleniyor…</div>
         : isError ? <div className="p-8 text-sm text-destructive">Siparişler yüklenemedi. Yeniden deneyin.</div>
-        : data.length === 0 ? <div className="p-10 text-center text-sm text-muted-foreground">Görüntülenecek sipariş bulunmuyor.</div>
+        : data.length === 0 ? <div className="p-10 text-center text-sm text-muted-foreground">{section==="bank_review"?"Banka onayı bekleyen havale bildirimi bulunmuyor.":"Ödemesi doğrulanmış sipariş bulunmuyor."}</div>
         : <div className="divide-y">
             {data.map(order => (
               <Link key={String(order.id)} href={`/siparisler/${encodeURIComponent(String(order.id))}`}
