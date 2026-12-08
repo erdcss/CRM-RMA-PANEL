@@ -2,6 +2,8 @@ import {dukkanStockDocumentGapsSql,reconcileMissingInvoiceStock} from "./dukkan-
 import {dukkanPartyProductHistorySql,dukkanPartyProductMovementsSql} from "./dukkan-party-product-history";
 import type { Express, Request, RequestHandler, Response, NextFunction } from "express";
 import { pool } from "./db";
+import { homepageConfig } from "./admin-platform";
+import { getMobileHomeLayout } from "./homepage-media";
 import {ensurePrivateProductSchema} from "./b2b-private-products";
 import { storage } from "./storage";
 import { z, ZodError } from "zod";
@@ -1361,6 +1363,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     minOrderQty:z.coerce.number().int().min(1).max(10000).default(1),
     publishB2B:z.boolean().default(false),
     allowBackorder:z.boolean().optional(),
+    manualCategoryAssignments:z.array(z.object({category:z.string().trim().min(1).max(250),subcategoryId:z.string().trim().min(1).max(128).nullable()})).max(500).optional(),
     images:z.unknown().optional(),
   });
   // Dashboard product counts must come from canonical database records,
@@ -1651,7 +1654,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   app.get("/api/dukkan/stores/:storeId/products/:productId",safe(async(req,res)=>{
     manager(res);
     const db=await ready(),sid=store(req),productId=id.parse(req.params.productId);
-    const r=await db.query("SELECT * FROM dukkan_products WHERE store_id=$1 AND id=$2 LIMIT 1",[sid,productId]);
+    const r=await db.query("SELECT d.*,COALESCE(b.manual_category_assignments,'[]'::jsonb) AS manual_category_assignments FROM dukkan_products d LEFT JOIN b2b_products b ON b.id::text=d.b2b_product_id WHERE d.store_id=$1 AND d.id=$2 LIMIT 1",[sid,productId]);
     if(!r.rows[0])return res.status(404).json({error:"Ürün bulunamadı"});
     res.setHeader("Cache-Control","private,no-store");
     res.json({...r.rows[0],sku:r.rows[0].b2b_source_sku||r.rows[0].sku,
@@ -1726,6 +1729,22 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     manager(res);
     const sid=store(req),productId=id.parse(req.params.productId);
     const p=productPayload.parse(req.body);
+    // Validate explicit membership against the same category tree the storefront uses.
+    let assignments: {category:string;subcategoryId:string|null}[]|undefined;
+    if(p.manualCategoryAssignments!==undefined){
+      const [config,layout]=await Promise.all([homepageConfig(),getMobileHomeLayout()]);
+      const key=(value:string)=>value.trim().replace(/\s+/g," ").toLocaleLowerCase("tr-TR");
+      const unique=new Map<string,{category:string;subcategoryId:string|null}>();
+      for(const entry of p.manualCategoryAssignments){
+        const category=config.categories.find(name=>key(name)===key(entry.category));
+        const card=layout.categoryCards.find(item=>key(item.category)===key(entry.category));
+        if(!category||(entry.subcategoryId!==null&&!card?.subcategories.some(child=>child.id===entry.subcategoryId)))
+          throw Object.assign(new Error("Seçilen kategori veya alt kategori artık mevcut değil. Sayfayı yenileyin."),{status:400});
+        const normalized={category,subcategoryId:entry.subcategoryId};
+        unique.set(JSON.stringify([key(category),entry.subcategoryId]),normalized);
+      }
+      assignments=[...unique.values()];
+    }
     const updated=await transaction(async c=>{
       const before=await c.query("SELECT * FROM dukkan_products WHERE store_id=$1 AND id=$2 FOR UPDATE",[sid,productId]);
       if(!before.rows[0]||before.rows[0].deleted_at)
@@ -1763,7 +1782,13 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
          JSON.stringify(images),images[0]||null,p.unitsPerBox,p.minOrderQty,p.publishB2B,
          importedFromB2B?p.sku:null,importedFromB2B?p.barcode||null:null,campaignPrice,p.allowBackorder??null],
       );
-      return syncDukkanToB2B(c,result.rows[0]);
+      const linked=await syncDukkanToB2B(c,result.rows[0]);
+      if(assignments!==undefined){
+        if(!linked.b2b_product_id)throw Object.assign(new Error("B2B ürün bağlantısı bulunamadı."),{status:409});
+        const saved=await c.query("UPDATE b2b_products SET manual_category_assignments=$2::jsonb,updated_at=NOW() WHERE id::text=$1 RETURNING id",[String(linked.b2b_product_id),JSON.stringify(assignments)]);
+        if(!saved.rowCount)throw Object.assign(new Error("Kategori eşleştirmesi kaydedilemedi."),{status:409});
+      }
+      return {...linked,manual_category_assignments:assignments};
     });
     notifyMetaCatalogChange();
     res.json(updated);
