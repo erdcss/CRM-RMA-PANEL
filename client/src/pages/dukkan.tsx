@@ -27,7 +27,7 @@ import {DEFAULT_PRODUCT_TOOLBAR,paginateDukkanProducts,restoreProductToolbar,sel
 import { Building2, Plus, Copy, Pencil, RefreshCw, Store, Trash2, ShieldCheck, Eye, EyeOff, Download, Activity, Users, Package, FileText, BarChart3, ChevronRight, ArrowUpRight, LayoutDashboard, Wallet, Landmark, ReceiptText, Boxes, Clock3, Search, Menu, X, Lock, ImagePlus, Link2, CheckCircle2, UploadCloud, Loader2 } from "lucide-react";
 
 type Entry = Record<string, any>;
-type Field = { key: string; label: string; type?: "text" | "number" | "date" | "select"; options?: Array<{ value: string; label: string }>; required?: boolean };
+type Field = { key: string; label: string; type?: "text" | "number" | "date" | "time" | "select"; options?: Array<{ value: string; label: string }>; required?: boolean };
 type DocLine = { productId: string; quantity: string; unitPrice: string; taxRate: string };
 type Section = "overview" | "sales" | "purchases" | "products" | "stock" | "orders" | "instruments" | "banks" | "parties" | "suppliers" | "reports" | "settings";
 const SECTIONS: Array<{ key: Section; label: string }> = [
@@ -37,6 +37,11 @@ const SECTIONS: Array<{ key: Section; label: string }> = [
   {key:"instruments",label:"Çek ve Senetler"},{key:"banks",label:"Bankalar"},
   {key:"parties",label:"Cari Hesaplar"},{key:"suppliers",label:"Tedarikçi Firmalar"},{key:"reports",label:"Raporlar"},{key:"settings",label:"Ayarlar"}
 ];
+const purchaseInvoiceNow=()=>{
+  const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Istanbul",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+  const part=(type:string)=>parts.find(p=>p.type===type)?.value||"";
+  return {date:part("year")+"-"+part("month")+"-"+part("day"),time:part("hour")+":"+part("minute")};
+};
 const NEW_LINE: DocLine = { productId:"",quantity:"1",unitPrice:"0",taxRate:"20" };
 // Native number inputs use an ungrouped decimal string; preserve real fractional quantities.
 const normalizeInvoiceQuantity=(value:unknown)=>{
@@ -460,7 +465,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
         {key:"phone",label:"Telefon"},{key:"email",label:"E-posta"},{key:"specialCode",label:"Özel Kod"}
       ];
       case "stock":return [product,{key:"delta",label:"Stok Değişimi (+/-)",type:"number",required:true},{key:"note",label:"Açıklama"}];
-      case "sales":case "purchases":return [party,{key:"date",label:"Fatura Tarihi",type:"date"},{key:"kind",label:"İşlem Türü",type:"select",options:section==="sales"?(cashier?[{value:"sale",label:"Satış faturası"}]:[{value:"sale",label:"Satış faturası"},{value:"sale_return",label:"Satış iadesi"}]):[{value:"purchase",label:"Alış faturası"},{value:"purchase_return",label:"Alış iadesi"}]}];
+      case "sales":case "purchases":return [party,{key:"date",label:"Fatura Tarihi",type:"date",required:section==="purchases"},...(section==="purchases"?[{key:"time",label:"Fatura Saati",type:"time" as const}]:[]),{key:"kind",label:"İşlem Türü",type:"select",options:section==="sales"?(cashier?[{value:"sale",label:"Satış faturası"}]:[{value:"sale",label:"Satış faturası"},{value:"sale_return",label:"Satış iadesi"}]):[{value:"purchase",label:"Alış faturası"},{value:"purchase_return",label:"Alış iadesi"}]}];
       case "orders":return [party,{key:"number",label:"Sipariş Numarası",required:true},{key:"kind",label:"Sipariş Tipi",type:"select",options:cashier?[{value:"sale",label:"Müşteri siparişi"}]:[{value:"sale",label:"Müşteri siparişi"},{value:"purchase",label:"Tedarikçi siparişi"}]}];
       case "instruments":return [party,{key:"kind",label:"Tür",type:"select",options:[{value:"cheque",label:"Çek"},{value:"promissory",label:"Senet"}]},{key:"direction",label:"Yön",type:"select",options:[{value:"received",label:"Alınan"},{value:"issued",label:"Verilen"}]},{key:"number",label:"Belge Numarası",required:true},{key:"amount",label:"Tutar (TL)",type:"number",required:true},{key:"dueDate",label:"Vade",type:"date",required:true},{key:"note",label:"Açıklama"}];
       case "banks":return [bank,{key:"type",label:"İşlem",type:"select",options:[{value:"deposit",label:"Para girişi"},{value:"withdrawal",label:"Para çıkışı"}]},{key:"amount",label:"Tutar (TL)",type:"number",required:true},{key:"note",label:"Açıklama"}];
@@ -487,7 +492,12 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
       return;
     }
     if(section==="sales")data.kind=["sale","sale_return"].includes(data.kind)?data.kind:"sale";
-    if(section==="purchases")data.kind=["purchase","purchase_return"].includes(data.kind)?data.kind:"purchase";
+    if(section==="purchases"){
+      data.kind=["purchase","purchase_return"].includes(data.kind)?data.kind:"purchase";
+      const now=purchaseInvoiceNow();
+      data.date=data.date||now.date;
+      data.time=/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(data.time||"")?data.time:(data.date===now.date?now.time:"");
+    }
     if(section==="products"&&extracted.products.length===1)Object.assign(data,extracted.products[0]);
     if(section==="products"&&!standaloneProductCreate){
       try{sessionStorage.setItem("dukkan:new-product-ai-draft",JSON.stringify({storeId,fields:data}));}
@@ -535,6 +545,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
         if(!parties.some(p=>String(p.id)===String(body.partyId)))throw new Error("Fatura için cari hesap seçin.");
         if(lines.some(l=>!products.some(p=>String(p.id)===l.productId)))throw new Error("Her fatura kalemi için listeden ürün seçin.");
         path="/invoices";body.kind=body.kind||(section==="sales"?"sale":"purchase");
+        if(section==="purchases"){body.date=body.date||purchaseInvoiceNow().date;if(!body.time)delete body.time;}
         if(section==="sales"&&editingInvoiceId)body.expectedRevision=editingInvoiceRevision;
         else body.requestKey=globalThis.crypto.randomUUID();
         body.lines=lines.map(l=>({productId:Number(l.productId),quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),taxRate:Number(l.taxRate)}));
@@ -1058,7 +1069,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                   navigate("/dukkan/cariler/new?storeId="+encodeURIComponent(storeId)+"&from="+section);
                   return;
                 }
-                setShowForm(v=>!v);setEditingProductId(null);setEditingCatalogId(null);setEditingPartyId(null);setDraft({});
+                setShowForm(v=>!v);setEditingProductId(null);setEditingCatalogId(null);setEditingPartyId(null);setDraft(section==="purchases"&&!showForm?purchaseInvoiceNow():{});
                 setEditingInvoiceId(null);setEditingInvoiceRevision(null);setInvoiceCopySource(null);setLines([{...NEW_LINE}]);
                 setProductImages([]);setPublishToB2B(false);
               }} className={buttonClass}><Plus size={15} className="mr-1 inline"/>{isCariSection?"Yeni Cari":showForm?"Formu Kapat":"Yeni İşlem"}</button>}
@@ -1402,7 +1413,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                   </th>}
                   {(section==="products"?["Görsel","Stok Kodu","Ürün","Barkod","Miktar","Alış","Satış","B2B Durumu"]:
                     isCariSection?["Cari No","Hesap Kodu","Cari Adı","İl","Türü","Telefon","Bakiye"]:
-                    ["sales","purchases","overview"].includes(section)?["Fatura No","Cari","Tür","Toplam","Tarih"]:
+                    ["sales","purchases","overview"].includes(section)?["Fatura No","Cari","Tür","Toplam",section==="purchases"?"Tarih / Saat":"Tarih"]:
                     section==="orders"?["Sipariş No","Cari","Tür","Durum"]:
                     section==="instruments"?["Belge No","Cari","Tür","Tutar","Vade","Durum"]:
                     section==="banks"?["Tarih","Banka","İşlem","Tutar"]:
@@ -1513,7 +1524,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                     </td>
                   </>:(
                     isCariSection?[r.source_cari_no||"—",r.account_code||"—",String(r.name||"—")+" · "+(Number(r.balance)<0?"Alacak ":Number(r.balance)>0?"Borç ":"Bakiye ")+currency(Math.abs(Number(r.balance||0))),r.city||"—",r.type==="both"?"Müşteri / Tedarikçi":r.type==="supplier"?"Tedarikçi":"Müşteri",r.phone||"—",r.balance==null?"—":(Number(r.balance)<0?"Alacak ":Number(r.balance)>0?"Borç ":"Bakiye ")+currency(Math.abs(Number(r.balance)))]:
-                    ["sales","purchases","overview"].includes(section)?[r.imported_archive?String(r.invoice_no)+" · Arşiv (Ekstre)":r.invoice_no,r.party_name,typeLabel[r.kind]||r.kind,currency(r.grand_total),r.issued_at?.slice(0,10)]:
+                    ["sales","purchases","overview"].includes(section)?[r.imported_archive?String(r.invoice_no)+" · Arşiv (Ekstre)":r.invoice_no,r.party_name,typeLabel[r.kind]||r.kind,currency(r.grand_total),[r.issued_at?.slice(0,10),section==="purchases"&&r.issued_time?String(r.issued_time).slice(0,5):""].filter(Boolean).join(" ")]:
                     section==="orders"?[r.order_no,r.party_name,typeLabel[r.kind]||r.kind,r.status]:
                     section==="instruments"?[r.document_no,r.party_name,(r.kind==="cheque"?"Çek":"Senet")+" · "+(typeLabel[r.direction]||""),currency(r.amount),r.due_date?.slice(0,10),typeLabel[r.status]||r.status]:
                     section==="banks"?[String(r.created_at).slice(0,10),r.bank_name,r.type,currency(r.amount)]:
