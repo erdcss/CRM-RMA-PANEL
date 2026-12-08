@@ -22,7 +22,7 @@ function orderReferenceSchema(table: string, ddl: string): string {
         RAISE EXCEPTION 'Unsupported b2b_orders.id type: %', order_id_type;
       END IF;
       EXECUTE format($order_ddl$${ddl}$order_ddl$, order_id_type);
-    END
+    END;
     $order_schema$;
   `;
 }
