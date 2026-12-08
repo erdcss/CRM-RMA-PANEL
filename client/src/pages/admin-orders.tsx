@@ -96,7 +96,7 @@ export default function AdminOrders() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold">{order.order_number || `#${order.id}`}</span>
-                      <Badge variant="secondary">{statusLabel(order.status)}</Badge>
+                      <Badge variant="secondary" className={["paid","paid_stock_review"].includes(String(order.status || "").trim().toLowerCase()) ? "border-transparent bg-green-600 text-white hover:bg-green-600" : undefined}>{statusLabel(order.status)}</Badge>
                       {order.payment_method === "bank_transfer" &&
                         order.status === "awaiting_bank_confirmation" &&
                         order.payment_status === "customer_reported_paid" ? (
