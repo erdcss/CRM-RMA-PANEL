@@ -57,3 +57,18 @@ export function isExactOfficialMatch(sku:string,brand:string,title:string,body:s
   if(sku==="UV-16"&&clean.includes("baofenguv16pro")&&text.includes("uv16pro"))return true;
   return false;
 }
+
+// Existing images may remain on the same product. All newly supplied images
+// must have verifiable intrinsic dimensions; URL-only input cannot prove size.
+export function assertNewProductImageSize(images:string[],previousImages:unknown=[],previousCover:unknown=null):void{
+  const existing=new Set<unknown>(Array.isArray(previousImages)?previousImages:[]);
+  if(typeof previousCover==="string")existing.add(previousCover);
+  for(const image of images){
+    if(existing.has(image))continue;
+    const meta=imageDimensions(image);
+    if(image.length>3_000_000||!meta||meta.width!==1600||meta.height!==1600){
+      const size=meta?(" ("+meta.width+" × "+meta.height+" px)"):"";
+      throw Object.assign(new Error("Yeni ürün görseli tam 1600 × 1600 px (1:1) olmalıdır"+size+". JPG, PNG veya WebP dosyası yükleyin."),{status:400});
+    }
+  }
+}
