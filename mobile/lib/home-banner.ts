@@ -7,12 +7,21 @@ export const BANNER_PAGES=[
 
 export type BannerDestination=
   | {kind:'product';id:string}
+  | {kind:'category';category:string}
+  | {kind:'subcategory';category:string;subcategoryId:string}
   | {kind:'page';path:string}
   | {kind:'url';url:string}
   | null;
 
 /** A visible banner is interactive only with a validated target. */
 export function bannerDestination(banner:HomeBanner):BannerDestination {
+  if(banner.linkType==='category'||banner.linkType==='subcategory'){
+    const category=typeof banner.category==='string'?banner.category.trim():'';
+    if(!category||category.length>80||/[\x00-\x1f\x7f]/.test(category)||category==='.'||category==='..')return null;
+    if(banner.linkType==='category')return {kind:'category',category};
+    const id=banner.subcategoryId||'';
+    return /^[a-f0-9]{24}$/i.test(id)?{kind:'subcategory',category,subcategoryId:id.toLowerCase()}:null;
+  }
   if(banner.linkType==='product'){
     const raw=banner.productId;
     const id=typeof raw==='string'?raw.trim():typeof raw==='number'&&Number.isSafeInteger(raw)&&raw>0?String(raw):'';
