@@ -550,7 +550,7 @@ async function detectedProductTags(): Promise<string[]> {
   }
 }
 
-async function homepageConfig() {
+export async function homepageConfig() {
   const detectedCategories = await detectedProductCategories();
   if (!pool) {
     return { categories: detectedCategories, detectedCategories };
