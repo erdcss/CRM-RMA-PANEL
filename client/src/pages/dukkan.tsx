@@ -10,7 +10,7 @@ import {DukkanInvoiceFormSettings} from "@/components/dukkan-invoice-form-settin
 import {DukkanDesktopDownload} from "@/components/dukkan-desktop-download";
 import {DukkanTextSizeSettings} from "@/components/dukkan-text-size-settings";
 import {DukkanAiDocumentImport,type AiDocumentDraft} from "@/components/dukkan-ai-document-import";
-import {fileToCompressedDataUrl} from "@/lib/compress-image";
+import {fileToProductDataUrl} from "@/lib/compress-image";
 import {DukkanProductToolbar} from "@/components/dukkan-product-toolbar";
 import {DukkanProductCategories,categoryKey} from "@/components/dukkan-product-categories";
 import {DukkanProductThumbnailDrop} from "@/components/dukkan-product-thumbnail-drop";
@@ -698,7 +698,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
         throw new Error("Yalnızca PNG, JPG ve WebP görseller desteklenir.");
       if(productImages.length+files.length>6)
         throw new Error("En fazla 6 ürün görseli yükleyebilirsiniz.");
-      const images=await Promise.all(files.map(fileToCompressedDataUrl));
+      const images=await Promise.all(files.map(fileToProductDataUrl));
       setProductImages(current=>[...current,...images].slice(0,6));
     }catch(e){setError((e as Error).message);}
     finally{productImagesInFlight.current=false;setProcessingProductImages(false);}
@@ -1193,7 +1193,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h4 className="text-sm font-extrabold text-[#122b4f]">Ürün Görselleri</h4>
-                      <p className="text-xs text-slate-500">En fazla 6 fotoğraf · JPG, PNG veya WebP · İlk görsel kapak fotoğrafı olur</p>
+                      <p className="text-xs text-slate-500">Zorunlu: 1600 × 1600 px (1:1) · En fazla 6 fotoğraf · JPG, PNG veya WebP · İlk görsel kapaktır.</p>
                     </div>
                     <button type="button" disabled={busy||processingProductImages||productImages.length>=6}
                       onClick={()=>productImageFileInput.current?.click()}
