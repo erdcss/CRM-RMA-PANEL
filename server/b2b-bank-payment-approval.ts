@@ -1,3 +1,4 @@
+import { BANK_APPROVAL_SCHEMA_SQL, isValidB2BOrderId } from "./b2b-order-reference-schema";
 import type { Express, Request, RequestHandler } from "express";
 import { pool } from "./db";
 import { notifyB2BEvent } from "./b2b-notification-center";
@@ -12,16 +13,7 @@ let auditReady: Promise<unknown> | null = null;
 async function ensureAudit() {
   if (!pool) throw new Error("Veritabanı bağlı değil");
   if (!auditReady) {
-    auditReady = pool.query(`
-      CREATE TABLE IF NOT EXISTS b2b_bank_payment_approvals (
-        order_id BIGINT PRIMARY KEY REFERENCES b2b_orders(id) ON DELETE RESTRICT,
-        order_number TEXT NOT NULL,
-        transfer_code TEXT NOT NULL,
-        amount NUMERIC(14,2) NOT NULL,
-        approved_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-        approved_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-    `).catch((error) => { auditReady = null; throw error; });
+    auditReady = pool.query(BANK_APPROVAL_SCHEMA_SQL).catch((error) => { auditReady = null; throw error; });
   }
   await auditReady;
 }
@@ -39,7 +31,7 @@ export function registerB2BBankPaymentApproval(
       });
     }
     const id = String(req.params.id || "").trim();
-    if (!/^\d{1,20}$/.test(id)) return res.status(400).json({ error: "Geçersiz sipariş numarası" });
+    if (!isValidB2BOrderId(id)) return res.status(400).json({ error: "Geçersiz sipariş numarası" });
     const actor = sessionUserId(req);
     if (!actor) return res.status(401).json({ error: "Yönetici oturumu bulunamadı" });
     try {
@@ -67,7 +59,7 @@ export function registerB2BBankPaymentApproval(
           await client.query("ROLLBACK");
           return res.status(409).json({ error: "Bu işlem yalnızca Havale/EFT siparişleri için kullanılabilir" });
         }
-        if (record.status === "paid" && record.payment_status === "bank_confirmed") {
+        if ((record.status === "paid" || record.status === "paid_stock_review") && record.payment_status === "bank_confirmed") {
           // Safe retry without double approval or double payment notifications.
           order = record;
         } else if (
