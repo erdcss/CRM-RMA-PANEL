@@ -16,7 +16,7 @@ function mimeOf(b:Buffer):string|null{
   if(b.length>6&&/^GIF8[79]a$/.test(b.toString("ascii",0,6)))return "image/gif";
   return null;
 }
-async function resolveAsset(value:unknown):Promise<Asset|null>{
+export async function resolveAsset(value:unknown):Promise<Asset|null>{
   if(typeof value!=="string"||!value.trim())return null;
   let v=value.trim();
   if(/^https:\/\/(?:admin|b2b)\.ecalisgan\.com\/uploads\//i.test(v))v=new URL(v).pathname;
