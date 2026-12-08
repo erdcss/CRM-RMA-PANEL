@@ -116,6 +116,10 @@ export default function HomeScreen() {
     if(!destination)return;
     if(destination.kind==='product'){
       router.push({pathname:'/product/[id]',params:{id:destination.id}} as never);
+    }else if(destination.kind==='category'){
+      router.push({pathname:'/collection/[category]',params:{category:destination.category}} as never);
+    }else if(destination.kind==='subcategory'){
+      router.push({pathname:'/collection/[category]',params:{category:destination.category,subcategoryId:destination.subcategoryId}} as never);
     }else if(destination.kind==='page'){
       router.push(destination.path as never);
     }else{
