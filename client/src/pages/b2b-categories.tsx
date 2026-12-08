@@ -138,7 +138,7 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
         <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0 lg:grid-cols-5">
           {(card?.subcategories || []).map(item => {
             const image=b2bCategoryImage(item.imageId);
-            const count=products.filter(product => matchesB2BSubcategory(product,item)).length;
+            const count=products.filter(product => matchesB2BSubcategory(product,item,category)).length;
             return <Link key={item.id} href={b2bSubcategoryHref(category,item.id)}
               className="group w-[42vw] min-w-[145px] max-w-[205px] shrink-0 snap-start overflow-hidden rounded-2xl border-0 bg-white shadow-none transition sm:w-auto sm:max-w-none">
               <div className="flex aspect-square w-full items-center justify-center overflow-hidden bg-slate-50">
