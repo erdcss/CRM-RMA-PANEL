@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "rea
 import { useLocation } from "wouter";
 import {backOr} from "@/lib/navigation-history";
 import { ArrowLeft, Check, ImagePlus, Loader2, Package, Plus, Save, ShieldCheck, Trash2, UploadCloud } from "lucide-react";
-import { fileToCompressedDataUrl } from "@/lib/compress-image";
+import { fileToProductDataUrl } from "@/lib/compress-image";
 import { DukkanCampaignPriceControl } from "@/components/dukkan-campaign-price-control";
 import { parseMarkupPercent, parsePriceInput, productProfitPreview, suggestedSaleFromMarkup } from "@/lib/dukkan-profit-price";
 
@@ -180,7 +180,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
       if(files.some(file=>!["image/png","image/jpeg","image/webp"].includes(file.type)))
         throw new Error("Yalnızca PNG, JPG ve WebP görseller desteklenir.");
       const uploaded:string[]=[];
-      for(const file of files)uploaded.push(await fileToCompressedDataUrl(file));
+      for(const file of files)uploaded.push(await fileToProductDataUrl(file));
       setImages(current=>[...current,...uploaded].slice(0,6));
       setNotice(files.length+" görsel eklendi. Kalıcı olması için Değişiklikleri Kaydet'e basın.");
     }catch(e){setError((e as Error).message);}
@@ -442,7 +442,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
           <section className="rounded-[24px] border border-[#dce6f3] bg-white p-5 shadow-sm sm:p-7">
             <div className="mb-4">
               <h2 className="text-base font-black">Ürün Görselleri</h2>
-              <p className="mt-1 text-xs text-slate-500">En fazla 6 fotoğraf · PNG, JPG, WebP · Dosya başına en fazla 15 MB. İlk görsel kapaktır.</p>
+              <p className="mt-1 text-xs text-slate-500">Zorunlu: 1600 × 1600 px (1:1) · En fazla 6 fotoğraf · PNG, JPG, WebP · Dosya başına 15 MB. İlk görsel kapaktır.</p>
             </div>
             <div
               onDragEnter={imagesDragEnter} onDragOver={imagesDragOver}
