@@ -62,7 +62,8 @@ export function b2bSubcategoryHref(category: string, id: string) {
   return "/kategori/" + encodeURIComponent(category) + "/alt/" + encodeURIComponent(id);
 }
 
-export function matchesB2BSubcategory(product: UnifiedB2BProduct, item: B2BSubcategory) {
+export function matchesB2BSubcategory(product: UnifiedB2BProduct, item: B2BSubcategory, parent?:string) {
+  if(parent&&(product.manual_category_assignments||[]).some(a=>normalize(a.category)===normalize(parent)&&a.subcategoryId===item.id))return true;
   const productTitle = normalize(product.name);
   const keywords = (item.titleKeywords || []).map(normalize).filter(Boolean);
   if (productTitle && keywords.some(keyword => productTitle.includes(keyword))) return true;
@@ -80,10 +81,11 @@ export function b2bCategoryHref(category: string) {
 export function matchesB2BCategory(product: UnifiedB2BProduct, name: string, card?: B2BCategoryCard) {
   const expected = normalize(name);
   if (!expected) return true;
+  if((product.manual_category_assignments||[]).some(a=>normalize(a.category)===expected))return true;
   if (expected === normalize(TEA_CATEGORY_NAME) && isTeaCategory(product.category)) return true;
   if (normalize(product.category) === expected || normalize(product.collection_name) === expected) return true;
   // A category also includes products matched by any title-based subcategory.
-  if ((card?.subcategories || []).some(item => matchesB2BSubcategory(product, item))) return true;
+  if ((card?.subcategories || []).some(item => matchesB2BSubcategory(product, item, name))) return true;
   const allowed = new Set((card?.tags || []).map(normalize).filter(Boolean));
   if (!allowed.size) return false;
   return (product.tags || []).some(tag => allowed.has(normalize(tag)));
