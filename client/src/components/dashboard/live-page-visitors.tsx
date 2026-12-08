@@ -26,13 +26,13 @@ export default function LivePageVisitors(){
     retry:1,
   });
   const activePages=(data?.pages||[]).filter(page=>page.count>0);
-  const displayPages=showAll?(data?.pages||[]):activePages.slice(0,8);
+  const displayPages=showAll?(data?.pages||[]):activePages.slice(0,5);
   const peak=Math.max(1,...(data?.pages||[]).map(page=>page.count));
   return <Card className="overflow-hidden">
-    <CardHeader className="border-b bg-background/60">
+    <CardHeader className="border-b bg-background/60 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <CardTitle className="flex items-center gap-2">
+          <CardTitle className="flex items-center gap-2 text-base">
             <Eye className="h-5 w-5"/>Sayfalardaki Canlı Ziyaretçiler
             <span className="h-2 w-2 rounded-full bg-emerald-500" aria-label="Canlı güncelleniyor"/>
           </CardTitle>
@@ -42,7 +42,7 @@ export default function LivePageVisitors(){
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="secondary" className="gap-1.5 text-sm">
-            <Users className="h-3.5 w-3.5"/> {data?.total??0} aktif
+            <Users className="h-3.5 w-3.5"/> {data?.total??"—"} aktif
           </Badge>
           <Button size="sm" variant="outline" disabled={isFetching} onClick={()=>void refetch()}>
             <RefreshCw className={`mr-1.5 h-4 w-4 ${isFetching?"animate-spin":""}`}/>Yenile
@@ -50,9 +50,9 @@ export default function LivePageVisitors(){
         </div>
       </div>
     </CardHeader>
-    <CardContent className="p-4 sm:p-5">
-      {isLoading?<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {Array.from({length:6},(_,index)=><Skeleton key={index} className="h-20 w-full rounded-xl"/>)}
+    <CardContent className="p-3 sm:p-4">
+      {isLoading?<div className="space-y-3">
+        {Array.from({length:6},(_,index)=><Skeleton key={index} className="h-6 w-full rounded-lg"/>)}
       </div>:isError?<div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
         Sayfa bazlı canlı ziyaret verileri alınamadı. Yenile butonuyla tekrar deneyin.
       </div>:activePages.length===0&&!showAll?
@@ -62,12 +62,12 @@ export default function LivePageVisitors(){
           <p className="text-xs text-muted-foreground">Yeni ziyaretler otomatik olarak burada listelenecek.</p>
         </div>:
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {displayPages.map(page=><div key={page.key} className="min-w-0 rounded-xl border bg-background p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="truncate text-sm font-semibold" title={page.label}>{page.label}</div>
-              <div className="shrink-0 rounded-lg bg-muted px-2.5 py-1 text-lg font-black tabular-nums">{page.count}</div>
+          {displayPages.map(page=><div key={page.key} className="flex min-w-0 items-center gap-3">
+            <div className="flex w-[42%] min-w-0 shrink-0 items-center justify-between gap-2">
+              <div className="truncate text-xs font-medium" title={page.label}>{page.label}</div>
+              <div className="shrink-0 text-xs font-semibold tabular-nums">{page.count}</div>
             </div>
-            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
               <div className="h-full rounded-full bg-primary transition-[width] duration-300"
                 style={{width:`${Math.max(0,Math.min(100,(page.count/peak)*100))}%`}}/>
             </div>
