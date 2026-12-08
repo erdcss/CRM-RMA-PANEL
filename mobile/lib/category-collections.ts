@@ -9,7 +9,8 @@ export function normalizeCategoryText(value: unknown) {
  * Admin-managed subcategories match product title phrases OR exact product tags.
  * The product's main category is intentionally not enough for a subcategory.
  */
-export function productMatchesSubcategory(product: B2BProduct, item: HomeSubcategory) {
+export function productMatchesSubcategory(product: B2BProduct, item: HomeSubcategory, parent?:string) {
+  if(parent&&(product.manual_category_assignments||[]).some(a=>normalizeCategoryText(a.category)===normalizeCategoryText(parent)&&a.subcategoryId===item.id))return true;
   const title = normalizeCategoryText(product.name);
   if (title && (item.titleKeywords || []).some(keyword => {
     const phrase = normalizeCategoryText(keyword);
@@ -28,10 +29,11 @@ export function productMatchesCollection(
 ) {
   const target = normalizeCategoryText(category);
   if (!target) return true;
+  if((product.manual_category_assignments||[]).some(a=>normalizeCategoryText(a.category)===target))return true;
   if (normalizeCategoryText(product.category) === target ||
       normalizeCategoryText(product.collection_name) === target) return true;
 
-  if ((settings?.subcategories || []).some(child => productMatchesSubcategory(product, child))) return true;
+  if ((settings?.subcategories || []).some(child => productMatchesSubcategory(product, child, category))) return true;
 
   const allowedTags = new Set((settings?.tags || []).map(normalizeCategoryText).filter(Boolean));
   return allowedTags.size > 0 && (product.tags || []).some(tag => allowedTags.has(normalizeCategoryText(tag)));
