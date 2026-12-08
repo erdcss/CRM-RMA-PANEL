@@ -4,6 +4,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --include=dev
 COPY . .
 RUN ./node_modules/.bin/tsx --test server/b2b-order-reference-schema.test.ts server/b2b-approved-order-filter.test.ts
+RUN ./node_modules/.bin/tsx --test shared/b2b-slider-banner.test.ts
 RUN npm run build
 RUN npm prune --omit=dev
 
