@@ -16,7 +16,8 @@ import { AdminHomeSections, DEFAULT_HOME_SECTIONS, type HomeHeader, type HomeSec
 type HomeBanner = {
   id:string;title:string;subtitle:string;buttonText:string;imageId:string;
   imageWidth?:number;imageHeight?:number;
-  linkType:'none'|'product'|'page'|'url';productId:string|number|null;pagePath:string;externalUrl:string;
+  linkType:'none'|'product'|'page'|'url'|'category'|'subcategory';productId:string|number|null;pagePath:string;externalUrl:string;
+  category?:string;subcategoryId?:string;
 };
 type ProductOption=CampaignProductOption & {assigned_customer_id?:string|number|null;barcode?:string|null};
 const isBannerProduct=(product:ProductOption)=>Boolean(campaignProductId(product.id))&&product.is_active!==false&&product.assigned_customer_id==null;
@@ -228,11 +229,13 @@ export default function AdminHomepage() {
     const invalid=banners.find(banner=>
       (banner.linkType==='product'&&(!banner.productId||!productOptions.some(p=>isBannerProduct(p)&&campaignProductId(p.id)===campaignProductId(banner.productId))))||
       (banner.linkType==='page'&&!pageDestinations.some(page=>page.path===banner.pagePath))||
+      ((banner.linkType==='category'||banner.linkType==='subcategory')&&!categories.includes(banner.category||''))||
+      (banner.linkType==='subcategory'&&!categoryCards.find(card=>card.category===banner.category)?.subcategories?.some(sub=>sub.id===banner.subcategoryId))||
       (banner.linkType==='url'&&!/^https:\/\/[^\s/]+(?:\/[^\s]*)?$/.test(banner.externalUrl||''))
     );
     if(invalid){
       toast({title:"Banner bağlantısı eksik veya geçersiz",
-        description:"Ürün, uygulama sayfası veya HTTPS adresini kontrol edin.",variant:"destructive"});
+        description:"Ürün, kategori, alt kategori, uygulama sayfası veya HTTPS adresini kontrol edin.",variant:"destructive"});
       return;
     }
     if(roundBottomBanner.enabled){
@@ -506,9 +509,11 @@ export default function AdminHomepage() {
                       value={banner.linkType||'none'}
                       onChange={event=>setBanners(items=>items.map(x=>x.id===banner.id?
                         {...x,linkType:event.target.value as HomeBanner['linkType'],
-                          productId:null,pagePath:'',externalUrl:''}:x))}>
+                          productId:null,pagePath:'',externalUrl:'',category:'',subcategoryId:''}:x))}>
                       <option value="none">Bağlantı yok</option>
                       <option value="product">Ürün sayfasına git</option>
+                      <option value="category">Kategori sayfasına git</option>
+                      <option value="subcategory">Alt kategori sayfasına git</option>
                       <option value="page">Uygulama sayfasına git</option>
                       <option value="url">Harici HTTPS bağlantısı</option>
                     </select>
@@ -534,6 +539,36 @@ export default function AdminHomepage() {
                     </select>
                     {productsLoading?<p className="text-xs text-muted-foreground">Ürünler yükleniyor…</p>:productsError?<div className="flex items-center gap-2 text-xs text-destructive">Ürün listesi alınamadı.<Button type="button" variant="outline" size="sm" onClick={()=>void refetchProducts()}>Tekrar dene</Button></div>:!productOptions.some(isBannerProduct)?<p className="text-xs text-muted-foreground">Atanabilir aktif ürün bulunamadı.</p>:null}
                     {banner.productId&&productOptions.some(p=>isBannerProduct(p)&&campaignProductId(p.id)===campaignProductId(banner.productId))?<p className="text-xs font-semibold text-emerald-600">Ürün seçildi. Yayınlamak için değişiklikleri kaydedin.</p>:null}
+                  </div>}
+                  {(banner.linkType==='category'||banner.linkType==='subcategory')&&<div className="space-y-2">
+                    <label className="block space-y-1 text-xs font-semibold">
+                      Ana kategori
+                      <select aria-label="Banner ana kategorisi"
+                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        value={banner.category||''}
+                        onChange={event=>setBanners(items=>items.map(x=>x.id===banner.id?
+                          {...x,category:event.target.value,subcategoryId:''}:x))}>
+                        <option value="">Kategori seçin</option>
+                        {categories.map(category=><option key={category} value={category}>{categoryCards.find(card=>card.category===category)?.label||category}</option>)}
+                      </select>
+                    </label>
+                    {banner.linkType==='subcategory'&&<label className="block space-y-1 text-xs font-semibold">
+                      Alt kategori
+                      <select aria-label="Banner alt kategorisi"
+                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        value={banner.subcategoryId||''}
+                        disabled={!banner.category}
+                        onChange={event=>setBanners(items=>items.map(x=>x.id===banner.id?
+                          {...x,subcategoryId:event.target.value}:x))}>
+                        <option value="">Alt kategori seçin</option>
+                        {(categoryCards.find(card=>card.category===banner.category)?.subcategories||[]).map(sub=>
+                          <option key={sub.id} value={sub.id}>{sub.name}</option>)}
+                      </select>
+                      {banner.category&&!categoryCards.find(card=>card.category===banner.category)?.subcategories?.length&&
+                        <p className="text-xs text-muted-foreground">Bu kategoriye henüz alt kategori eklenmemiş.</p>}
+                    </label>}
+                    {categories.includes(banner.category||'')&&(banner.linkType==='category'||categoryCards.find(card=>card.category===banner.category)?.subcategories?.some(sub=>sub.id===banner.subcategoryId))&&
+                      <p className="text-xs font-semibold text-emerald-600">Kategori bağlantısı seçildi. Yayınlamak için değişiklikleri kaydedin.</p>}
                   </div>}
                   {banner.linkType==='page'&&<label className="space-y-1 text-xs font-semibold">
                     Açılacak uygulama sayfası
