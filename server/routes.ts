@@ -42,6 +42,7 @@ import { registerB2BStockAlertRoutes, startB2BStockAlertWorker } from "./b2b-sto
 import { createMobileSignupEnrollment, claimMobileSignupEnrollment } from "./b2b-push-enrollment";
 import { registerB2BBankPaymentApproval } from "./b2b-bank-payment-approval";
 import { registerB2BInvoiceDocumentRoutes } from "./b2b-invoice-documents";
+import { registerEdmRoutes } from "./edm";
 import { registerB2BShortageRoutes } from "./b2b-shortages";
 import { registerB2BLedgerRoutes } from "./b2b-ledger";
 import { registerB2BAdminCustomerCenter } from "./b2b-admin-customer-center";
@@ -3859,6 +3860,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   registerB2BInvoiceDocumentRoutes(app, requireAdmin, requireB2B);
+  registerEdmRoutes(app, requireAdmin);
   void ensureB2BNotificationTables().catch(error => console.error("B2B notifications init failed:", error));
 
   // Load encoded product images only when an image is actually displayed.
