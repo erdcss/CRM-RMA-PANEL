@@ -92,7 +92,7 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
   const filtered=useMemo(()=>{
     const term=search.trim().toLocaleLowerCase("tr-TR");
     return products.filter(product=>{
-      if(isSubcategory ? !subcategory || !matchesB2BSubcategory(product,subcategory) : !matchesB2BCategory(product,category,card))return false;
+      if(isSubcategory ? !subcategory || !matchesB2BSubcategory(product,subcategory,category) : !matchesB2BCategory(product,category,card))return false;
       return !term||[product.name,product.sku,product.category,product.collection_name,product.brand,product.seller_name]
         .filter(Boolean).some(value=>String(value).toLocaleLowerCase("tr-TR").includes(term));
     });
