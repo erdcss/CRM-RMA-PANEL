@@ -6,7 +6,7 @@ export type EditableInvoiceLine = {
 export type SalesInvoiceRevision = {
   storeId:number; invoiceId:number; actorId:number; expectedRevision:number;
   action:"edit"|"delete";
-  payload?:{partyId:number;date?:string;kind:"sale"|"sale_return"|"purchase"|"purchase_return";lines:EditableInvoiceLine[];shippingType?:string};
+  payload?:{partyId:number;date?:string;time?:string;kind:"sale"|"sale_return"|"purchase"|"purchase_return";lines:EditableInvoiceLine[];shippingType?:string};
 };
 const fail=(message:string,status=409):never=>{
   throw Object.assign(new Error(message),{status});
@@ -104,8 +104,8 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
       [storeId,data!.partyId,debit,credit,doc.kind+" "+doc.invoice_no,invoiceId]
     );
     changed=await c.query(
-      "UPDATE dukkan_invoices SET party_id=$3,issued_at=COALESCE($4::date,issued_at),subtotal=$5,tax_total=$6,grand_total=$7,shipping_type=CASE WHEN $8::text IS NULL THEN shipping_type ELSE NULLIF($8::text,\'\') END,revision=revision+1 WHERE store_id=$1 AND id=$2 RETURNING *",
-      [storeId,invoiceId,data!.partyId,data!.date||null,subtotal,taxTotal,grandTotal,data!.shippingType??null]
+      "UPDATE dukkan_invoices SET party_id=$3,issued_at=COALESCE($4::date,issued_at),subtotal=$5,tax_total=$6,grand_total=$7,shipping_type=CASE WHEN $8::text IS NULL THEN shipping_type ELSE NULLIF($8::text,\'\') END,issued_time=CASE WHEN kind IN (\'purchase\',\'purchase_return\') THEN COALESCE($9::time,issued_time) ELSE issued_time END,revision=revision+1 WHERE store_id=$1 AND id=$2 RETURNING *",
+      [storeId,invoiceId,data!.partyId,data!.date||null,subtotal,taxTotal,grandTotal,data!.shippingType??null,data!.time??null]
     );
   }
   await c.query(
