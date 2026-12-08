@@ -111,6 +111,7 @@ export default function CheckoutScreen() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
   const [agreementAccepted,setAgreementAccepted]=useState(false);
   const [agreementOpen,setAgreementOpen]=useState(false);
+  const checkoutScrollRef = useRef<ScrollView>(null);
   const [shippingMethod, setShippingMethod] = useState<ShippingMethod>('cargo');
   const [freightCompany, setFreightCompany] = useState('');
   const [freightPhone, setFreightPhone] = useState('');
@@ -619,6 +620,7 @@ export default function CheckoutScreen() {
   return (
     <Screen edges={['top', 'bottom']} style={{ backgroundColor: palette.background }}>
       <ScrollView
+        ref={checkoutScrollRef}
         style={{ flex: 1 }}
         contentContainerStyle={styles.page}
         showsVerticalScrollIndicator={false}
@@ -645,13 +647,6 @@ export default function CheckoutScreen() {
             </Text>
           </View>
         ) : null}
-
-        <Section title="Mesafeli Satış Sözleşmesi" icon="document-text-outline">
-          <Pressable accessibilityRole="button" onPress={()=>setAgreementOpen(v=>!v)}><Text style={{color:palette.text,fontWeight:'800',textDecorationLine:'underline'}}>Sözleşmeyi {agreementOpen?'kapat':'oku'}</Text></Pressable>
-          {agreementOpen&&<View style={{marginVertical:12}}>{SALES_AGREEMENT_SECTIONS.map((section,i)=><View key={section.title} style={{marginBottom:12}}><Text style={{fontWeight:'800',color:palette.text}}>{i+1}. {section.title}</Text>{section.paragraphs.map(p=><Text key={p} style={{color:palette.text,lineHeight:21,marginTop:5}}>{p}</Text>)}</View>)}</View>}
-          <Pressable accessibilityRole="checkbox" accessibilityState={{checked:agreementAccepted,disabled:Boolean(bankOrder)}} disabled={Boolean(bankOrder)} onPress={()=>setAgreementAccepted(v=>!v)} style={{flexDirection:'row',alignItems:'flex-start',gap:10,marginVertical:12}}><Ionicons name={agreementAccepted?'checkbox':'square-outline'} size={24} color={palette.text}/><Text style={{flex:1,color:palette.text,lineHeight:21}}>Mesafeli Satış Sözleşmesini okudum, kabul ediyorum. Siparişin ödeme yükümlülüğü doğurduğunu biliyorum.</Text></Pressable>
-          <Text style={{fontSize:12,color:palette.textSecondary}}>Onay zorunludur. Sözleşme ve sipariş özeti kayıtlı e-posta adresinize gönderilir.</Text>
-        </Section>
 
         <Section title="Fatura Bilgileri" icon="receipt-outline">
           <InfoLine label="Firma" value={account?.companyName || '—'} />
@@ -1151,6 +1146,13 @@ export default function CheckoutScreen() {
           </Text>
         ) : null}
 
+        <Section title="Mesafeli Satış Sözleşmesi" icon="document-text-outline">
+          <Pressable accessibilityRole="button" onPress={()=>setAgreementOpen(v=>!v)}><Text style={{color:palette.text,fontWeight:'800',textDecorationLine:'underline'}}>Sözleşmeyi {agreementOpen?'kapat':'oku'}</Text></Pressable>
+          {agreementOpen&&<View style={{marginVertical:12}}>{SALES_AGREEMENT_SECTIONS.map((section,i)=><View key={section.title} style={{marginBottom:12}}><Text style={{fontWeight:'800',color:palette.text}}>{i+1}. {section.title}</Text>{section.paragraphs.map(p=><Text key={p} style={{color:palette.text,lineHeight:21,marginTop:5}}>{p}</Text>)}</View>)}</View>}
+          <Pressable accessibilityRole="checkbox" accessibilityState={{checked:agreementAccepted,disabled:Boolean(bankOrder)}} disabled={Boolean(bankOrder)} onPress={()=>setAgreementAccepted(v=>!v)} style={{flexDirection:'row',alignItems:'flex-start',gap:10,marginVertical:12}}><Ionicons name={agreementAccepted?'checkbox':'square-outline'} size={24} color={palette.text}/><Text style={{flex:1,color:palette.text,lineHeight:21}}>Mesafeli Satış Sözleşmesini okudum, kabul ediyorum. Siparişin ödeme yükümlülüğü doğurduğunu biliyorum.</Text></Pressable>
+          <Text style={{fontSize:12,color:palette.textSecondary}}>Onay zorunludur. Sözleşme ve sipariş özeti kayıtlı e-posta adresinize gönderilir.</Text>
+        </Section>
+
         <View style={styles.securityFooter}>
           <Ionicons name="shield-checkmark-outline" size={18} color={palette.muted} />
           <Text style={styles.securityText}>
@@ -1181,7 +1183,7 @@ export default function CheckoutScreen() {
                   : `${money(eftTotal)} · Ödemeyi Tamamladım`}
             </Text>
           </Pressable>
-          {!agreementAccepted ? <Text style={{ color: palette.textSecondary, fontSize: 11, textAlign: 'center' }}>Ödeme için satış sözleşmesini onaylayın.</Text> : null}
+          {!agreementAccepted ? <Pressable accessibilityRole="button" onPress={() => checkoutScrollRef.current?.scrollToEnd({ animated: true })} hitSlop={8}><Text style={{ color: palette.textSecondary, fontSize: 11, textAlign: 'center', textDecorationLine: 'underline' }}>Ödeme için satış sözleşmesini onaylayın.</Text></Pressable> : null}
         </>}
       >
           {checkoutLines.map((line, index) => {
