@@ -1,3 +1,4 @@
+import { CheckoutSummaryDrawer } from '@/components/checkout/CheckoutSummaryDrawer';
 import { SALES_AGREEMENT_VERSION, SALES_AGREEMENT_SECTIONS } from "@/lib/b2b-sales-agreement";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -616,8 +617,9 @@ export default function CheckoutScreen() {
         ];
 
   return (
-    <Screen style={{ backgroundColor: palette.background }}>
+    <Screen edges={['top', 'bottom']} style={{ backgroundColor: palette.background }}>
       <ScrollView
+        style={{ flex: 1 }}
         contentContainerStyle={styles.page}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -643,63 +645,6 @@ export default function CheckoutScreen() {
             </Text>
           </View>
         ) : null}
-
-        <Section title="Sipariş Özeti" icon="bag-handle-outline" collapsible defaultCollapsed summaryValue={money(paymentMethod === 'card' ? payableTotal : eftTotal)}>
-          {checkoutLines.map((line, index) => {
-            const lineImage = absoluteMediaUrl(line.product.image);
-            return (
-              <View
-                key={String(line.product.id)}
-                style={[
-                  styles.productRow,
-                  index > 0 && styles.productRowDivider,
-                ]}
-              >
-                <View style={styles.productImageWrap}>
-                  {lineImage ? (
-                    <Image
-                      source={{ uri: lineImage }}
-                      style={styles.productImage}
-                      contentFit="contain"
-                    />
-                  ) : (
-                    <Ionicons
-                      name="cube-outline"
-                      size={34}
-                      color={palette.muted}
-                    />
-                  )}
-                </View>
-                <View style={styles.productText}>
-                  <Text style={styles.productSku}>
-                    {line.product.sku || 'STOK'}
-                  </Text>
-                  <Text style={styles.productName}>{line.product.name}</Text>
-                  {line.product.sellerName ? (
-                    <Text numberOfLines={1} style={styles.productMeta}>Satıcı: {line.product.sellerName}</Text>
-                  ) : null}
-                  <Text style={styles.productMeta}>
-                    {line.quantity} koli × {line.product.unitsPerBox} adet ={' '}
-                    {line.totalUnits} adet
-                  </Text>
-                </View>
-                <Text style={styles.lineTotal}>{money(line.total)}</Text>
-              </View>
-            );
-          })}
-
-          <View style={styles.summaryLine}>
-            <Text style={styles.summaryLabel}>Ürün toplamı</Text>
-            <Text style={styles.summaryValue}>{money(preview.total)}</Text>
-          </View>
-          {paymentMethod === 'bank_transfer' ? <View style={styles.summaryLine}><Text style={[styles.summaryLabel,{color:'#16803c'}]}>Havale / EFT iskontosu (%4)</Text><Text style={[styles.summaryValue,{color:'#16803c'}]}>−{money(bankOrder ? Math.max(0,preview.total-bankOrder.total) : eftDiscount)}</Text></View> : null}
-          <View style={[styles.summaryLine, styles.summaryTotal]}>
-            <Text style={styles.totalLabel}>Ödenecek toplam</Text>
-            <Text style={styles.totalValue}>
-              {money(paymentMethod === 'card' ? payableTotal : eftTotal)}
-            </Text>
-          </View>
-        </Section>
 
         <Section title="Mesafeli Satış Sözleşmesi" icon="document-text-outline">
           <Pressable accessibilityRole="button" onPress={()=>setAgreementOpen(v=>!v)}><Text style={{color:palette.text,fontWeight:'800',textDecorationLine:'underline'}}>Sözleşmeyi {agreementOpen?'kapat':'oku'}</Text></Pressable>
@@ -1199,7 +1144,26 @@ export default function CheckoutScreen() {
           </View>
         ) : null}
 
-        <Pressable
+        {paymentMethod === 'bank_transfer' ? (
+          <Text style={styles.bankPreviewHint}>
+            Alttaki Ödemeyi Tamamladım butonuna bastığınızda sipariş oluşturulur ve havale
+            bildiriminiz yöneticiye iletilir. Para girişi doğrulanana kadar ödeme beklemededir.
+          </Text>
+        ) : null}
+
+        <View style={styles.securityFooter}>
+          <Ionicons name="shield-checkmark-outline" size={18} color={palette.muted} />
+          <Text style={styles.securityText}>
+            Ödeme bilgileri güvenli bağlantı üzerinden işlenir.
+          </Text>
+        </View>
+      </ScrollView>
+      <CheckoutSummaryDrawer
+        total={money(paymentMethod === 'card' ? payableTotal : eftTotal)}
+        lineCount={checkoutLines.length}
+        discountAmount={paymentMethod === 'bank_transfer' ? money(bankOrder ? Math.max(0, preview.total - bankOrder.total) : eftDiscount) : undefined}
+        footer={<>
+          <Pressable
             style={[styles.payButton, !canPay && styles.disabled]}
             disabled={!canPay || busy}
             onPress={paymentMethod === 'card' ? startCardPayment : completeBankTransfer}
@@ -1217,20 +1181,64 @@ export default function CheckoutScreen() {
                   : `${money(eftTotal)} · Ödemeyi Tamamladım`}
             </Text>
           </Pressable>
-        {paymentMethod === 'bank_transfer' ? (
-          <Text style={styles.bankPreviewHint}>
-            Ödemeyi Tamamladım butonuna bastığınızda sipariş oluşturulur ve havale
-            bildiriminiz yöneticiye iletilir. Para girişi doğrulanana kadar ödeme beklemededir.
-          </Text>
-        ) : null}
+          {!agreementAccepted ? <Text style={{ color: palette.textSecondary, fontSize: 11, textAlign: 'center' }}>Ödeme için satış sözleşmesini onaylayın.</Text> : null}
+        </>}
+      >
+          {checkoutLines.map((line, index) => {
+            const lineImage = absoluteMediaUrl(line.product.image);
+            return (
+              <View
+                key={String(line.product.id)}
+                style={[
+                  styles.productRow,
+                  index > 0 && styles.productRowDivider,
+                ]}
+              >
+                <View style={styles.productImageWrap}>
+                  {lineImage ? (
+                    <Image
+                      source={{ uri: lineImage }}
+                      style={styles.productImage}
+                      contentFit="contain"
+                    />
+                  ) : (
+                    <Ionicons
+                      name="cube-outline"
+                      size={34}
+                      color={palette.muted}
+                    />
+                  )}
+                </View>
+                <View style={styles.productText}>
+                  <Text style={styles.productSku}>
+                    {line.product.sku || 'STOK'}
+                  </Text>
+                  <Text style={styles.productName}>{line.product.name}</Text>
+                  {line.product.sellerName ? (
+                    <Text numberOfLines={1} style={styles.productMeta}>Satıcı: {line.product.sellerName}</Text>
+                  ) : null}
+                  <Text style={styles.productMeta}>
+                    {line.quantity} koli × {line.product.unitsPerBox} adet ={' '}
+                    {line.totalUnits} adet
+                  </Text>
+                </View>
+                <Text style={styles.lineTotal}>{money(line.total)}</Text>
+              </View>
+            );
+          })}
 
-        <View style={styles.securityFooter}>
-          <Ionicons name="shield-checkmark-outline" size={18} color={palette.muted} />
-          <Text style={styles.securityText}>
-            Ödeme bilgileri güvenli bağlantı üzerinden işlenir.
-          </Text>
-        </View>
-      </ScrollView>
+          <View style={styles.summaryLine}>
+            <Text style={styles.summaryLabel}>Ürün toplamı</Text>
+            <Text style={styles.summaryValue}>{money(preview.total)}</Text>
+          </View>
+          {paymentMethod === 'bank_transfer' ? <View style={styles.summaryLine}><Text style={[styles.summaryLabel,{color:'#16803c'}]}>Havale / EFT iskontosu (%4)</Text><Text style={[styles.summaryValue,{color:'#16803c'}]}>−{money(bankOrder ? Math.max(0,preview.total-bankOrder.total) : eftDiscount)}</Text></View> : null}
+          <View style={[styles.summaryLine, styles.summaryTotal]}>
+            <Text style={styles.totalLabel}>Ödenecek toplam</Text>
+            <Text style={styles.totalValue}>
+              {money(paymentMethod === 'card' ? payableTotal : eftTotal)}
+            </Text>
+          </View>
+      </CheckoutSummaryDrawer>
     </Screen>
   );
 }
