@@ -81,3 +81,27 @@ export async function fileToCompressedDataUrl(file: File): Promise<string> {
     source.cleanup();
   }
 }
+
+/** Product uploads have a strict intrinsic size; never stretch or upscale. */
+export async function fileToProductDataUrl(file: File): Promise<string> {
+  if (!["image/jpeg","image/png","image/webp"].includes(file.type))
+    throw new Error("Ürün görseli JPG, PNG veya WebP olmalıdır.");
+  if (file.size > 15 * 1024 * 1024) throw new Error("Görsel en fazla 15 MB olabilir.");
+  const source = await loadImageSource(file);
+  try {
+    if (source.width !== 1600 || source.height !== 1600)
+      throw new Error(file.name+": "+source.width+" × "+source.height+" px. Ürün görseli tam 1600 × 1600 px (1:1) olmalıdır.");
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1600;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Görsel işlenemedi.");
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0,0,1600,1600);
+    source.draw(ctx,1600,1600);
+    for (const quality of [0.94,0.90,0.86]) {
+      const result = canvas.toDataURL("image/jpeg",quality);
+      if (result.startsWith("data:image/jpeg;base64,") && result.length <= 3_000_000) return result;
+    }
+    throw new Error("Görsel kalite korunarak 3 MB sınırına indirilemedi.");
+  } finally { source.cleanup(); }
+}
