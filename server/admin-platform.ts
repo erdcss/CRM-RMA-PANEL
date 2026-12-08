@@ -8,7 +8,7 @@ import { generateSupplierOrderPdf } from "./supplier-order-pdf";
 import { pool } from "./db";
 import {ensurePrivateProductSchema,parseAssignedCustomerId,approvedCustomerExists} from "./b2b-private-products";
 import { ensureB2BCustomerUsageSchema } from "./b2b-customer-insights";
-import { APPROVED_B2B_ORDER_SQL } from "./b2b-approved-order-filter";
+import { APPROVED_B2B_ORDER_SQL, ADMIN_PAID_B2B_ORDER_SQL, ADMIN_BANK_REVIEW_B2B_ORDER_SQL, ADMIN_MANAGEABLE_B2B_ORDER_SQL } from "./b2b-approved-order-filter";
 import {recordB2BLivePage,registerB2BLivePageDashboard} from "./b2b-live-page-presence";
 
 import {shareBadgeUrl,shareAppLogo} from "./b2b-share-asset-urls";
@@ -2161,8 +2161,13 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
   });
 
 
-  app.get("/api/admin/orders", requireAdmin, async (_req, res) => {
+  app.get("/api/admin/orders", requireAdmin, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     if (!pool) return res.json([]);
+    // Separate queues are filtered before LIMIT so bank reviews cannot hide paid orders.
+    const predicate = req.query.payment === "paid" ? ADMIN_PAID_B2B_ORDER_SQL
+      : req.query.payment === "bank_review" ? ADMIN_BANK_REVIEW_B2B_ORDER_SQL
+      : ADMIN_MANAGEABLE_B2B_ORDER_SQL;
 
     try {
       const result = await pool.query(`
@@ -2171,9 +2176,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
                card_association, shipping_method, shipping_details, billing_details,
                shipping_address, items, cancel_requested_at, created_at
         FROM b2b_orders
-        WHERE COALESCE(status, '') <> 'payment_failed'
-          AND COALESCE(payment_status, '') NOT IN ('FAILURE','initialize_failed')
-          AND COALESCE(payment_status, '') NOT LIKE '3ds_failed%'
+        WHERE (${predicate})
         ORDER BY created_at DESC
         LIMIT 250
       `);
