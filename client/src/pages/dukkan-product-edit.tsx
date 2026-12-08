@@ -6,6 +6,9 @@ import { fileToCompressedDataUrl } from "@/lib/compress-image";
 import { DukkanCampaignPriceControl } from "@/components/dukkan-campaign-price-control";
 import { parseMarkupPercent, parsePriceInput, productProfitPreview, suggestedSaleFromMarkup } from "@/lib/dukkan-profit-price";
 
+type CategoryAssignment={category:string;subcategoryId:string|null};
+import {loadB2BHomepageCategories,findB2BCategoryCard,type B2BHomepageCategories} from "@/lib/b2b-categories";
+const categoryKey=(a:CategoryAssignment)=>JSON.stringify([a.category.trim().replace(/\s+/g," ").toLocaleLowerCase("tr-TR"),a.subcategoryId]);
 type Product = {
   id: string | number; name: string; sku: string; barcode?: string | null;
   brand?: string | null; category?: string | null; description?: string | null;
@@ -13,6 +16,7 @@ type Product = {
   sale_price?: string | number | null; campaign_price?: string | number | null; units_per_box?: number; min_order_qty?: number;
   images?: string[] | null; image_data?: string | null; publish_b2b: boolean; allow_backorder?: boolean;
   b2b_product_id?: string | null;
+  manual_category_assignments?:CategoryAssignment[];
 };
 type Fields = {
   name: string; sku: string; barcode: string; brand: string; category: string;
@@ -51,6 +55,14 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
   const [data,setData]=useState<Product|null>(null);
   const [fields,setFields]=useState<Fields>(EMPTY);
   const [images,setImages]=useState<string[]>([]);
+  const [categoryTree,setCategoryTree]=useState<B2BHomepageCategories|null>(null);
+  const [categoryError,setCategoryError]=useState("");
+  const [categorySearch,setCategorySearch]=useState("");
+  const [assignments,setAssignments]=useState<CategoryAssignment[]>([]);
+  const [categoriesDirty,setCategoriesDirty]=useState(false);
+  const [categoryRetry,setCategoryRetry]=useState(0);
+  useEffect(()=>{let live=true;setCategoryTree(null);setCategoryError("");void loadB2BHomepageCategories().then(tree=>{if(live)setCategoryTree(tree);}).catch(()=>{if(live)setCategoryError("Kategoriler yüklenemedi.");});return()=>{live=false;};},[categoryRetry]);
+  const toggleCategory=(entry:CategoryAssignment)=>{setCategoriesDirty(true);setAssignments(old=>old.some(a=>categoryKey(a)===categoryKey(entry))?old.filter(a=>categoryKey(a)!==categoryKey(entry)):[...old,entry]);};
   const [selectedMarkup,setSelectedMarkup]=useState<MarkupSelection|null>(null);
   const [campaignEnabled,setCampaignEnabled]=useState(false);
   const [customMarkup,setCustomMarkup]=useState("");
@@ -103,6 +115,8 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
       .then((product:Product)=>{
         if(!live)return;
         setData(product);
+        setAssignments(Array.isArray(product.manual_category_assignments)?product.manual_category_assignments:[]);
+        setCategoriesDirty(false);
         setSelectedMarkup(null);
         setCustomMarkup("");
         setCampaignEnabled(product.campaign_price != null);
@@ -258,6 +272,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
           unitsPerBox:Number(fields.unitsPerBox),
           minOrderQty:Number(fields.minOrderQty),
           publishB2B:published,allowBackorder,images,
+          ...(categoriesDirty?{manualCategoryAssignments:assignments}:{}),
         }),
       });
       setNotice("Ürün kaydedildi. Çalışkan B2B bağlantısı güncellendi.");
@@ -298,7 +313,8 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
       {error?<div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</div>:null}
       {notice?<div role="status" className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{notice}</div>:null}
       {loading?<div className="rounded-2xl bg-white p-10 text-center text-slate-500">Ürün bilgileri yükleniyor…</div>:data?(
-        <form onSubmit={submit} className="space-y-5">
+        <form onSubmit={submit} className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="min-w-0 space-y-5">
           <section className="rounded-[24px] border border-[#dce6f3] bg-white p-5 shadow-sm sm:p-7">
             <h2 className="mb-5 text-base font-black">Ürün Bilgileri</h2>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -483,6 +499,19 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
               {saving?<Save size={18}/>:<Check size={18}/>} {saving?"Kaydediliyor…":"Değişiklikleri Kaydet"}
             </button>
           </div>
+          </div>
+          <aside className="min-w-0 rounded-[24px] border border-[#dce6f3] bg-white p-4 shadow-sm xl:sticky xl:top-4 xl:col-start-2 xl:row-start-1">
+            <h2 className="text-base font-black">B2B Kategorileri</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-500">Ürünü mevcut ana ve alt kategorilere manuel ekleyin. Stok kategorisi ve otomatik eşleşmeler korunur.</p>
+            <input aria-label="Kategori ara" placeholder="Kategori ara..." className={fieldStyle+" mt-3"} value={categorySearch} onChange={e=>setCategorySearch(e.target.value)}/>
+            <p className="my-3 text-xs font-bold text-sky-800">{assignments.length} manuel seçim</p>
+            {categoryError?<div role="alert" className="text-sm text-red-600">{categoryError} <button type="button" className="underline" onClick={()=>setCategoryRetry(n=>n+1)}>Tekrar dene</button></div>:!categoryTree?<p className="text-xs text-slate-500">Kategoriler yükleniyor...</p>:<div className="max-h-[55vh] space-y-2 overflow-y-auto">
+              {categoryTree.categories.map(category=>{const card=findB2BCategoryCard(categoryTree,category);const label=card?.label||category;const term=categorySearch.trim().toLocaleLowerCase("tr-TR");const parentMatches=(label+" "+category).toLocaleLowerCase("tr-TR").includes(term);const children=(card?.subcategories||[]).filter(child=>parentMatches||child.name.toLocaleLowerCase("tr-TR").includes(term));if(!parentMatches&&!children.length)return null;const parent={category,subcategoryId:null};return <div key={category} className="rounded-xl border border-slate-200 p-3"><label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" disabled={saving} checked={assignments.some(a=>categoryKey(a)===categoryKey(parent))} onChange={()=>toggleCategory(parent)} className="h-4 w-4 accent-sky-800"/>{label}</label>{children.map(child=>{const entry={category,subcategoryId:child.id};return <label key={child.id} className="ml-3 mt-2 flex items-center gap-2 border-l border-slate-200 pl-3 text-xs"><input type="checkbox" disabled={saving} checked={assignments.some(a=>categoryKey(a)===categoryKey(entry))} onChange={()=>toggleCategory(entry)} className="h-4 w-4 accent-sky-800"/>{child.name}</label>;})}</div>;})}
+              {!categoryTree.categories.length&&<p className="text-xs text-slate-500">Tanımlı kategori bulunamadı.</p>}
+            </div>}
+            {assignments.length>0&&<div className="mt-3 space-y-1 border-t pt-3"><p className="text-xs font-bold">Seçilen kategoriler</p>{assignments.map(entry=>{const card=findB2BCategoryCard(categoryTree??undefined,entry.category);const child=card?.subcategories?.find(c=>c.id===entry.subcategoryId);return <div key={categoryKey(entry)} className="flex items-center justify-between gap-2 rounded-lg bg-sky-50 px-2 py-1.5 text-xs"><span>{card?.label||entry.category}{entry.subcategoryId?" / "+(child?.name||"Artık mevcut olmayan alt kategori"):""}</span><button type="button" disabled={saving} onClick={()=>toggleCategory(entry)} aria-label="Kategori seçimini kaldır" className="shrink-0 text-slate-600"><Trash2 size={14}/></button></div>;})}</div>}
+            <p className="mt-3 text-[11px] leading-5 text-slate-500">Seçimler Değişiklikleri Kaydet ile uygulanır. Alt kategori seçimi üst kategoriyi de kapsar.</p>
+          </aside>
         </form>
       ):<div className="rounded-2xl bg-white p-8 text-center text-sm text-slate-500">Ürün yüklenemedi. Geri dönerek tekrar deneyin.</div>}
     </div>
