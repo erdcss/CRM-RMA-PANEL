@@ -8,7 +8,7 @@ import { generateSupplierOrderPdf } from "./supplier-order-pdf";
 import { pool } from "./db";
 import {ensurePrivateProductSchema,parseAssignedCustomerId,approvedCustomerExists} from "./b2b-private-products";
 import { ensureB2BCustomerUsageSchema } from "./b2b-customer-insights";
-import { APPROVED_B2B_ORDER_SQL, ADMIN_PAID_B2B_ORDER_SQL, ADMIN_BANK_REVIEW_B2B_ORDER_SQL, ADMIN_MANAGEABLE_B2B_ORDER_SQL } from "./b2b-approved-order-filter";
+import { APPROVED_B2B_ORDER_SQL, ADMIN_PAID_B2B_ORDER_SQL, ADMIN_BANK_REVIEW_B2B_ORDER_SQL, ADMIN_MANAGEABLE_B2B_ORDER_SQL, ISTANBUL_TODAY_B2B_ORDER_SQL, DASHBOARD_ORDER_CUSTOMER_FIELDS_SQL, DASHBOARD_ORDER_CUSTOMER_JOINS_SQL } from "./b2b-approved-order-filter";
 import {recordB2BLivePage,registerB2BLivePageDashboard} from "./b2b-live-page-presence";
 
 import {shareBadgeUrl,shareAppLogo} from "./b2b-share-asset-urls";
@@ -2462,6 +2462,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
   });
 
   app.get("/api/admin/dashboard-overview", requireAdmin, async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     if (!pool) {
       return res.json({
         sessionUsers: 0,
@@ -2555,21 +2556,27 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
           LIMIT 6
         `),
         pool.query(`
-          SELECT id, order_number, customer_email, status, item_count, total_amount,
-                 payment_method, payment_provider, payment_status, created_at
-          FROM b2b_orders
-          WHERE ${APPROVED_B2B_ORDER_SQL}
-            AND ${LIVE_PLACED_B2B_ORDER_SQL}
-          ORDER BY created_at DESC
-          LIMIT 6
+          SELECT o.id, o.order_number, o.customer_email, o.status, o.item_count, o.total_amount,
+                 o.payment_method, o.payment_provider, o.payment_status, o.created_at,
+                 ${DASHBOARD_ORDER_CUSTOMER_FIELDS_SQL}
+          FROM (
+            SELECT id, order_number, customer_email, status, item_count, total_amount,
+                   payment_method, payment_provider, payment_status, created_at,
+                   user_id, billing_details, shipping_address, shipping_method
+            FROM b2b_orders
+            WHERE ${APPROVED_B2B_ORDER_SQL}
+              AND ${LIVE_PLACED_B2B_ORDER_SQL}
+              AND ${ISTANBUL_TODAY_B2B_ORDER_SQL}
+          ) o
+          ${DASHBOARD_ORDER_CUSTOMER_JOINS_SQL}
+          ORDER BY o.created_at DESC, o.id DESC
         `),
         pool.query(`
           SELECT COUNT(*)::int AS count
           FROM b2b_orders
           WHERE ${APPROVED_B2B_ORDER_SQL}
             AND ${LIVE_PLACED_B2B_ORDER_SQL}
-            AND (created_at AT TIME ZONE 'Europe/Istanbul')::date =
-                (NOW() AT TIME ZONE 'Europe/Istanbul')::date
+            AND ${ISTANBUL_TODAY_B2B_ORDER_SQL}
         `),
         pool.query(`
           SELECT COUNT(*)::int AS count

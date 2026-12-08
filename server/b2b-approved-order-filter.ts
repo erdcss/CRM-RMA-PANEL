@@ -34,3 +34,34 @@ export const ADMIN_BANK_REVIEW_B2B_ORDER_SQL = `
 export const ADMIN_MANAGEABLE_B2B_ORDER_SQL = `
   (${ADMIN_PAID_B2B_ORDER_SQL}) OR (${ADMIN_BANK_REVIEW_B2B_ORDER_SQL})
 `;
+
+// Order creation date, not approval timestamp: the dashboard lists orders
+// placed on the current Istanbul calendar day and already approved.
+export const ISTANBUL_TODAY_B2B_ORDER_SQL = `
+  (created_at AT TIME ZONE 'Europe/Istanbul')::date =
+    (NOW() AT TIME ZONE 'Europe/Istanbul')::date
+  AND created_at <= NOW()
+`;
+
+// Used with an approved order subquery aliased o. Billing is the customer's
+// saved address, whereas pickup shipping_address is the shop's address.
+export const DASHBOARD_ORDER_CUSTOMER_FIELDS_SQL = `
+  COALESCE(NULLIF(BTRIM(o.billing_details->>'companyName'),''), NULLIF(BTRIM(u.company_name),'')) AS company_name,
+  COALESCE(NULLIF(BTRIM(o.billing_details->>'city'),''),
+    CASE WHEN COALESCE(o.shipping_method,o.shipping_address->>'method','') <> 'pickup'
+      THEN NULLIF(BTRIM(o.shipping_address->>'city'),'') END,
+    NULLIF(BTRIM(a.city),'')) AS city,
+  COALESCE(NULLIF(BTRIM(o.billing_details->>'district'),''),
+    CASE WHEN COALESCE(o.shipping_method,o.shipping_address->>'method','') <> 'pickup'
+      THEN NULLIF(BTRIM(o.shipping_address->>'district'),'') END,
+    NULLIF(BTRIM(a.district),'')) AS district
+`;
+export const DASHBOARD_ORDER_CUSTOMER_JOINS_SQL = `
+  LEFT JOIN users u ON u.id = o.user_id
+  LEFT JOIN LATERAL (
+    SELECT city, district FROM b2b_addresses
+    WHERE user_id = o.user_id
+    ORDER BY is_default DESC NULLS LAST, created_at DESC NULLS LAST, id DESC
+    LIMIT 1
+  ) a ON TRUE
+`;

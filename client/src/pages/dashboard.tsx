@@ -34,6 +34,9 @@ type DashboardOverview = {
     id: string | number;
     order_number?: string | null;
     customer_email?: string | null;
+    company_name?: string | null;
+    city?: string | null;
+    district?: string | null;
     status: string;
     item_count: number;
     total_amount: string | number;
@@ -53,7 +56,7 @@ type DashboardOverview = {
 };
 
 async function getOverview(): Promise<DashboardOverview> {
-  const response = await fetch("/api/admin/dashboard-overview", { credentials: "include" });
+  const response = await fetch("/api/admin/dashboard-overview", { credentials: "include", cache: "no-store" });
   if (!response.ok) throw new Error("Dashboard verileri alınamadı");
   return response.json();
 }
@@ -199,9 +202,9 @@ export default function Dashboard() {
                 <div>
                   <CardTitle className="flex items-center gap-2">
                     <ShoppingCart className="h-5 w-5" />
-                    Son Onaylanan Siparişler
+                    Bugünün Onaylanan Siparişleri
                   </CardTitle>
-                  <CardDescription className="mt-1">Ödeme veya sipariş onayı tamamlanan gerçek B2B siparişleri</CardDescription>
+                  <CardDescription className="mt-1">Bugün verilen ve onaylanan B2B siparişleri · Türkiye saati</CardDescription>
                 </div>
                 <Badge variant="outline">{data?.approvedTodayOrderCount ?? 0} bugün onaylandı</Badge>
               </div>
@@ -212,26 +215,33 @@ export default function Dashboard() {
               ) : approvedOrders.length === 0 ? (
                 <EmptyState
                   icon={<PackageCheck className="h-8 w-8" />}
-                  title="Henüz onaylanan sipariş yok"
-                  text="Ödeme veya sipariş onayı tamamlanan B2B siparişleri burada listelenecek."
+                  title="Bugün onaylanan sipariş yok"
+                  text="Bugün verilen ve onaylanan siparişler burada listelenecek."
                 />
               ) : (
-                <div className="divide-y">
+                <div className="max-h-[520px] divide-y overflow-y-auto">
                   {approvedOrders.map((order) => (
-                    <div key={order.id} className="grid gap-3 px-5 py-4 sm:grid-cols-[1.1fr_1fr_auto] sm:items-center">
-                      <div>
-                        <div className="font-semibold">#{order.order_number || order.id}</div>
-                        <div className="mt-1 text-xs text-muted-foreground">{order.customer_email || "B2B müşteri"}</div>
+                    <div key={order.id} className="grid gap-3 px-5 py-4 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] sm:items-center">
+                      <div className="min-w-0">
+                        <div className="break-words font-semibold">{order.company_name || "Firma adı kayıtlı değil"}</div>
+                        <div className="mt-1 break-all text-xs text-muted-foreground">#{order.order_number || order.id}</div>
+                        {order.customer_email && <div className="mt-1 break-all text-xs text-muted-foreground">{order.customer_email}</div>}
                       </div>
-                      <div className="text-sm">
-                        <div>{order.item_count || 0} ürün</div>
+                      <div className="min-w-0 text-sm">
+                        <div className="break-words font-medium">{[order.city, order.district].filter(Boolean).join(" / ") || "İl / ilçe kayıtlı değil"}</div>
+                        <div className="mt-1 text-xs text-muted-foreground">{order.item_count || 0} ürün</div>
                         <div className="mt-1 text-xs text-muted-foreground">
-                          {new Date(order.created_at).toLocaleString("tr-TR")}
+                          {new Date(order.created_at).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}
                         </div>
                       </div>
-                      <Badge variant="default">
-                        {approvedStatusLabel(order.status)}
-                      </Badge>
+                      <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+                        <div className="whitespace-nowrap text-base font-bold tabular-nums">
+                          {Number(order.total_amount || 0).toLocaleString("tr-TR", { style: "currency", currency: "TRY" })}
+                        </div>
+                        <Badge variant="default" className={order.status.trim().toLowerCase() === "paid" ? "border-transparent bg-green-600 text-white hover:bg-green-600" : undefined}>
+                          {approvedStatusLabel(order.status)}
+                        </Badge>
+                      </div>
                     </div>
                   ))}
                 </div>
