@@ -1,3 +1,4 @@
+import {assertNewProductImageSize} from "./dukkan-image-meta";
 import {groupedCategoryKey,groupedCategoryName} from "../shared/category-grouping";
 import type { Express, RequestHandler } from "express";
 import { randomBytes, createHash } from "node:crypto";
@@ -1865,6 +1866,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
     }
 
     try {
+      assertNewProductImageSize(product.images);
       const result = await pool.query(
         `INSERT INTO b2b_products (
           sku, name, brand, category, description, price, stock,
@@ -1895,6 +1897,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
       notifyMetaCatalogChange();
       return res.status(201).json(result.rows[0]);
     } catch (error: any) {
+      if(error?.status===400)return res.status(400).json({error:error.message});
       if (error?.code === "23505") {
         return res.status(409).json({ error: "Bu stok koduyla kayıtlı bir ürün var" });
       }
@@ -2109,6 +2112,9 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
     }
 
     try {
+      const previous=await pool.query("SELECT images,image_data FROM b2b_products WHERE id::text=$1",[String(req.params.id)]);
+      if(!previous.rows[0])return res.status(404).json({error:"Ürün bulunamadı"});
+      assertNewProductImageSize(product.images,previous.rows[0].images,previous.rows[0].image_data);
       const result = await pool.query(
         `UPDATE b2b_products
          SET sku = $2,
@@ -2153,6 +2159,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
       notifyMetaCatalogChange();
       return res.json(result.rows[0]);
     } catch (error: any) {
+      if(error?.status===400)return res.status(400).json({error:error.message});
       if (error?.code === "23505") {
         return res.status(409).json({ error: "Bu stok kodu başka bir üründe kullanılıyor" });
       }
