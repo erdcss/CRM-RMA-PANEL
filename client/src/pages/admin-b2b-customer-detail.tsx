@@ -150,6 +150,9 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
   const {toast}=useToast();
   const {confirm:confirmApprovalRetry,confirmation:approvalRetryConfirmation}=useCaliskanConfirm();
   const [page,setPage]=useState(1);
+  const [phoneDraft,setPhoneDraft]=useState("");
+  const [phoneEditing,setPhoneEditing]=useState(false);
+  const phoneUpdate=useMutation({mutationFn:async()=>{const r=await apiRequest("PATCH",`/api/admin/b2b-customer-center/${encodeURIComponent(id)}/phone`,{phone:phoneDraft});return r.json();},onSuccess:async()=>{setPhoneEditing(false);await queryClient.invalidateQueries({queryKey:["/api/admin/b2b-customer-center",id]});await queryClient.invalidateQueries({queryKey:["/api/admin/b2b-customers"]});toast({title:"Telefon numarası güncellendi"});},onError:(e:Error)=>toast({title:"Telefon kaydedilemedi",description:e.message,variant:"destructive"})});
   const [tab,setTab]=useState("overview");
   const [taxOfficeDraft,setTaxOfficeDraft]=useState("");
   const [taxVerifiedDraft,setTaxVerifiedDraft]=useState(false);
@@ -466,7 +469,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
               <Field label="Firma adı" value={customer.companyName}/>
               <Field label="Firma yetkilisi" value={fullName}/>
               <Field label="Üyelik e-postası" value={customer.email}/>
-              <Field label="Cep telefonu" value={customer.phone}/>
+              <div className="min-w-0 rounded-xl border bg-muted/15 p-3"><div className="mb-1 text-xs text-muted-foreground">Cep telefonu</div>{phoneEditing?<div className="space-y-2"><Input type="tel" value={phoneDraft} onChange={e=>setPhoneDraft(e.target.value)} placeholder="+90 5XX XXX XX XX"/><p className="text-xs text-muted-foreground">Numara değişirse eski pazarlama izni yeni numaraya aktarılmaz.</p><div className="flex gap-2"><Button size="sm" disabled={phoneUpdate.isPending} onClick={()=>phoneUpdate.mutate()}>Kaydet</Button><Button size="sm" variant="outline" disabled={phoneUpdate.isPending} onClick={()=>setPhoneEditing(false)}>Vazgeç</Button></div></div>:<div className="flex items-center justify-between gap-2"><strong className="text-sm">{customer.phone||"—"}</strong><Button size="sm" variant="outline" onClick={()=>{setPhoneDraft(customer.phone||"");setPhoneEditing(true);}}>Düzenle</Button></div>}</div>
               <Field label="Kullanıcı adı" value={customer.username}/>
               <Field label="Firma kategorisi" value={customer.companyCategory}/>
               <Field label="Vergi numarası" value={customer.taxNumber}/>
