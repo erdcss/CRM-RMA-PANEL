@@ -3964,6 +3964,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           p.barcode,
           p.collection_name,
           p.tags,
+          p.manual_category_assignments,
           p.created_at
         FROM b2b_products p
         ${B2B_TIMED_CAMPAIGN_JOIN}
@@ -4072,6 +4073,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           p.images,
           p.barcode,
           p.collection_name,
+          p.manual_category_assignments,
           p.features,
           p.variants,
           p.created_at
