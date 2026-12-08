@@ -1,3 +1,4 @@
+import { SLIDER_BANNER_PURPOSE, isExactSliderBannerSize, sliderBannerSizeError } from "../shared/b2b-slider-banner";
 import { randomBytes } from "node:crypto";
 import type { Express, RequestHandler } from "express";
 import { pool } from "./db";
@@ -376,6 +377,24 @@ export async function getMobileHomeLayout(): Promise<MobileHomeLayout> {
   }
 }
 
+export class SliderBannerValidationError extends Error {}
+
+export async function validateNewSliderBannerImages(raw: unknown, previous: MobileHomeLayout): Promise<MobileHomeLayout> {
+  const result = normalizeHomeLayout(raw);
+  const oldImages = new Map(previous.banners.map(banner=>[banner.id,banner.imageId]));
+  for (const banner of result.banners) {
+    if (!banner.imageId || oldImages.get(banner.id) === banner.imageId) continue;
+    const asset = await getCachedHomepageMedia(banner.imageId);
+    if (!asset) throw new SliderBannerValidationError("Banner görseli bulunamadı.");
+    const size = imageDimensions(asset.bytes,asset.mime);
+    if (!size || !isExactSliderBannerSize(size)) throw new SliderBannerValidationError(sliderBannerSizeError(size));
+    // Never trust dimensions submitted by the browser.
+    banner.imageWidth = size.width;
+    banner.imageHeight = size.height;
+  }
+  return result;
+}
+
 export async function saveMobileHomeLayout(raw: unknown): Promise<MobileHomeLayout> {
   if (!pool) throw new Error("Veritabanı bağlantısı bulunamadı");
   await ensureElectronicsTitleSubcategories();
@@ -449,11 +468,13 @@ export function registerHomepageMediaRoutes(app: Express, requireAdmin: RequestH
     if (!(mime === "image/png" && isPng || mime === "image/jpeg" && isJpeg || mime === "image/gif" && isGif || mime === "image/webp" && isWebp)) {
       return res.status(400).json({ error: "Görsel dosyası hatalı." });
     }
-    // Any aspect ratio is accepted (portrait, landscape, square). Reject only
-    // malformed/unsafe raster dimensions, not a predefined banner size.
+    // General media keeps its own aspect ratio; slider uploads require exact dimensions.
     const dimensions = imageDimensions(bytes, mime);
     if (!dimensions || !isSafeBannerSize(dimensions)) {
       return res.status(400).json({ error: "Geçerli ve güvenli boyutlarda bir PNG, JPEG, WebP veya GIF görsel yükleyin." });
+    }
+    if (req.body?.purpose === SLIDER_BANNER_PURPOSE && !isExactSliderBannerSize(dimensions)) {
+      return res.status(400).json({ error: sliderBannerSizeError(dimensions) });
     }
     const id = randomBytes(16).toString("hex");
     try {

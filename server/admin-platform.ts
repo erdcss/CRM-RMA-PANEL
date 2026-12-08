@@ -24,7 +24,7 @@ import {
   ensureReelVideoCompatibility,
   saveVideoDataUrl,
 } from "./image-storage";
-import { getMobileHomeLayout, saveMobileHomeLayout, registerHomepageMediaRoutes } from "./homepage-media";
+import { getMobileHomeLayout, saveMobileHomeLayout, registerHomepageMediaRoutes, validateNewSliderBannerImages, SliderBannerValidationError } from "./homepage-media";
 import { registerReelMediaRoutes, saveCompatibleReelVideo, migrateLegacyReelVideo } from "./reels-media";
 import {activateCaliskanMetaDataset,CALISKAN_META_PIXEL_ID} from "./b2b-meta-dataset";
 
@@ -1409,6 +1409,8 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
     const containsLayout = ["banners", "categoryCards", "sliderAutoPlay", "sliderIntervalMs", "roundBottomBanner", "homeSections", "homeHeader"].some(key => Object.prototype.hasOwnProperty.call(req.body || {}, key));
 
     try {
+      const previousLayout = containsLayout ? await getMobileHomeLayout() : null;
+      const nextLayout = previousLayout ? await validateNewSliderBannerImages({...previousLayout,...req.body},previousLayout) : null;
       await pool.query(
         `INSERT INTO platform_settings (key, value, updated_at)
          VALUES ('b2b_home_categories', $1, NOW())
@@ -1417,11 +1419,9 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
         [JSON.stringify(categories)],
       );
 
-      if (containsLayout) {
-        // Homepage/category editors may submit only the fields they manage.
-        // Preserve campaign artwork and assigned products on partial updates.
-        const previousLayout = await getMobileHomeLayout();
-        await saveMobileHomeLayout({...previousLayout,...req.body});
+      if (nextLayout) {
+        // Unchanged legacy media remains intact; newly assigned media is validated above.
+        await saveMobileHomeLayout(nextLayout);
       }
       return res.json({
         categories,
@@ -1430,6 +1430,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
         ...await getMobileHomeLayout(),
       });
     } catch (error) {
+      if (error instanceof SliderBannerValidationError) return res.status(400).json({error:error.message});
       console.error("Admin homepage config update failed:", error);
       return res.status(500).json({ error: "Ana sayfa ayarları kaydedilemedi" });
     }
