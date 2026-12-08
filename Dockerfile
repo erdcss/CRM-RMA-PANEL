@@ -5,6 +5,7 @@ RUN npm ci --include=dev
 COPY . .
 # This migration branch is dedicated to the B2B storefront.
 ENV VITE_APP_MODE=b2b
+RUN ./node_modules/.bin/tsx --test server/b2b-order-reference-schema.test.ts
 RUN npm run build
 RUN npm prune --omit=dev
 

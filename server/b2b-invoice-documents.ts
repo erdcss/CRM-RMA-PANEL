@@ -1,3 +1,4 @@
+import { INVOICE_DOCUMENT_SCHEMA_SQL } from "./b2b-order-reference-schema";
 import type { Express, RequestHandler } from "express";
 import { createHash } from "node:crypto";
 import { pool } from "./db";
@@ -6,16 +7,7 @@ import { notifyB2BEvent } from "./b2b-notification-center";
 let initialized:Promise<void>|null=null;
 async function ensureDocuments() {
   if(!pool) throw new Error("Veritabanı kullanılamıyor");
-  if(!initialized)initialized=pool.query(`
-    CREATE TABLE IF NOT EXISTS b2b_invoice_documents (
-      invoice_id BIGINT PRIMARY KEY REFERENCES b2b_invoices(id) ON DELETE CASCADE,
-      order_id BIGINT NOT NULL UNIQUE REFERENCES b2b_orders(id) ON DELETE CASCADE,
-      document BYTEA NOT NULL,
-      sha256 TEXT NOT NULL,
-      file_name TEXT NOT NULL,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-  `).then(()=>undefined).catch(e=>{initialized=null;throw e;});
+  if(!initialized)initialized=pool.query(INVOICE_DOCUMENT_SCHEMA_SQL).then(()=>undefined).catch(e=>{initialized=null;throw e;});
   return initialized;
 }
 
