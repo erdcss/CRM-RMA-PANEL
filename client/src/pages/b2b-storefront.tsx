@@ -9,7 +9,7 @@ import { B2BHeader } from "@/components/b2b-header";
 import { B2BFooter, B2BDesktopAppBanners } from "@/components/b2b-footer";
 import { B2BProductRail } from "@/components/b2b-product-rail";
 import { loadApprovedSupplierProducts, type UnifiedB2BProduct } from "@/lib/b2b-marketplace-products";
-import { loadB2BHomepageCategories, b2bCategoryImage, b2bCategoryHref, findB2BCategoryCard, type HomeBanner, type B2BHomepageCategories } from "@/lib/b2b-categories";
+import { loadB2BHomepageCategories, b2bCategoryImage, b2bCategoryHref, b2bSubcategoryHref, findB2BCategoryCard, type HomeBanner, type B2BHomepageCategories } from "@/lib/b2b-categories";
 import { B2BCategoryTiles } from "@/components/b2b-category-tiles";
 import { availableProductsFirst, splitHomepageProducts, nextHomepageArrivalExpiry } from "@/lib/b2b-homepage-products";
 import {B2BRoundCampaignButton} from "@/components/b2b-round-campaign-button";
@@ -349,6 +349,13 @@ export default function B2BStorefront() {
 }
 
 function bannerHref(banner:HomeBanner):string|null {
+  if(banner.linkType==="category"||banner.linkType==="subcategory"){
+    const category=typeof banner.category==="string"?banner.category.trim():"";
+    if(!category||category.length>80||/[\x00-\x1f\x7f]/.test(category)||category==="."||category==="..")return null;
+    if(banner.linkType==="category")return b2bCategoryHref(category);
+    const id=banner.subcategoryId||"";
+    return /^[a-f0-9]{24}$/i.test(id)?b2bSubcategoryHref(category,id.toLowerCase()):null;
+  }
   if(banner.linkType==="product"){
     const raw=banner.productId;
     const id=typeof raw==="string"?raw.trim():typeof raw==="number"&&Number.isSafeInteger(raw)&&raw>0?String(raw):"";
