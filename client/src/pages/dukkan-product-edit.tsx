@@ -291,7 +291,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
     </label>;
 
   return <main className={embedded?"bg-[#f3f7fc] text-[#142b4e]":"h-full min-h-0 overflow-y-auto bg-[#f3f7fc] text-[#142b4e]"}>
-    <div className={embedded?"p-3 sm:p-5":"mx-auto max-w-[1220px] px-4 py-6 sm:px-8 sm:py-8"}>
+    <div className={embedded?"p-3 sm:p-5":"mx-auto max-w-[1500px] px-4 py-6 sm:px-8 sm:py-8"}>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <button type="button" onClick={back} disabled={saving||addingStock||processingImages} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-[#17385f] shadow-sm hover:bg-slate-50">
           <ArrowLeft size={19}/> {embedded?"Ürün Seçimine Dön":"Geri Dön"}
@@ -313,11 +313,11 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
       {error?<div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</div>:null}
       {notice?<div role="status" className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{notice}</div>:null}
       {loading?<div className="rounded-2xl bg-white p-10 text-center text-slate-500">Ürün bilgileri yükleniyor…</div>:data?(
-        <form onSubmit={submit} className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+        <form onSubmit={submit} className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0 space-y-5">
           <section className="rounded-[24px] border border-[#dce6f3] bg-white p-5 shadow-sm sm:p-7">
             <h2 className="mb-5 text-base font-black">Ürün Bilgileri</h2>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
               {field("name","Ürün Adı","text",true)}
               {field("sku","Stok Kodu","text",true)}
               {field("barcode","Barkod")}
@@ -500,7 +500,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
             </button>
           </div>
           </div>
-          <aside className="min-w-0 rounded-[24px] border border-[#dce6f3] bg-white p-4 shadow-sm xl:sticky xl:top-4 xl:col-start-2 xl:row-start-1">
+          <aside className="min-w-0 rounded-[24px] border border-[#dce6f3] bg-white p-4 shadow-sm lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1">
             <h2 className="text-base font-black">B2B Kategorileri</h2>
             <p className="mt-1 text-xs leading-5 text-slate-500">Ürünü mevcut ana ve alt kategorilere manuel ekleyin. Stok kategorisi ve otomatik eşleşmeler korunur.</p>
             <input aria-label="Kategori ara" placeholder="Kategori ara..." className={fieldStyle+" mt-3"} value={categorySearch} onChange={e=>setCategorySearch(e.target.value)}/>
