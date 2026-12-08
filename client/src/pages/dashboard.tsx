@@ -142,7 +142,7 @@ export default function Dashboard() {
           </div>
         ) : null}
 
-        <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7">
+        <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
           <MetricCard
             loading={isLoading}
             title="Oturum Kullanıcısı"
@@ -188,7 +188,7 @@ export default function Dashboard() {
             helper="B2B sipariş adedi"
             icon={<ShoppingCart className="h-5 w-5" />}
           />
-          <MetricCard loading={isLoading} title="Bugünkü Ciro" value={data?.todayRevenue==null?"—":money(data.todayRevenue)} helper="Ödemesi doğrulanan siparişler" icon={<Coins className="h-5 w-5" />}/>
+          <MetricCard loading={isLoading} title="Bugünkü Ciro" value={data?.todayRevenue==null?"—":money(data.todayRevenue)} helper="Geçerli, onaylı siparişler" icon={<Coins className="h-5 w-5" />}/>
         </section>
 
         <Link href="/siparisler?tab=pending" className="group flex flex-wrap items-center gap-3 rounded-xl border bg-background p-3 transition-colors hover:bg-muted/40">
@@ -201,13 +201,13 @@ export default function Dashboard() {
           </div>
           <ArrowUpRight className="h-5 w-5 text-muted-foreground transition-transform group-hover:translate-x-0.5"/>
         </Link>
-        <section className="grid items-stretch gap-3 lg:grid-cols-2 2xl:grid-cols-[1.2fr_1.15fr_0.85fr]">
+        <section className="grid items-stretch gap-3 lg:grid-cols-2 xl:grid-cols-[1.2fr_1.15fr_0.85fr]">
           <LivePageVisitors />
           <SalesPerformance rows={data?.salesTrend} loading={isLoading}/>
           <ChannelDistribution rows={data?.channelSessions} loading={isLoading}/>
         </section>
 
-        <section className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-[1.55fr_0.8fr_0.85fr]">
+        <section className="grid gap-3 lg:grid-cols-2 xl:grid-cols-[1.55fr_0.8fr_0.85fr]">
           <Card className="overflow-hidden">
             <CardHeader className="border-b bg-background/60 p-4">
               <div className="flex items-center justify-between gap-4">
@@ -271,7 +271,7 @@ export default function Dashboard() {
                   </CardTitle>
                   <CardDescription className="mt-1">Son RMA iade kayıtları</CardDescription>
                 </div>
-                <Badge variant={(data?.activeReturns??0)>0?"destructive":"secondary"}>{data?.activeReturns ?? "—"} aktif</Badge>
+                <div className="flex flex-col items-end gap-2"><Badge variant={(data?.activeReturns??0)>0?"destructive":"secondary"}>{data?.activeReturns ?? "—"} aktif</Badge><Link href="/iade-islemleri" className="text-xs font-medium text-primary">Tüm iadeler →</Link></div>
               </div>
             </CardHeader>
             <CardContent className="p-0">
@@ -419,17 +419,17 @@ function MetricCard({
   return (
     <Card className="relative min-w-0 h-full overflow-hidden">
 
-      <CardContent className="p-4 xl:p-3 2xl:p-4">
+      <CardContent className="p-3">
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground 2xl:text-sm">
               {title}
               {live ? <span className="h-2 w-2 rounded-full bg-emerald-500" /> : null}
             </div>
-            {loading ? <Skeleton className="mt-3 h-9 w-20" /> : <div className="mt-2 break-words text-xl font-bold tracking-tight tabular-nums xl:text-2xl">{value}</div>}
+            {loading ? <Skeleton className="mt-3 h-9 w-20" /> : <div className="mt-2 break-words text-lg font-bold tracking-tight tabular-nums 2xl:text-xl">{value}</div>}
             <div className="mt-2 text-[11px] leading-4 text-muted-foreground">{helper}</div>
           </div>
-          <div className="shrink-0 rounded-lg bg-primary/10 p-2 text-primary">{icon}</div>
+          <div className="shrink-0 rounded-lg bg-primary/10 p-1.5 text-primary [&_svg]:h-4 [&_svg]:w-4">{icon}</div>
         </div>
       </CardContent>
     </Card>
@@ -493,7 +493,7 @@ const money=(n:number)=>n.toLocaleString("tr-TR",{style:"currency",currency:"TRY
 function SalesPerformance({rows,loading}:{rows:DashboardOverview["salesTrend"];loading:boolean}){
   const values=rows?.map(r=>({...r,label:r.date.slice(8,10)+"."+r.date.slice(5,7)}))||[];
   return <Card className="min-w-0 overflow-hidden"><CardHeader className="p-4"><CardTitle className="flex items-center gap-2 text-base"><BarChart3 className="h-5 w-5"/>Satış Performansı</CardTitle><CardDescription>Son 7 gün · Türkiye saati</CardDescription></CardHeader><CardContent className="p-3 pt-0">
-    {loading?<Skeleton className="h-[200px] w-full"/>:!rows?<p className="py-16 text-center text-sm text-muted-foreground">Satış verisi alınamadı.</p>:<><div className="mb-2 flex flex-wrap gap-3 text-xs"><span className="text-blue-600">● Ciro (TL)</span><span className="text-cyan-600">● Sipariş adedi</span></div><div className="h-[200px]"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={values} margin={{top:8,right:0,left:0,bottom:0}}><CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.3}/><XAxis dataKey="label" tick={{fontSize:10}}/><YAxis yAxisId="revenue" width={54} tick={{fontSize:10}} tickFormatter={v=>Number(v).toLocaleString("tr-TR",{notation:"compact"})}/><YAxis yAxisId="orders" orientation="right" width={24} allowDecimals={false} tick={{fontSize:10}}/><Tooltip formatter={(value:number,name:string)=>name==="Ciro"?money(value):value}/><Area yAxisId="revenue" type="monotone" dataKey="revenue" name="Ciro" stroke="#2563eb" fill="#2563eb" fillOpacity={0.12}/><Line yAxisId="orders" type="monotone" dataKey="orders" name="Sipariş" stroke="#0891b2" strokeWidth={2} dot={{r:2}}/></ComposedChart></ResponsiveContainer></div><p className="text-[11px] text-muted-foreground">Ciro: ödeme doğrulanan sipariş tutarları. Sipariş: oluşturulan geçerli siparişler.</p></>}
+    {loading?<Skeleton className="h-[200px] w-full"/>:!rows?<p className="py-16 text-center text-sm text-muted-foreground">Satış verisi alınamadı.</p>:<><div className="mb-2 flex flex-wrap gap-3 text-xs"><span className="text-blue-600">● Ciro (TL)</span><span className="text-cyan-600">● Sipariş adedi</span></div><div className="h-[200px]"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={values} margin={{top:8,right:0,left:0,bottom:0}}><CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.3}/><XAxis dataKey="label" tick={{fontSize:10}}/><YAxis yAxisId="revenue" width={54} tick={{fontSize:10}} tickFormatter={v=>Number(v).toLocaleString("tr-TR",{notation:"compact"})}/><YAxis yAxisId="orders" orientation="right" width={24} allowDecimals={false} tick={{fontSize:10}}/><Tooltip formatter={(value:number,name:string)=>name==="Ciro"?money(value):value}/><Area yAxisId="revenue" type="monotone" dataKey="revenue" name="Ciro" stroke="#2563eb" fill="#2563eb" fillOpacity={0.12}/><Line yAxisId="orders" type="monotone" dataKey="orders" name="Sipariş" stroke="#0891b2" strokeWidth={2} dot={{r:2}}/></ComposedChart></ResponsiveContainer></div><p className="text-[11px] text-muted-foreground">Ciro: geçerli, onaylı sipariş tutarları. Sipariş: oluşturulan geçerli siparişler.</p></>}
   </CardContent></Card>;
 }
 function ChannelDistribution({rows,loading}:{rows:DashboardOverview["channelSessions"];loading:boolean}){
@@ -504,5 +504,5 @@ function ChannelDistribution({rows,loading}:{rows:DashboardOverview["channelSess
   </CardContent></Card>;
 }
 function StockAlerts({rows,count,loading}:{rows:DashboardOverview["lowStockProducts"];count?:number;loading:boolean}){
-  return <Card className="min-w-0 overflow-hidden"><CardHeader className="border-b p-4"><CardTitle className="flex items-center justify-between gap-2 text-base"><span className="flex items-center gap-2"><Package className="h-5 w-5"/>Stok Uyarıları</span><Badge variant="secondary">{count??"—"} ürün</Badge></CardTitle><CardDescription>Stok ≤ 5 adet veya koli adedi</CardDescription></CardHeader><CardContent className="p-3">{loading?<LoadingRows rows={3}/>:!rows?<p className="py-8 text-center text-sm text-muted-foreground">Stok verisi alınamadı.</p>:!rows.length?<p className="py-8 text-center text-sm text-muted-foreground">Düşük stoklu ürün yok.</p>:<div className="divide-y">{rows.map(row=><Link key={row.id} href={"/urunler/"+encodeURIComponent(String(row.id))} className="flex items-center gap-2 py-2 hover:bg-muted/30"><Package className="h-4 w-4 shrink-0 text-muted-foreground"/><span className="min-w-0 flex-1 text-xs"><span className="block truncate font-medium" title={row.name}>{row.name}</span><span className="text-muted-foreground">{row.sku}</span></span><Badge variant="outline" className="border-red-200 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200">{row.stock} adet</Badge></Link>)}</div>}<Link href="/urunler" className="mt-3 block text-right text-xs font-semibold text-primary">Ürünleri yönet →</Link></CardContent></Card>;
+  return <Card className="min-w-0 overflow-hidden"><CardHeader className="border-b p-4"><CardTitle className="flex items-center justify-between gap-2 text-base"><span className="flex items-center gap-2"><Package className="h-5 w-5"/>Stok Uyarıları</span><Badge variant="secondary">{count??"—"} ürün</Badge></CardTitle><CardDescription>Stok eşiği: 5 adet veya daha büyük koli adedi</CardDescription></CardHeader><CardContent className="p-3">{loading?<LoadingRows rows={3}/>:!rows?<p className="py-8 text-center text-sm text-muted-foreground">Stok verisi alınamadı.</p>:!rows.length?<p className="py-8 text-center text-sm text-muted-foreground">Düşük stoklu ürün yok.</p>:<div className="divide-y">{rows.map(row=><Link key={row.id} href={"/urunler/"+encodeURIComponent(String(row.id))} className="flex items-center gap-2 py-2 hover:bg-muted/30"><Package className="h-4 w-4 shrink-0 text-muted-foreground"/><span className="min-w-0 flex-1 text-xs"><span className="block truncate font-medium" title={row.name}>{row.name}</span><span className="text-muted-foreground">{row.sku}</span></span><Badge variant="outline" className="border-red-200 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200">{row.stock} adet</Badge></Link>)}</div>}<Link href="/urunler" className="mt-3 block text-right text-xs font-semibold text-primary">Ürünleri yönet →</Link></CardContent></Card>;
 }
