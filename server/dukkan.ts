@@ -1,3 +1,4 @@
+import {assertNewProductImageSize} from "./dukkan-image-meta";
 import {dukkanStockDocumentGapsSql,reconcileMissingInvoiceStock} from "./dukkan-stock-reconciliation";
 import {dukkanPartyProductHistorySql,dukkanPartyProductMovementsSql} from "./dukkan-party-product-history";
 import type { Express, Request, RequestHandler, Response, NextFunction } from "express";
@@ -1456,6 +1457,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       const images=p.images===undefined
         ? (Array.isArray(before.images)&&before.images.length?before.images:before.image_data?[before.image_data]:[])
         : validateDukkanImages(p.images);
+      if(p.images!==undefined)assertNewProductImageSize(images,before.images,before.image_data);
       const campaignPrice=p.campaignPrice===undefined
         ? before.campaign_price==null?null:Number(before.campaign_price)
         : p.campaignPrice;
@@ -1481,6 +1483,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     globalB2BAdmin(res);
     const productId=globalId.parse(req.params.b2bId);
     const {image}=z.object({image:z.string().min(50).max(3_000_000)}).parse(req.body);
+    assertNewProductImageSize([image]);
     const updated=await transaction(async c=>{
       const previous=await editableGlobalB2B(c,productId);
       const images=prependDukkanProductCover(image,previous.images,previous.image_data);
@@ -1667,6 +1670,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     manager(res);
     const sid=store(req),productId=id.parse(req.params.productId);
     const {image}=z.object({image:z.string().min(50).max(3_000_000)}).parse(req.body);
+    assertNewProductImageSize([image]);
     const updated=await transaction(async c=>{
       const previous=await c.query(
         "SELECT * FROM dukkan_products WHERE store_id=$1 AND id=$2 FOR UPDATE",
@@ -1704,6 +1708,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const p=productPayload.parse(req.body),sid=store(req);
     validateCampaignPrice(p.campaignPrice,p.salePrice);
     const images=validateDukkanImages(p.images);
+    assertNewProductImageSize(images);
     const created=await transaction(async c=>{
       const inserted=await c.query(
         "INSERT INTO dukkan_products(store_id,name,sku,barcode,unit,purchase_price,sale_price,brand,category,"+
@@ -1754,6 +1759,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
         throw Object.assign(new Error("Arşivlenen ürün önce arşivden çıkarılmalıdır."),{status:409});
       const images=p.images===undefined?before.rows[0].images:validateDukkanImages(p.images);
       const original=before.rows[0];
+      if(p.images!==undefined)assertNewProductImageSize(images,original.images,original.image_data);
       const campaignPrice=p.campaignPrice===undefined
         ? original.campaign_price==null?null:Number(original.campaign_price)
         : p.campaignPrice;
