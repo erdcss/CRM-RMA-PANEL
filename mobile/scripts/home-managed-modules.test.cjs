@@ -64,8 +64,8 @@ test('quick actions match reference: slim left icon, concise text and golden rig
  assert.ok(actions.includes('actionTileWidth<110?action.compactSubtitle:action.subtitle'));
  assert.ok(modules.includes("actionSubtitle:{width:'100%'"), 'caption should use full card width');
  assert.ok(!modules.includes('paddingLeft:19'), 'caption should not be indented');
- assert.ok(actions.includes('imageId={section.actionImageIds?.[action.id]}'));
- assert.ok(actions.includes('key={section.actionImageIds?.[action.id]||action.id}'));
+ assert.ok(actions.includes("imageId={(action.id==='new'?undefined:section.actionImageIds?.[action.id])}"));
+ assert.ok(actions.includes("key={(action.id==='new'?undefined:section.actionImageIds?.[action.id])||action.id}"));
  assert.ok(modules.includes('recyclingKey={imageId}'));
  assert.ok(modules.includes('onError={()=>setFailed(true)}'));
 });
@@ -76,7 +76,8 @@ test('quick actions stay in one row on every viewport with compact responsive in
  assert.ok(modules.includes("actions:{width:'100%',alignSelf:'center'"));
  assert.ok(modules.includes("flexWrap:'nowrap'"));
  assert.ok(!modules.includes('marginHorizontal:-8'));
- assert.ok(modules.includes('const actionColumns=4'));
+ assert.ok(modules.includes('const actionColumns=hasNewArrivals?5:4'));
+ assert.ok(actions.includes("action.id==='new'?onOpenNewArrivals()"));
  assert.ok(modules.includes('Math.floor((actionWidth-(actionColumns-1)*4)/actionColumns)'));
  assert.ok(actions.includes('width:actionTileWidth'));
  assert.ok(modules.includes('const compactActions=actionTileWidth<148'));
@@ -178,7 +179,7 @@ test('quick action artwork uses admin media and larger contained icon',()=>{
  assert.ok(icon.includes('priority="high"'));
  assert.ok(icon.includes('size={size}'));
  assert.ok(icon.includes('width:size,height:size'));
- assert.ok(modules.includes('imageId={section.actionImageIds?.[action.id]}'));
+ assert.ok(modules.includes("imageId={(action.id==='new'?undefined:section.actionImageIds?.[action.id])}"));
  assert.ok(api.includes('ADMIN_CONTENT_URL}/api/public/homepage/media/'));
 });
 
