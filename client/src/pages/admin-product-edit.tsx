@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { fileToCompressedDataUrl } from "@/lib/compress-image";
+import { fileToProductDataUrl } from "@/lib/compress-image";
 
 type VariantRow = {
   key: string;
@@ -130,7 +130,7 @@ export default function AdminProductEdit() {
     try {
       const room = Math.max(0, 6 - form.images.length);
       const selected = files.filter((file) => file.type.startsWith("image/")).slice(0, room);
-      const compressed = await Promise.all(selected.map(fileToCompressedDataUrl));
+      const compressed = await Promise.all(selected.map(fileToProductDataUrl));
       update("images", [...form.images, ...compressed]);
     } catch (error) {
       toast({
@@ -287,7 +287,7 @@ export default function AdminProductEdit() {
             <div className="mb-4 flex items-start justify-between gap-4">
               <div>
                 <h2 className="font-bold">Ürün Görselleri *</h2>
-                <p className="mt-1 text-sm text-muted-foreground">En az 1 görsel zorunludur. İlk görsel ana ürün görseli olarak kullanılır.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Yeni görseller tam 1600 × 1600 px (1:1) olmalıdır. İlk görsel ana ürün görselidir.</p>
               </div>
               <label>
                 <input
