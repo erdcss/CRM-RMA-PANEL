@@ -2473,6 +2473,10 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
     res.setHeader("Cache-Control", "no-store");
     if (!pool) {
       return res.json({
+        todayRevenue: null,
+        salesTrend: null,
+        channelSessions: null,
+        lowStockProducts: null,
         sessionUsers: 0,
         liveUsers: 0,
         liveWebUsers: 0,
@@ -2505,6 +2509,9 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
         support,
         lowStock,
         todayRevenue,
+        salesTrend,
+        channelSessions,
+        lowStockProducts,
         topSearches,
         topViewedProducts,
       ] = await Promise.all([
@@ -2621,6 +2628,37 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
             AND created_at <= NOW()
         `),
         pool.query(`
+          WITH days AS (
+            SELECT generate_series((NOW() AT TIME ZONE 'Europe/Istanbul')::date - 6,
+              (NOW() AT TIME ZONE 'Europe/Istanbul')::date, INTERVAL '1 day')::date AS day
+          ), daily AS (
+            SELECT (created_at AT TIME ZONE 'Europe/Istanbul')::date AS day,
+              COUNT(*) FILTER (WHERE ${LIVE_PLACED_B2B_ORDER_SQL})::int AS orders,
+              COALESCE(SUM(total_amount) FILTER (WHERE ${LIVE_PAID_B2B_ORDER_SQL}),0)::numeric AS revenue
+            FROM b2b_orders
+            WHERE created_at >= (((NOW() AT TIME ZONE 'Europe/Istanbul')::date - 6)::timestamp AT TIME ZONE 'Europe/Istanbul')
+              AND created_at <= NOW()
+            GROUP BY 1
+          )
+          SELECT to_char(days.day,'YYYY-MM-DD') AS date, COALESCE(daily.orders,0) AS orders,
+            COALESCE(daily.revenue,0) AS revenue FROM days LEFT JOIN daily USING(day) ORDER BY days.day
+        `),
+        pool.query(`
+          SELECT CASE WHEN event_value='mobile' THEN 'app' ELSE 'web' END AS channel, COUNT(*)::int AS count
+          FROM (
+            SELECT DISTINCT ON (visitor_id) visitor_id,event_value
+            FROM analytics_events WHERE event_type IN ('session','heartbeat')
+              AND created_at >= ((NOW() AT TIME ZONE 'Europe/Istanbul')::date::timestamp AT TIME ZONE 'Europe/Istanbul')
+              AND created_at <= NOW() AND visitor_id IS NOT NULL
+            ORDER BY visitor_id,created_at DESC
+          ) latest GROUP BY 1
+        `),
+        pool.query(`
+          SELECT id,name,sku,stock,units_per_box FROM b2b_products
+          WHERE is_active=TRUE AND stock<=GREATEST(5,units_per_box)
+          ORDER BY stock ASC,id ASC LIMIT 5
+        `),
+        pool.query(`
           SELECT event_value AS query, COUNT(*)::int AS count
           FROM analytics_events
           WHERE event_type = 'search'
@@ -2660,6 +2698,9 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
         openSupport: Number(support.rows[0]?.count || 0),
         lowStock: Number(lowStock.rows[0]?.count || 0),
         todayRevenue: Number(todayRevenue.rows[0]?.amount || 0),
+        salesTrend: salesTrend.rows.map(row=>({date:row.date,orders:Number(row.orders),revenue:Number(row.revenue)})),
+        channelSessions: channelSessions.rows.map(row=>({channel:row.channel,count:Number(row.count)})),
+        lowStockProducts: lowStockProducts.rows,
         recentOrders: recentOrders.rows,
         recentApprovedOrders: recentApprovedOrders.rows,
         recentReturns: recentReturns.rows,
