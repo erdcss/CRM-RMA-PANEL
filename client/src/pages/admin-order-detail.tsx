@@ -482,7 +482,9 @@ function printA5Order(order: any, logo: string) {
 <meta charset="utf-8" />
 <title>${escapeHtml(String(order.order_number || "Sipariş"))}</title>
 <style>
-  @page { size: A5 portrait; margin: 10mm; }
+  /* Suppress browser-generated URL and page numbers; preserve document spacing. */
+  @page { size: A5 portrait; margin: 0; }
+  .print-content { padding: 10mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 10.5pt; }
   header { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; border-bottom:2px solid #111; padding-bottom:8px; margin-bottom:12px; }
@@ -500,6 +502,7 @@ function printA5Order(order: any, logo: string) {
 </style>
 </head>
 <body>
+<main class="print-content">
 <header>
   <div>
     ${logo ? `<img class="logo" src="${escapeHtml(logo)}" alt="Çalışkan B2B" />` : `<strong>ÇALIŞKAN B2B</strong>`}
@@ -541,6 +544,7 @@ function printA5Order(order: any, logo: string) {
 
 <div class="total">Toplam: ${escapeHtml(money(Number(order.total_amount || 0)))}</div>
 <div class="footer">Sipariş hazırlık çıktısı · Çalışkan B2B</div>
+</main>
 <script>window.onload=()=>setTimeout(()=>window.print(),250);</script>
 </body>
 </html>`);
