@@ -542,7 +542,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     if(!storeId||busy||!isWriter||section!=="sales"||editingInvoiceId)return;
     setBusy(true);setError("");setNotice("");
     try{
-      const payload={partyId:draft.partyId?Number(draft.partyId):null,partyHint:"",date:draft.date||null,shippingType:draft.shippingType||"",lines:lines.filter(l=>l.productId).map(l=>({productId:Number(l.productId),sourceLabel:String(products.find(p=>String(p.id)===l.productId)?.name||""),quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),taxRate:Number(l.taxRate)}))};
+      const payload={partyId:draft.partyId?Number(draft.partyId):null,partyHint:"",date:draft.date||null,shippingType:draft.shippingType||"",lines:lines.filter(l=>l.productId||Number(l.unitPrice||0)!==0||Number(l.quantity||1)!==1).map(l=>({productId:l.productId?Number(l.productId):null,sourceLabel:String(products.find(p=>String(p.id)===l.productId)?.name||""),quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),taxRate:Number(l.taxRate)}))};
       if(draft.kind&&draft.kind!=="sale")throw Error("Taslak kaydı satış faturaları için kullanılabilir.");
       await api(base+"/sales-drafts",{method:"POST",body:JSON.stringify(payload)});
       setShowForm(false);setDraft({});setLines([{...NEW_LINE}]);

@@ -107,8 +107,21 @@ export async function seedRequestedSalesDraft(db:Pool){
   await c.query("BEGIN");
   const source="requested-sales-draft-20261209-082054";
   await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",[source]);
-  const prior=(await c.query("SELECT id,status FROM dukkan_sales_drafts WHERE source_key=$1",[source])).rows[0];
-  if(prior){await c.query("COMMIT");return {result:"already_saved",id:prior.id,status:prior.status};}
+  const prior=(await c.query("SELECT id,status,store_id,party_id,revision FROM dukkan_sales_drafts WHERE source_key=$1 FOR UPDATE",[source])).rows[0];
+  if(prior){
+   if(prior.status==="draft"&&prior.party_id===null&&Number(prior.revision)===0){
+    // Accept a complete name as a separate phrase in an existing customer card
+    // (e.g. a company suffix); never fuzzy-match or create a second customer.
+    const all=(await c.query("SELECT id,name FROM dukkan_parties WHERE store_id=$1 AND type IN ('customer','both')",[prior.store_id])).rows;
+    const matches=all.filter(p=>["cuma akbulut","cuma akabulut"].some(name=>(" "+normalize(p.name)+" ").includes(" "+name+" ")));
+    if(matches.length===1){
+     await c.query("UPDATE dukkan_sales_drafts SET party_id=$2,updated_at=NOW() WHERE id=$1 AND party_id IS NULL AND revision=0 AND status='draft'",[prior.id,matches[0].id]);
+     await c.query("COMMIT");return {result:"saved_party_link",id:prior.id,partyMatched:true};
+    }
+    await c.query("COMMIT");return {result:"saved_party_pending",id:prior.id,partyMatched:false,customerMatches:matches.length};
+   }
+   await c.query("COMMIT");return {result:"already_saved",id:prior.id,status:prior.status,partyMatched:prior.party_id!==null};
+  }
   const stores=(await c.query("SELECT id,name FROM dukkan_stores")).rows.filter(s=>normalize(s.name)==="caliskan group");
   if(stores.length!==1){await c.query("COMMIT");return {result:"store_not_unique",matches:stores.length};}
   const sid=stores[0].id;
