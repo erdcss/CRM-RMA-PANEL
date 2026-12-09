@@ -21,6 +21,7 @@ import {DukkanProductToolbar} from "@/components/dukkan-product-toolbar";
 import {DukkanProductCategories,categoryKey} from "@/components/dukkan-product-categories";
 import {DukkanProductThumbnailDrop} from "@/components/dukkan-product-thumbnail-drop";
 import {DukkanStockWorkspace,type StockProduct} from "@/components/dukkan-stock-workspace";
+import {DukkanDailyReports} from "@/components/dukkan-daily-reports";
 import {DukkanTodayActivity} from "@/components/dukkan-today-activity";
 import { DukkanCariSearchPicker } from "@/components/dukkan-cari-search-picker";
 import {DukkanInvoicePicker} from "@/components/dukkan-invoice-picker";
@@ -267,7 +268,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
       const resource:Record<Section,string|null>={
         overview:"invoices",sales:"invoices","sales-drafts":null,purchases:"invoices",products:null,stock:null,
         orders:"orders",instruments:"instruments",banks:"bank-movements",
-        parties:"parties",suppliers:"parties",reports:"cari-movements",settings:null
+        parties:"parties",suppliers:"parties",reports:null,settings:null
       };
       // All visible resources load in parallel. Unrelated heavy product, bank and
       // cari queries are not awaited when entering another module.
@@ -967,6 +968,8 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                <ArrowUpRight size={16} className="text-slate-300 group-hover:text-sky-600"/>
               </button>)}
            </div>}
+          {section==="reports"&&canAccount&&<DukkanDailyReports key={storeId} base={base} storeName={String(currentStore?.name||"")} refresh={refresh}/>}
+          {section==="reports"&&canAccount&&<h2 className="mb-3 text-sm font-bold text-slate-600">Genel durum · Tüm dönemler / Güncel bakiyeler</h2>}
           {canAccount&&(section==="overview"||section==="reports")&&<div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
             {[
               ["Net Satış",currency(report?.sales)],["Net Alış",currency(report?.purchases)],
@@ -1040,7 +1043,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
             </div>
           </div>}
           {section==="orders"&&isAdmin&&currentStore&&<div className={softCard+" mb-5"}><AdminOrders storeId={storeId} onInvoiceCreated={()=>{setRefresh(v=>v+1);goModule("sales");}}/></div>}
-          {section==="sales-drafts"?<DukkanSalesDrafts key={storeId} storeId={storeId} canWrite={isWriter} refresh={refresh} onNew={()=>navigate("/dukkan?tab=sales&storeId="+encodeURIComponent(storeId)+"&create=sale")} onPosted={()=>{setRefresh(v=>v+1);goModule("sales");}}/>:section==="products"&&showCategories&&!standaloneProductCreate?<DukkanProductCategories key={storeId} canPublishWeb={isAdmin} rows={categoryRows} loading={categoryDataStore!==storeId} onAll={()=>{goModule("products");setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}} onSelect={(key,name)=>{goModule("products",storeId,{key,name});setSelectedProductIds(new Set());setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}}/>:section!=="settings"&&<div className={softCard}>
+          {section==="sales-drafts"?<DukkanSalesDrafts key={storeId} storeId={storeId} canWrite={isWriter} refresh={refresh} onNew={()=>navigate("/dukkan?tab=sales&storeId="+encodeURIComponent(storeId)+"&create=sale")} onPosted={()=>{setRefresh(v=>v+1);goModule("sales");}}/>:section==="products"&&showCategories&&!standaloneProductCreate?<DukkanProductCategories key={storeId} canPublishWeb={isAdmin} rows={categoryRows} loading={categoryDataStore!==storeId} onAll={()=>{goModule("products");setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}} onSelect={(key,name)=>{goModule("products",storeId,{key,name});setSelectedProductIds(new Set());setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}}/>:section!=="settings"&&section!=="reports"&&<div className={softCard}>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#277ab5]">YÖNETİM MODÜLÜ</span>

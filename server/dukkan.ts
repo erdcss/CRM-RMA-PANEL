@@ -15,6 +15,7 @@ import type { PoolClient } from "pg";
 import { backfillExistingDukkanProducts, ensureDukkanB2BBridge, importAllB2BToDukkan, syncDukkanToB2B, unpublishDukkanProduct, validateDukkanImages } from "./dukkan-b2b-sync";
 import { notifyMetaCatalogChange } from "./meta-catalog-sync";
 import { dukkanStockTotalsSql, dukkanStockHistorySql } from "./dukkan-stock-ledger";
+import {dukkanDailyCariSql,isDailyReportDate} from "./dukkan-daily-reports";
 import {dukkanTodaySql} from "./dukkan-today-activity";
 import {createManualStockMovement,changeManualStockMovement} from "./dukkan-stock-adjustments";
 import {seedRequestedLorenzoKurutmalik} from "./dukkan-lorenzo-import";
@@ -709,6 +710,17 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const result=await db.query(dukkanTodaySql,[sid,100,(page-1)*100]);
     res.setHeader("Cache-Control","private, no-store");
     res.json({entries:result.rows.map(({total_count,...row})=>row),total:Number(result.rows[0]?.total_count||0),page});
+  }));
+  // Daily ledger report: local accounting day, full-day totals, paginated detail.
+  app.get("/api/dukkan/stores/:storeId/report/daily-cari",safe(async(req,res)=>{
+    if(res.locals.dukkanRole==="cashier")deny("Rapor yetkisi gerekiyor");
+    const date=z.string().refine(isDailyReportDate,"Geçerli rapor tarihi seçin.").optional().parse(req.query.date);
+    const page=z.coerce.number().int().min(1).max(100000).default(1).parse(req.query.page);
+    const db=await ready();
+    const result=await db.query(dukkanDailyCariSql,[store(req),date||null,100,(page-1)*100]);
+    const row=result.rows[0];
+    res.setHeader("Cache-Control","private, no-store");
+    res.json({...row,total:Number(row.total),page,pageSize:100});
   }));
   // Period report: uncapped posted documents and non-duplicated archive evidence.
   app.get("/api/dukkan/stores/:storeId/report/period",safe(async(req,res)=>{
