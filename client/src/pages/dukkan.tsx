@@ -156,7 +156,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const [editingLoading,setEditingLoading]=useState(false);
   const [banks,setBanks]=useState<Entry[]>([]);
   const [report,setReport]=useState<Entry|null>(null);
-  const [draft,setDraft]=useState<Record<string,string>>({});
+  const [draft,setDraft]=useState<Record<string,string>>(()=>standaloneSalesCreate?{date:purchaseInvoiceNow().date}:{});
   const [newProductMarkup,setNewProductMarkup]=useState<DukkanMarkupChoice>(null);
   const [newProductCampaignEnabled,setNewProductCampaignEnabled]=useState(false);
   const [newProductCustomMarkup,setNewProductCustomMarkup]=useState("");
@@ -332,11 +332,11 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     return()=>{ requestVersion.current++; };
   },[load,refresh]);
   useEffect(()=>{
-    const context=storeId+":"+section;
+    const context=storeId+":"+section+(section==="sales"&&standaloneSalesCreate?":create":"");
     // React StrictMode may re-run mount effects: preserve restored filters on the second run.
     if(lastCariContext.current===context)return;
     lastCariContext.current=context;
-    setDraft({});setNewProductMarkup(null);setNewProductCustomMarkup("");setLines([{...NEW_LINE}]);
+    setDraft(section==="sales"&&standaloneSalesCreate?{date:purchaseInvoiceNow().date}:{});setNewProductMarkup(null);setNewProductCustomMarkup("");setLines([{...NEW_LINE}]);
     setShowForm((standaloneSalesCreate&&section==="sales")||(standaloneProductCreate&&section==="products"));
     setCreatedInvoiceNumber(null);setCreatedProductName(null);
     setEditingProductId(null);setEditingCatalogId(null);setEditingPartyId(null);
@@ -358,7 +358,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     setProductImages([]);setPublishToB2B(false);
     setSavedProductSnapshot(null);setShowProductCopyDialog(false);setCopyProductImages(false);
     setDraggingProductImages(false);productImageDragDepth.current=0;
-  },[section,storeId]);
+  },[section,storeId,standaloneSalesCreate]);
   const pendingScroll=useRef<number|null>(null);
   useEffect(()=>{
     if(embeddedProductCreate)return;
@@ -474,7 +474,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
         {key:"phone",label:"Telefon"},{key:"email",label:"E-posta"},{key:"specialCode",label:"Özel Kod"}
       ];
       case "stock":return [product,{key:"delta",label:"Stok Değişimi (+/-)",type:"number",required:true},{key:"note",label:"Açıklama"}];
-      case "sales":case "purchases":return [party,{key:"date",label:"Fatura Tarihi",type:"date",required:section==="purchases"},...(section==="purchases"?[{key:"time",label:"Fatura Saati",type:"time" as const}]:[]),{key:"kind",label:"İşlem Türü",type:"select",options:section==="sales"?(cashier?[{value:"sale",label:"Satış faturası"}]:[{value:"sale",label:"Satış faturası"},{value:"sale_return",label:"Satış iadesi"}]):[{value:"purchase",label:"Alış faturası"},{value:"purchase_return",label:"Alış iadesi"}]}];
+      case "sales":case "purchases":return [party,{key:"date",label:"Fatura Tarihi",type:"date",required:true},...(section==="purchases"?[{key:"time",label:"Fatura Saati",type:"time" as const}]:[]),{key:"kind",label:"İşlem Türü",type:"select",options:section==="sales"?(cashier?[{value:"sale",label:"Satış faturası"}]:[{value:"sale",label:"Satış faturası"},{value:"sale_return",label:"Satış iadesi"}]):[{value:"purchase",label:"Alış faturası"},{value:"purchase_return",label:"Alış iadesi"}]}];
       case "orders":return [party,{key:"number",label:"Sipariş Numarası",required:true},{key:"kind",label:"Sipariş Tipi",type:"select",options:cashier?[{value:"sale",label:"Müşteri siparişi"}]:[{value:"sale",label:"Müşteri siparişi"},{value:"purchase",label:"Tedarikçi siparişi"}]}];
       case "instruments":return [party,{key:"kind",label:"Tür",type:"select",options:[{value:"cheque",label:"Çek"},{value:"promissory",label:"Senet"}]},{key:"direction",label:"Yön",type:"select",options:[{value:"received",label:"Alınan"},{value:"issued",label:"Verilen"}]},{key:"number",label:"Belge Numarası",required:true},{key:"amount",label:"Tutar (TL)",type:"number",required:true},{key:"dueDate",label:"Vade",type:"date",required:true},{key:"note",label:"Açıklama"}];
       case "banks":return [bank,{key:"type",label:"İşlem",type:"select",options:[{value:"deposit",label:"Para girişi"},{value:"withdrawal",label:"Para çıkışı"}]},{key:"amount",label:"Tutar (TL)",type:"number",required:true},{key:"note",label:"Açıklama"}];
@@ -500,7 +500,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
         "&from=parties");
       return;
     }
-    if(section==="sales")data.kind=["sale","sale_return"].includes(data.kind)?data.kind:"sale";
+    if(section==="sales"){data.kind=["sale","sale_return"].includes(data.kind)?data.kind:"sale";data.date=data.date||purchaseInvoiceNow().date;}
     if(section==="purchases"){
       data.kind=["purchase","purchase_return"].includes(data.kind)?data.kind:"purchase";
       const now=purchaseInvoiceNow();
@@ -547,7 +547,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     if(!storeId||busy||!isWriter||section!=="sales"||editingInvoiceId)return;
     setBusy(true);setError("");setNotice("");
     try{
-      const payload={partyId:draft.partyId?Number(draft.partyId):null,partyHint:"",date:draft.date||null,shippingType:draft.shippingType||"",packageCount:draft.shippingType&&draft.packageCount?Number(draft.packageCount):null,lines:lines.filter(l=>l.productId||Number(l.unitPrice||0)!==0||Number(l.quantity||1)!==1).map(l=>({productId:l.productId?Number(l.productId):null,sourceLabel:String(products.find(p=>String(p.id)===l.productId)?.name||""),quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),taxRate:Number(l.taxRate)}))};
+      const payload={partyId:draft.partyId?Number(draft.partyId):null,partyHint:"",date:draft.date||purchaseInvoiceNow().date,shippingType:draft.shippingType||"",packageCount:draft.shippingType&&draft.packageCount?Number(draft.packageCount):null,lines:lines.filter(l=>l.productId||Number(l.unitPrice||0)!==0||Number(l.quantity||1)!==1).map(l=>({productId:l.productId?Number(l.productId):null,sourceLabel:String(products.find(p=>String(p.id)===l.productId)?.name||""),quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),taxRate:Number(l.taxRate)}))};
       if(draft.kind&&draft.kind!=="sale")throw Error("Taslak kaydı satış faturaları için kullanılabilir.");
       await api(base+"/sales-drafts",{method:"POST",body:JSON.stringify(payload)});
       setShowForm(false);setDraft({});setLines([{...NEW_LINE}]);
@@ -568,6 +568,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
         if(lines.some(l=>!products.some(p=>String(p.id)===l.productId)))throw new Error("Her fatura kalemi için listeden ürün seçin.");
         body.packageCount=body.shippingType&&body.packageCount?Number(body.packageCount):null;
         path="/invoices";body.kind=body.kind||(section==="sales"?"sale":"purchase");
+        if(section==="sales"&&!editingInvoiceId)body.date=body.date||purchaseInvoiceNow().date;
         if(section==="purchases"){body.date=body.date||purchaseInvoiceNow().date;if(!body.time)delete body.time;}
         if(section==="sales"&&editingInvoiceId)body.expectedRevision=editingInvoiceRevision;
         else body.requestKey=globalThis.crypto.randomUUID();
@@ -1112,7 +1113,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                </div>
                <p className="mt-3 text-sm text-emerald-800">Fatura No: <strong>{createdInvoiceNumber}</strong> · Fatura kayıtlarınız merkezi veritabanına işlendi.</p>
                <div className="mt-5 flex flex-wrap gap-3">
-                 <button type="button" onClick={()=>{setCreatedInvoiceNumber(null);setShowForm(true);setDraft({});setLines([{...NEW_LINE}]);}}
+                 <button type="button" onClick={()=>{setCreatedInvoiceNumber(null);setShowForm(true);setDraft({date:purchaseInvoiceNow().date});setLines([{...NEW_LINE}]);}}
                    className={buttonClass+" inline-flex items-center gap-2"}><Plus size={16}/> Başka Fatura Oluştur</button>
                  <a href={"/dukkan?tab=sales&storeId="+encodeURIComponent(storeId)}
                    className="inline-flex items-center rounded-xl border border-emerald-200 bg-white px-4 py-2 text-sm font-bold text-emerald-900 hover:bg-emerald-100">
@@ -1195,7 +1196,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                      min={f.key==="stock"?"0":undefined}
                      step={f.key==="stock"?"0.001":f.type==="number"?"any":undefined}
                      placeholder={f.key==="stock"?"0":undefined}
-                     required={f.required} value={draft[f.key]||""} onChange={e=>put(f.key,e.target.value)}/>}
+                     required={f.required} value={draft[f.key]??(section==="sales"&&f.key==="date"&&!editingInvoiceId?purchaseInvoiceNow().date:"")} onChange={e=>put(f.key,e.target.value)}/>}
                   </label>}
                   {section==="products"&&f.key==="salePrice"&&
                      <DukkanCampaignPriceControl salePrice={draft.salePrice||""}
