@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import {useBranding} from "@/hooks/use-branding";
 import {Barcode,Printer,Truck,X,Download} from "lucide-react";
 
 const standard=["Kargo","Ambar","Nakliye"];
@@ -34,7 +35,59 @@ export function shippingBarcode(value:string){
   return {width:x+10,bars};
 }
 const PAPER_WIDTH=100, PAPER_HEIGHT=150;
-function labelCanvas(label:Label){
+type ThermalLogo={canvas:HTMLCanvasElement;preview:string};
+/** Use the published B2B brand asset, not a second or hard-coded logo.
+ * Prepare it in printer dots and monochrome so coloured marks stay visible.
+ */
+async function loadThermalLogo(sources:string[],signal:AbortSignal):Promise<ThermalLogo|null>{
+  for(const source of sources){
+    if(signal.aborted)return null;
+    try{
+      const url=new URL(source,window.location.origin);
+      if(url.origin!==window.location.origin)continue;
+      const response=await fetch(url.toString(),{credentials:"include",signal});
+      if(!response.ok||!response.headers.get("content-type")?.startsWith("image/"))continue;
+      const blob=await response.blob(),objectUrl=URL.createObjectURL(blob);
+      try{
+        const img=new Image();img.src=objectUrl;await img.decode();
+        if(!img.naturalWidth||!img.naturalHeight)continue;
+        // Bound decoding work and preserve the original aspect ratio.
+        const factor=Math.min(1,768/img.naturalWidth,768/img.naturalHeight);
+        const raster=document.createElement("canvas");
+        raster.width=Math.max(1,Math.round(img.naturalWidth*factor));raster.height=Math.max(1,Math.round(img.naturalHeight*factor));
+        const rc=raster.getContext("2d");if(!rc)continue;
+        rc.drawImage(img,0,0,raster.width,raster.height);
+        const data=rc.getImageData(0,0,raster.width,raster.height);
+        let visible=0,light=0,transparent=0;
+        for(let i=0;i<data.data.length;i+=4){
+          const a=data.data[i+3];if(a<32){transparent++;continue;}
+          visible++;if(Math.min(data.data[i],data.data[i+1],data.data[i+2])>230)light++;
+        }
+        // White artwork on transparency needs a dark silhouette on white paper.
+        const invertLight=transparent>raster.width*raster.height*0.1&&visible>0&&light/visible>0.85;
+        let x0=raster.width,y0=raster.height,x1=-1,y1=-1;
+        for(let y=0;y<raster.height;y++)for(let x=0;x<raster.width;x++){
+          const i=(y*raster.width+x)*4,a=data.data[i+3];
+          const min=Math.min(data.data[i],data.data[i+1],data.data[i+2]);
+          const dark=a>=80&&(invertLight||min<225);
+          const tone=dark?0:255;data.data[i]=data.data[i+1]=data.data[i+2]=tone;data.data[i+3]=255;
+          if(dark){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}
+        }
+        if(x1<x0||y1<y0)continue;
+        rc.putImageData(data,0,0);
+        const sw=x1-x0+1,sh=y1-y0+1,scale=Math.min(510/sw,53/sh);
+        const canvas=document.createElement("canvas");
+        canvas.width=Math.max(1,Math.round(sw*scale));canvas.height=Math.max(1,Math.round(sh*scale));
+        const ctx=canvas.getContext("2d");if(!ctx)continue;
+        ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(raster,x0,y0,sw,sh,0,0,canvas.width,canvas.height);
+        return {canvas,preview:canvas.toDataURL("image/png")};
+      }finally{URL.revokeObjectURL(objectUrl);}
+    }catch{if(signal.aborted)return null;}
+  }
+  return null;
+}
+function labelCanvas(label:Label,logo:ThermalLogo|null){
   // GC420t: 8 dots/mm (203 dpi). The 94 x 141 mm printable inset
   // is exactly 752 x 1128 dots, avoiding a 305-to-203 dpi resample.
   const canvas=document.createElement("canvas");canvas.width=1128;canvas.height=752;
@@ -59,7 +112,16 @@ function labelCanvas(label:Label){
     }
     return lines;
   };
-  text("SEVKİYAT ETİKETİ",48,96,48,true,900);
+  // Header is separate from the freight contact on the right.
+  if(logo){
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);
+    ctx.drawImage(logo.canvas,30,5);
+    ctx.restore();
+    text("SEVKİYAT ETİKETİ",48,124,32,true,850);
+  }else{
+    text("ÇALIŞKAN B2B",48,60,44,true,850);
+    text("SEVKİYAT ETİKETİ",48,118,32,true,850);
+  }
   ctx.textAlign="right";
   const freightName=label.freightName?.trim()||"",freightPhone=label.freightPhone?.trim()||"";
   if(freightName||freightPhone){
@@ -103,8 +165,8 @@ function labelCanvas(label:Label){
   out.translate(rotated.width,0);out.rotate(Math.PI/2);out.drawImage(canvas,0,0);
   return rotated;
 }
-async function downloadLabel(label:Label){
-  const canvas=labelCanvas(label),width=PAPER_WIDTH,height=PAPER_HEIGHT;
+async function downloadLabel(label:Label,logo:ThermalLogo|null){
+  const canvas=labelCanvas(label,logo),width=PAPER_WIDTH,height=PAPER_HEIGHT;
   const {jsPDF}=await import("jspdf");
   const pdf=new jsPDF({orientation:"portrait",unit:"mm",format:[width,height],compress:true});
   pdf.addImage(canvas.toDataURL("image/png"),"PNG",3,4.5,94,141);
@@ -112,8 +174,8 @@ async function downloadLabel(label:Label){
   pdf.save("Sevkiyat-"+label.invoiceNo+"-150x100.pdf");
 }
 type DesktopLabelBridge={printShippingLabel:(png:string)=>Promise<{ok:boolean;error?:string}>};
-async function printLabel(label:Label){
-  const canvas=labelCanvas(label),png=canvas.toDataURL("image/png");
+async function printLabel(label:Label,logo:ThermalLogo|null){
+  const canvas=labelCanvas(label,logo),png=canvas.toDataURL("image/png");
   const desktop=(window as Window&{caliskanDukkan?:DesktopLabelBridge}).caliskanDukkan;
   if(desktop?.printShippingLabel){
     let result=await desktop.printShippingLabel(png);
@@ -145,6 +207,18 @@ async function printLabel(label:Label){
 }
 export function DukkanShippingLabelDialog({base,invoiceId,onClose}:{base:string;invoiceId:string;onClose:()=>void}){
   const [label,setLabel]=useState<Label|null>(null),[error,setError]=useState("");
+  const {data:branding}=useBranding();
+  const logoUrl=branding?.b2b_logo||"";
+  const [logo,setLogo]=useState<ThermalLogo|null>(null),[logoLoading,setLogoLoading]=useState(true);
+  useEffect(()=>{
+    const ctl=new AbortController();setLogoLoading(true);setLogo(null);
+    const timeout=window.setTimeout(()=>{ctl.abort();setLogoLoading(false);},8000);
+    const sources=Array.from(new Set([logoUrl,"/api/public/branding-asset/b2b_logo","/api/public/branding-asset/b2b_mobile_logo"].filter(Boolean)));
+    void loadThermalLogo(sources,ctl.signal).then(result=>{
+      if(!ctl.signal.aborted){setLogo(result);setLogoLoading(false);}
+    }).finally(()=>window.clearTimeout(timeout));
+    return()=>{ctl.abort();window.clearTimeout(timeout);};
+  },[logoUrl]);
   const [printError,setPrintError]=useState(""),[pdfBusy,setPdfBusy]=useState(false),[printBusy,setPrintBusy]=useState(false);
   useEffect(()=>{let active=true;setLabel(null);setError("");fetch(base+"/invoices/"+encodeURIComponent(invoiceId)+"/shipping-label",{credentials:"include",cache:"no-store"}).then(async r=>{const data=await r.json();if(!r.ok)throw Error(data.error||"Etiket yüklenemedi.");if(active)setLabel(data);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[base,invoiceId]);
   const barcode=useMemo(()=>{try{return label?shippingBarcode(label.invoiceNo):null;}catch{return null;}},[label?.invoiceNo]);
@@ -156,6 +230,18 @@ export function DukkanShippingLabelDialog({base,invoiceId,onClose}:{base:string;
       <div className="min-h-0 flex-1 overflow-y-auto p-4">{error?<p role="alert" className="text-red-700">{error}</p>:!label?<p>Etiket hazırlanıyor...</p>:<>
         <p className="mb-3 text-sm font-bold">{label.shippingType} · Fatura {label.invoiceNo}</p>
         <p className="mb-3 text-xs text-slate-600">100 mm rulo genişliği × 150 mm ilerleme · 203 DPI · Tek sayfa · Siyah-beyaz</p>
+        <div className="mb-3 flex items-start justify-between gap-3 rounded-xl border bg-white p-3" aria-label="Etiket üst alanı ön izlemesi">
+          <div className="min-w-0 flex-1 text-black">
+            {logoLoading?<p className="text-xs text-slate-500">Logo yükleniyor...</p>:logo?<img src={logo.preview} alt="Çalışkan B2B" className="h-10 max-w-full object-contain object-left"/>:<strong className="text-sm">ÇALIŞKAN B2B</strong>}
+            <p className="mt-1 text-xs font-bold">SEVKİYAT ETİKETİ</p>
+          </div>
+          <div className="min-w-0 max-w-[48%] break-words text-right text-xs font-bold text-black">
+            <p>Gönderim: {label.shippingType}</p>
+            {label.freightName?.trim()&&<p>Ambar: {label.freightName}</p>}
+            {label.freightPhone?.trim()&&<p>Tel: {label.freightPhone}</p>}
+          </div>
+        </div>
+        {!logoLoading&&!logo&&<p className="mb-3 text-xs text-amber-800">Logo yüklenemedi; etikette ÇALIŞKAN B2B yazısı kullanılacak.</p>}
         <div className="grid gap-3 sm:grid-cols-2">{(["sender","receiver"] as const).map(side=><section key={side} className="space-y-2 rounded-xl border p-3"><h3 className="font-bold">{side==="sender"?"Gönderen firma":"Alıcı firma"}</h3>{(["name","contact","address","phone"] as const).map(key=><label key={key} className="block text-xs font-semibold">{{name:"Firma adı",contact:"Yetkili kişi",address:"Adres",phone:"Telefon"}[key]}{key==="address"?<textarea className={field} rows={3} maxLength={250} value={label[side][key]||""} onChange={e=>update(side,key,e.target.value)}/>:<input className={field} maxLength={key==="name"?140:key==="phone"?45:80} value={label[side][key]||""} onChange={e=>update(side,key,e.target.value)}/>}</label>)}</section>)}</div>
         <section className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
           <h3 className="mb-2 flex items-center gap-2 text-sm font-bold"><Truck size={16}/> Ambar bilgileri</h3>
@@ -171,7 +257,7 @@ export function DukkanShippingLabelDialog({base,invoiceId,onClose}:{base:string;
         {printError&&<p role="alert" className="mt-3 text-sm text-red-700">{printError}</p>}
         <p className="mt-3 text-xs text-slate-500">Bu ekrandaki düzeltmeler sadece etikete yansır. Barkod kargo firması takip numarası değildir.</p>
       </>}</div>
-      <div className="flex justify-end gap-2 border-t p-3"><Dialog.Close asChild><button type="button" className="rounded-xl border px-4 py-2 text-sm">Kapat</button></Dialog.Close><button type="button" disabled={printBusy||!label||!barcode||!label.sender.name.trim()||!label.receiver.name.trim()} onClick={async()=>{if(!label)return;setPrintBusy(true);setPrintError("");try{await printLabel(label);}catch(e){setPrintError((e as Error).message);}finally{setPrintBusy(false);}}} className="flex items-center gap-2 rounded-xl bg-[#123d70] px-4 py-2 text-sm font-bold text-white disabled:opacity-40"><Printer size={17}/>{printBusy?"Yazdırılıyor...":"Yazdır"}</button><button type="button" disabled={pdfBusy||!label||!barcode||!label.sender.name.trim()||!label.receiver.name.trim()} onClick={async()=>{if(!label)return;setPdfBusy(true);setPrintError("");try{await downloadLabel(label);}catch(e){setPrintError((e as Error).message);}finally{setPdfBusy(false);}}} className="flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-bold disabled:opacity-40"><Download size={17}/>{pdfBusy?"Hazırlanıyor...":"Tek Sayfa PDF"}</button></div>
+      <div className="flex justify-end gap-2 border-t p-3"><Dialog.Close asChild><button type="button" className="rounded-xl border px-4 py-2 text-sm">Kapat</button></Dialog.Close><button type="button" disabled={logoLoading||printBusy||!label||!barcode||!label.sender.name.trim()||!label.receiver.name.trim()} onClick={async()=>{if(!label)return;setPrintBusy(true);setPrintError("");try{await printLabel(label,logo);}catch(e){setPrintError((e as Error).message);}finally{setPrintBusy(false);}}} className="flex items-center gap-2 rounded-xl bg-[#123d70] px-4 py-2 text-sm font-bold text-white disabled:opacity-40"><Printer size={17}/>{printBusy?"Yazdırılıyor...":"Yazdır"}</button><button type="button" disabled={logoLoading||pdfBusy||!label||!barcode||!label.sender.name.trim()||!label.receiver.name.trim()} onClick={async()=>{if(!label)return;setPdfBusy(true);setPrintError("");try{await downloadLabel(label,logo);}catch(e){setPrintError((e as Error).message);}finally{setPdfBusy(false);}}} className="flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-bold disabled:opacity-40"><Download size={17}/>{pdfBusy?"Hazırlanıyor...":"Tek Sayfa PDF"}</button></div>
     </Dialog.Content>
   </Dialog.Portal></Dialog.Root>;
 }
