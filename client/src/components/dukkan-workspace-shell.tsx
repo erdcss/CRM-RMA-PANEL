@@ -1,8 +1,9 @@
 import {Activity, ArrowLeft, ArrowUpRight, BarChart3, Boxes, Building2, ChevronDown, ChevronRight, FolderTree, Clock3, FileText, Landmark, LayoutDashboard, LockKeyhole, Package, Plus, ReceiptText, RefreshCw, Settings2, ShieldCheck, Store, Users, Wallet, Truck} from "lucide-react";
 import type {ReactNode} from "react";
+import {AnimatePresence,motion,useReducedMotion} from "framer-motion";
 import {tryGoBack} from "@/lib/navigation-history";
 
-export type DukkanSection="overview"|"sales"|"purchases"|"products"|"stock"|"orders"|"instruments"|"banks"|"parties"|"suppliers"|"reports"|"settings";
+export type DukkanSection="overview"|"sales"|"sales-drafts"|"purchases"|"products"|"stock"|"orders"|"instruments"|"banks"|"parties"|"suppliers"|"reports"|"settings";
 const sections:Array<{key:DukkanSection;label:string;icon:typeof Store}>=[
  {key:"overview",label:"Genel Bakış",icon:LayoutDashboard},
  {key:"sales",label:"Satış Faturaları",icon:ReceiptText},
@@ -52,11 +53,23 @@ export function DukkanWorkspaceHeader(props:{
 }
 
 export function DukkanWorkspaceLayout({selected,onSelect,cashier,showSettings,children,showCategories,onCategories}:{selected:DukkanSection;onSelect:(section:DukkanSection)=>void;cashier:boolean;showSettings:boolean;children:ReactNode;showCategories?:boolean;onCategories?:()=>void}){
+ const reducedMotion=useReducedMotion();
+ const salesOpen=selected==="sales"||selected==="sales-drafts";
  return <div className="grid items-start gap-5 lg:grid-cols-[218px_minmax(0,1fr)]">
   <nav aria-label="Çalışkan Dükkan modülleri" className="flex gap-1.5 overflow-x-auto rounded-[22px] border border-[#e6edf6] bg-white p-2.5 shadow-sm lg:sticky lg:top-4 lg:flex-col lg:overflow-visible lg:p-3">
    <div className="hidden px-3 pb-3 pt-2 text-[11px] font-extrabold uppercase tracking-[0.16em] text-slate-400 lg:block">ÇALIŞMA ALANI</div>
    {sections.filter(t=>!cashier||!["purchases","instruments","banks","reports","stock","products","suppliers"].includes(t.key)).map(item=>{
     const Icon=item.icon;
+    if(item.key==="sales")return <div key={item.key} className="shrink-0 lg:w-full">
+      <button type="button" onClick={()=>onSelect("sales")} aria-expanded={salesOpen} aria-current={selected==="sales"?"page":undefined} className={"flex w-full items-center gap-2.5 whitespace-nowrap rounded-xl px-3.5 py-3 text-left text-[13px] font-semibold transition "+(salesOpen?"bg-gradient-to-r from-[#123e78] to-[#125a99] text-white shadow-md shadow-blue-900/15":"text-slate-600 hover:bg-slate-100 hover:text-[#123e78]")}>
+        <ReceiptText size={17} className="shrink-0"/><span className="flex-1">Satış Faturaları</span><ChevronRight size={14} className={"transition-transform duration-200 "+(salesOpen?"rotate-90":"")}/>
+      </button>
+      <AnimatePresence initial={false}>{salesOpen&&<motion.div initial={{height:0,opacity:0}} animate={{height:"auto",opacity:1}} exit={{height:0,opacity:0}} transition={{duration:reducedMotion?0:0.22,ease:"easeInOut"}} className="overflow-hidden">
+        <div className="ml-3 mt-1 border-l border-[#dce7f4] pl-2">
+          <button type="button" onClick={()=>onSelect("sales-drafts")} aria-current={selected==="sales-drafts"?"page":undefined} className={"flex w-full items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2.5 text-left text-xs font-bold "+(selected==="sales-drafts"?"bg-[#e7f2ff] text-[#123e78]":"text-slate-600 hover:bg-slate-100")}><FileText size={15}/> Taslak Faturalar</button>
+        </div>
+      </motion.div>}</AnimatePresence>
+    </div>;
     if(item.key==="products"&&onCategories)return <div key={item.key} className="shrink-0 lg:w-full">
       <button type="button" onClick={()=>onSelect("products")} aria-expanded={selected==="products"} aria-current={selected==="products"&&!showCategories?"page":undefined} className={"flex w-full items-center gap-2.5 whitespace-nowrap rounded-xl px-3.5 py-3 text-left text-[13px] font-semibold transition "+(selected==="products"?"bg-gradient-to-r from-[#123e78] to-[#125a99] text-white shadow-md shadow-blue-900/15":"text-slate-600 hover:bg-slate-100 hover:text-[#123e78]")}>
         <Package size={17} className="shrink-0"/><span className="flex-1">Ürünler</span>{selected==="products"?<ChevronDown size={14}/>:<ChevronRight size={14}/>}

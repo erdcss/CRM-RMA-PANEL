@@ -1,4 +1,5 @@
 import AdminOrders from "@/pages/admin-orders";
+import {DukkanSalesDrafts} from "@/components/dukkan-sales-drafts";
 import {invoiceStockWarnings} from "@/lib/dukkan-invoice-stock-warnings";
 import {DukkanInvoiceStockWarning} from "@/components/dukkan-invoice-stock-warning";
 import {groupedCategoryName} from "@shared/category-grouping";
@@ -32,9 +33,9 @@ import { Building2, Plus, Copy, Pencil, RefreshCw, Store, Trash2, ShieldCheck, E
 type Entry = Record<string, any>;
 type Field = { key: string; label: string; type?: "text" | "number" | "date" | "time" | "select"; options?: Array<{ value: string; label: string }>; required?: boolean };
 type DocLine = { productId: string; quantity: string; unitPrice: string; taxRate: string };
-type Section = "overview" | "sales" | "purchases" | "products" | "stock" | "orders" | "instruments" | "banks" | "parties" | "suppliers" | "reports" | "settings";
+type Section = "overview" | "sales" | "sales-drafts" | "purchases" | "products" | "stock" | "orders" | "instruments" | "banks" | "parties" | "suppliers" | "reports" | "settings";
 const SECTIONS: Array<{ key: Section; label: string }> = [
-  { key:"overview",label:"Genel Bakış" },{key:"sales",label:"Satış Faturaları"},
+  { key:"overview",label:"Genel Bakış" },{key:"sales",label:"Satış Faturaları"},{key:"sales-drafts",label:"Taslak Faturalar"},
   {key:"purchases",label:"Satın Alma Faturaları"},{key:"products",label:"Ürünler"},
   {key:"stock",label:"Stok Hareketleri"},{key:"orders",label:"Siparişler"},
   {key:"instruments",label:"Çek ve Senetler"},{key:"banks",label:"Bankalar"},
@@ -261,7 +262,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
       const needsBanks=!cashier&&["banks","parties","suppliers"].includes(section);
       const needsReport=!cashier&&["overview","reports"].includes(section);
       const resource:Record<Section,string|null>={
-        overview:"invoices",sales:"invoices",purchases:"invoices",products:null,stock:null,
+        overview:"invoices",sales:"invoices","sales-drafts":null,purchases:"invoices",products:null,stock:null,
         orders:"orders",instruments:"instruments",banks:"bank-movements",
         parties:"parties",suppliers:"parties",reports:"cari-movements",settings:null
       };
@@ -536,6 +537,18 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     setNewProductCustomMarkup(value);
     setNewProductMarkup("custom");
     setDraft(d=>applyDukkanNewProductMarkup(d,"custom",value));
+  };
+  const saveDraftInvoice=async()=>{
+    if(!storeId||busy||!isWriter||section!=="sales"||editingInvoiceId)return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      const payload={partyId:draft.partyId?Number(draft.partyId):null,partyHint:"",date:draft.date||null,shippingType:draft.shippingType||"",lines:lines.filter(l=>l.productId).map(l=>({productId:Number(l.productId),sourceLabel:String(products.find(p=>String(p.id)===l.productId)?.name||""),quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),taxRate:Number(l.taxRate)}))};
+      if(draft.kind&&draft.kind!=="sale")throw Error("Taslak kaydı satış faturaları için kullanılabilir.");
+      await api(base+"/sales-drafts",{method:"POST",body:JSON.stringify(payload)});
+      setShowForm(false);setDraft({});setLines([{...NEW_LINE}]);
+      setNotice("Taslak kaydedildi. Stok ve cari hareketleri oluşturulmadı.");
+      goModule("sales-drafts");
+    }catch(error){setError((error as Error).message);}finally{setBusy(false);}
   };
   const onSubmit=async(e:FormEvent)=>{
     e.preventDefault();if(embeddedProductCreate)e.stopPropagation();if(!storeId||busy||(embeddedProductCreate&&!canManage))return;
@@ -1024,7 +1037,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
             </div>
           </div>}
           {section==="orders"&&isAdmin&&currentStore&&<div className={softCard+" mb-5"}><AdminOrders storeId={storeId} onInvoiceCreated={()=>{setRefresh(v=>v+1);goModule("sales");}}/></div>}
-          {section==="products"&&showCategories&&!standaloneProductCreate?<DukkanProductCategories key={storeId} canPublishWeb={isAdmin} rows={categoryRows} loading={categoryDataStore!==storeId} onAll={()=>{goModule("products");setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}} onSelect={(key,name)=>{goModule("products",storeId,{key,name});setSelectedProductIds(new Set());setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}}/>:section!=="settings"&&<div className={softCard}>
+          {section==="sales-drafts"?<DukkanSalesDrafts key={storeId} storeId={storeId} canWrite={isWriter} refresh={refresh} onNew={()=>navigate("/dukkan?tab=sales&storeId="+encodeURIComponent(storeId)+"&create=sale")} onPosted={()=>{setRefresh(v=>v+1);goModule("sales");}}/>:section==="products"&&showCategories&&!standaloneProductCreate?<DukkanProductCategories key={storeId} canPublishWeb={isAdmin} rows={categoryRows} loading={categoryDataStore!==storeId} onAll={()=>{goModule("products");setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}} onSelect={(key,name)=>{goModule("products",storeId,{key,name});setSelectedProductIds(new Set());setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}}/>:section!=="settings"&&<div className={softCard}>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#277ab5]">YÖNETİM MODÜLÜ</span>
@@ -1283,7 +1296,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                 </div>)}
                 <div className="mt-2 flex items-center justify-between gap-3"><button type="button" className="rounded-lg border bg-white px-3 py-2 text-xs font-semibold" disabled={busy||lines.length>=200} onClick={()=>setLines(old=>old.length<200?[...old,{...NEW_LINE}]:old)}>+ Ürün satırı</button><div className="flex flex-wrap items-center justify-end gap-3">{section!=="orders"&&<span className="text-xs font-semibold text-slate-600">Toplam miktar: {invoiceQuantityLabel}</span>}<strong className="text-sm">Toplam: {currency(total)}</strong></div></div>
               </div>}
-              <div className="mt-4 flex flex-wrap justify-end gap-2">{["sales","purchases"].includes(section)&&draft.shippingType&&<button type="submit" data-shipping-print="yes" disabled={busy} className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Kaydet ve Barkod Etiketi Yazdır</button>}<button type="submit" disabled={busy||(section==="products"&&processingProductImages)} className={buttonClass}>{busy?"Kaydediliyor...":editingInvoiceId?"Değişiklikleri Kaydet":"Kaydet ve İşle"}</button></div>
+              <div className="mt-4 flex flex-wrap justify-end gap-2">{section==="sales"&&!editingInvoiceId&&(!draft.kind||draft.kind==="sale")&&<button type="button" disabled={busy} onClick={()=>void saveDraftInvoice()} className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Taslağa Kaydet</button>}{["sales","purchases"].includes(section)&&draft.shippingType&&<button type="submit" data-shipping-print="yes" disabled={busy} className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Kaydet ve Barkod Etiketi Yazdır</button>}<button type="submit" disabled={busy||(section==="products"&&processingProductImages)} className={buttonClass}>{busy?"Kaydediliyor...":editingInvoiceId?"Değişiklikleri Kaydet":"Kaydet ve İşle"}</button></div>
             </form>}
             {section==="banks"&&isWriter&&<div className="mb-4 grid gap-3 md:grid-cols-2">
               <form className="rounded-xl border p-3" onSubmit={e=>{e.preventDefault();void submitSpecial("banks",{name:draft.newBank,iban:draft.newIban});}}><h3 className="mb-2 text-sm font-bold">Yeni banka hesabı</h3><input className={inputClass+" mb-2"} placeholder="Banka adı" required value={draft.newBank||""} onChange={e=>put("newBank",e.target.value)}/><input className={inputClass+" mb-2"} placeholder="IBAN (opsiyonel)" value={draft.newIban||""} onChange={e=>put("newIban",e.target.value)}/><button disabled={busy} className={buttonClass}>Banka Ekle</button></form>

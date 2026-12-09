@@ -1,4 +1,5 @@
 import {previewB2BInvoice,postB2BInvoice,listB2BReturnReceipts,previewB2BReturn,receiveB2BReturn,unpostedB2BProductSales} from "./dukkan-b2b-orders";
+import {SALES_DRAFT_SCHEMA_SQL,draftSchema,draftIdSchema,listSalesDrafts,saveSalesDraft,discardSalesDraft,lockDraftForPosting,markDraftPosted,seedRequestedSalesDraft} from "./dukkan-sales-drafts";
 import {assertNewProductImageSize} from "./dukkan-image-meta";
 import {dukkanStockDocumentGapsSql,reconcileMissingInvoiceStock} from "./dukkan-stock-reconciliation";
 import {dukkanPartyProductHistorySql,dukkanPartyProductMovementsSql} from "./dukkan-party-product-history";
@@ -65,6 +66,7 @@ const SCHEMA = [
   "CREATE SEQUENCE IF NOT EXISTS dukkan_invoice_number_seq AS BIGINT START WITH 10000000000000 MINVALUE 10000000000000 MAXVALUE 99999999999999 NO CYCLE",
   "CREATE UNIQUE INDEX IF NOT EXISTS dukkan_products_barcode_unique ON dukkan_products(store_id,barcode) WHERE barcode IS NOT NULL",
   "CREATE TABLE IF NOT EXISTS dukkan_invoices (id BIGSERIAL PRIMARY KEY, store_id BIGINT NOT NULL REFERENCES dukkan_stores(id), party_id BIGINT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('sale','purchase','sale_return','purchase_return')), invoice_no TEXT NOT NULL, issued_at DATE NOT NULL DEFAULT CURRENT_DATE, subtotal NUMERIC(18,2) NOT NULL, tax_total NUMERIC(18,2) NOT NULL, grand_total NUMERIC(18,2) NOT NULL, status TEXT NOT NULL DEFAULT 'posted', request_key UUID NOT NULL, created_by INTEGER NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), FOREIGN KEY(store_id,party_id) REFERENCES dukkan_parties(store_id,id), UNIQUE(store_id,kind,invoice_no), UNIQUE(store_id,request_key))",
+  SALES_DRAFT_SCHEMA_SQL,
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS source_document_no TEXT",
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS b2b_order_id TEXT",
   "CREATE UNIQUE INDEX IF NOT EXISTS dukkan_invoice_b2b_order_unique ON dukkan_invoices(b2b_order_id) WHERE b2b_order_id IS NOT NULL",
@@ -456,6 +458,7 @@ async function ready() {
         }
       }catch(error){console.error("Dukkan image recovery audit deferred:",error);}
     })
+    .then(async()=>{try{console.info("Dukkan requested sales draft:",await seedRequestedSalesDraft(pool!));}catch(error){console.error("Dukkan requested sales draft not saved:",error instanceof Error?error.message:"unknown");}})
     .then(async()=>{try{await clearApprovedCaliskanGroupOnce(pool!);}catch(error){console.error("Dukkan approved cari clear needs attention:",error);}})
     .catch((error) => { schemaPromise = undefined; throw error; });
   await schemaPromise;
@@ -2245,19 +2248,40 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     res.status(201).json(result);
   }));
 
+  app.get("/api/dukkan/stores/:storeId/sales-drafts",safe(async(req,res)=>{
+    res.setHeader("Cache-Control","private,no-store");
+    return res.json(await listSalesDrafts(await ready(),store(req)));
+  }));
+  app.post("/api/dukkan/stores/:storeId/sales-drafts",safe(async(req,res)=>{
+    const data=draftSchema.parse(req.body);
+    return res.status(201).json(await transaction(c=>saveSalesDraft(c,store(req),user(res),data)));
+  }));
+  app.patch("/api/dukkan/stores/:storeId/sales-drafts/:draftId",safe(async(req,res)=>{
+    const id=draftIdSchema.parse(req.params.draftId),data=draftSchema.extend({revision:z.number().int().nonnegative()}).parse(req.body);
+    return res.json(await transaction(c=>saveSalesDraft(c,store(req),user(res),data,id,data.revision)));
+  }));
+  app.delete("/api/dukkan/stores/:storeId/sales-drafts/:draftId",safe(async(req,res)=>{
+    const id=draftIdSchema.parse(req.params.draftId),data=z.object({revision:z.number().int().nonnegative()}).parse(req.body);
+    return res.json(await transaction(c=>discardSalesDraft(c,store(req),user(res),id,data.revision)));
+  }));
+
   app.post("/api/dukkan/stores/:storeId/invoices",safe(async(req,res)=>{
     const p=docSchema.parse(req.body);
     if(p.kind!=="sale")accountant(res);const sid=store(req);
     const imported=Boolean(p.sourceDocumentSha256);
+    const draftPosting=z.object({draftId:draftIdSchema.optional(),draftRevision:z.number().int().nonnegative().optional()}).parse(req.body);
+    if(draftPosting.draftId&&(imported||p.kind!=="sale"||draftPosting.draftRevision===undefined||p.requestKey!==draftPosting.draftId))throw Object.assign(new Error("Geçersiz taslak fatura işlemi."),{status:422});
     if(imported&&(p.kind!=="sale"||!p.date||!p.sourceDocumentNumber||p.expectedTotal===undefined))
       throw Object.assign(new Error("Belge tarihi, numarası ve onaylanan toplam ile satış kaydı gereklidir."),{status:422});
     const hash=p.sourceDocumentSha256;
     const requestKey=hash?hash.slice(0,8)+"-"+hash.slice(8,12)+"-4"+hash.slice(13,16)+"-a"+hash.slice(17,20)+"-"+hash.slice(20,32):p.requestKey;
     const invoice=await transaction(async c=>{
+      if(draftPosting.draftId){const locked=await lockDraftForPosting(c,sid,draftPosting.draftId,draftPosting.draftRevision!,p);if(locked.existing)return locked.existing;}
       if(imported)await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",["dukkan-sale-import:"+sid+":"+requestKey]);
       const duplicate=await c.query("SELECT * FROM dukkan_invoices WHERE store_id=$1 AND request_key=$2",[sid,requestKey]);
       if(duplicate.rowCount){
         const previous=duplicate.rows[0];
+        if(draftPosting.draftId)throw Object.assign(new Error("Taslak işlem anahtarı mevcut bir faturada kullanılmış."),{status:409});
         if(imported){
           if(String(previous.party_id)!==String(p.partyId)||previous.kind!=="sale"||previous.status!=="posted")
             throw Object.assign(new Error("Bu belge daha önce farklı bir cari veya iptal edilmiş fatura için kullanılmış."),{status:409});
@@ -2293,6 +2317,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       const debit=p.kind==="sale" || p.kind==="purchase_return" ? grandTotal : 0;
       const credit=p.kind==="purchase" || p.kind==="sale_return" ? grandTotal : 0;
       await c.query("INSERT INTO dukkan_cari_entries(store_id,party_id,debit,credit,description,invoice_id) VALUES($1,$2,$3,$4,$5,$6)",[sid,p.partyId,debit,credit,p.kind+" "+doc.invoice_no,doc.id]);
+      if(draftPosting.draftId)await markDraftPosted(c,sid,draftPosting.draftId,doc.id,user(res));
       return doc;
     });
     res.status(201).json(invoice);
