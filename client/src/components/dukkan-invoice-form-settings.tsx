@@ -1,5 +1,6 @@
 import {useEffect,useState,type FormEvent} from "react";
 import {Check,Eye,FileText,Printer,RotateCcw,Save,Settings2,ShoppingBag} from "lucide-react";
+import * as engine from "@/lib/dukkan-invoice-pdf";
 import {DukkanClassicSalesPreview} from "./dukkan-classic-sales-preview";
 import {
   defaultInvoiceForm,invoiceColors,resolveInvoiceForm,
@@ -117,10 +118,9 @@ export function DukkanInvoiceFormSettings({base,storeId,storeName,canEdit}:Props
     }
     setPrinting(true);setError("");
     try{
-      const engine=await import("@/lib/dukkan-invoice-pdf");
       const sample=sampleData();
       if(download)await engine.exportDukkanInvoicePdf(sample);
-      else engine.showDukkanInvoicePrint(engine.renderDukkanInvoicePdf(sample),target);
+      else engine.showDukkanInvoicePrint(await engine.renderDukkanInvoicePdf(sample),target);
     }catch(e){
       if(target)target.close();
       setError("Örnek PDF hazırlanamadı: "+(e as Error).message);
@@ -170,10 +170,7 @@ export function DukkanInvoiceFormSettings({base,storeId,storeName,canEdit}:Props
               {textField("companyTaxNumber","Vergi Numarası","VKN / TCKN",32)}
             </div>
             <div className="mt-4 space-y-3">
-              {kind==="sale"&&form.layout==="classic"&&<div className="grid gap-3 sm:grid-cols-2">
-                {textField("warehouseContact","Ambar İletişim","Ambarın telefon bilgisi",120)}
-                {textField("deliveredPackages","Teslim Edilen Bağ/Koli","Örn. 3 koli",140)}
-              </div>}
+
               <label className="block">
                 <span className={fieldLabel}>Üst Açıklama</span>
                 <textarea value={form.headerNote} disabled={!canEdit} maxLength={350} rows={2}
@@ -213,7 +210,7 @@ export function DukkanInvoiceFormSettings({base,storeId,storeName,canEdit}:Props
               <label className="block"><span className={fieldLabel}>Şablon Görünümü</span>
                 <select value={form.layout} disabled={!canEdit} className={fieldStyle}
                   onChange={e=>put("layout",e.target.value as DukkanInvoiceForm["layout"])}>
-                  <option value="classic" disabled={kind!=="sale"}>Klasik Siyah Beyaz Satış Formu</option>
+                  <option value="classic" disabled={kind!=="sale"}>Kompakt Siyah Beyaz Satış Formu</option>
                   <option value="modern">Modern Renkli Belge</option>
                 </select>
               </label>
@@ -235,7 +232,7 @@ export function DukkanInvoiceFormSettings({base,storeId,storeName,canEdit}:Props
               </label>}
             </div>
             {kind==="sale"&&form.layout==="classic"&&<p className="mt-3 text-xs leading-5 text-slate-500">
-              Gönderilen örnekte olduğu gibi siyah-beyaz, işaretleme kutulu form kullanılır.
+              Sayfanın üstüne hizalanan kompakt siyah-beyaz, işaretleme kutulu form kullanılır. Ambar ve koli bilgileri yalnızca sevkiyat belgelerindedir.
               KDV sütunu bulunmaz; satır tutarları ve birim fiyatlar KDV dahil gösterilir.
             </p>}
           </div>

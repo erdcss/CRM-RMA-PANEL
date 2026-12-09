@@ -256,7 +256,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
     const win=print?window.open("","_blank"):null;
     try{
       const fresh=await api(pdfPath);
-      if(print)showDukkanInvoicePrint(renderDukkanInvoicePdf(fresh),win);
+      if(print)showDukkanInvoicePrint(await renderDukkanInvoicePdf(fresh),win);
       else await exportDukkanInvoicePdf(fresh);
     }catch(e){win?.close();setError("PDF oluşturulamadı: "+(e as Error).message);}
   };

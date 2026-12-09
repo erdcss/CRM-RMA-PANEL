@@ -787,7 +787,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
         ?base+"/invoices/archived/"+encodeURIComponent(String(invoice.id).replace(/^archive-/,""))+"/pdf-data"
         :base+"/invoices/"+encodeURIComponent(String(invoice.id))+"/pdf-data";
       const detail=await api(path);
-      if(print)showDukkanInvoicePrint(renderDukkanInvoicePdf(detail),viewer);
+      if(print)showDukkanInvoicePrint(await renderDukkanInvoicePdf(detail),viewer);
       else await exportDukkanInvoicePdf(detail);
       const kind=String(invoice.kind).startsWith("purchase")?"Alış":"Satış";
       setNotice(kind+" belgesi "+(print?"yazdırılmak üzere açıldı":"PDF olarak indirildi")+": "+invoice.invoice_no);

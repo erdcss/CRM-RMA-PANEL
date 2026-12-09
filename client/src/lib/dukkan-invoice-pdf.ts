@@ -1,4 +1,5 @@
 import { jsPDF } from "jspdf";
+import {isCaliskanGroup,loadB2BPrintLogo} from "./dukkan-b2b-print-logo";
 import {paintClassicSalesPage,CLASSIC_SALES_LINES_PER_PAGE} from "./dukkan-sales-form-classic";
 import {invoiceColors,resolveInvoiceForm,type DukkanInvoiceForm,type InvoiceFormKind} from "@shared/dukkan-invoice-forms";
 
@@ -205,7 +206,7 @@ function paintPlainPurchasePage(
   return canvas;
 }
 
-export function renderDukkanInvoicePdf(data:SalesInvoicePdfData){
+export async function renderDukkanInvoicePdf(data:SalesInvoicePdfData){
   if(!data?.invoice||!Array.isArray(data.lines)||
     !["sale","sale_return","purchase","purchase_return"].includes(data.invoice.kind))
     throw Error("Geçerli satış veya alış belgesi bulunamadı");
@@ -213,6 +214,7 @@ export function renderDukkanInvoicePdf(data:SalesInvoicePdfData){
   const config=resolveInvoiceForm(kind,data.template);
   const pageSize=config.paperSize==="a5"?[148,210] as const:[210,297] as const;
   const classic=kind==="sale"&&config.layout==="classic";
+  const logo=classic&&isCaliskanGroup(data.invoice.store_name)?await loadB2BPrintLogo():null;
   const perPage=classic?CLASSIC_SALES_LINES_PER_PAGE:16;
   const pages=Math.max(1,Math.ceil(data.lines.length/perPage));
   const pdf=new jsPDF({orientation:"portrait",unit:"mm",format:config.paperSize,compress:true});
@@ -220,14 +222,15 @@ export function renderDukkanInvoicePdf(data:SalesInvoicePdfData){
     if(page)pdf.addPage();
     const items=data.lines.slice(page*perPage,(page+1)*perPage);
     const canvas=kind==="purchase"?paintPlainPurchasePage(data,page,pages,items):
-      classic?paintClassicSalesPage(data,page,pages,items):paintPage(data,page,pages,items);
-    pdf.addImage(canvas.toDataURL("image/jpeg",0.9),"JPEG",0,0,pageSize[0],pageSize[1],undefined,"FAST");
+      classic?paintClassicSalesPage(data,page,pages,items,logo):paintPage(data,page,pages,items);
+    if(classic)pdf.addImage(canvas.toDataURL("image/png"),"PNG",0,0,pageSize[0],pageSize[1],undefined,"FAST");
+    else pdf.addImage(canvas.toDataURL("image/jpeg",0.9),"JPEG",0,0,pageSize[0],pageSize[1],undefined,"FAST");
   }
   return pdf;
 }
 
 export async function exportDukkanInvoicePdf(data:SalesInvoicePdfData){
-  const pdf=renderDukkanInvoicePdf(data);
+  const pdf=await renderDukkanInvoicePdf(data);
   const kind=data.invoice.kind.startsWith("purchase")?"Alis":"Satis";
   pdf.save("Caliskan-Dukkan-"+(data.importedArchive?"Arsiv-":"")+kind+"-"+String(data.invoice.invoice_no).replace(/[^a-zA-Z0-9_-]/g,"").slice(0,70)+".pdf");
 }
