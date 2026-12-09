@@ -43,50 +43,130 @@ async function loadB2BReceiptLogo():Promise<HTMLCanvasElement|null>{
   return null;
  }finally{window.clearTimeout(timeout);}
 }
+/** Two identical, data-driven copies on a single portrait A4 page.
+ * Match the approved monochrome layout, retaining real signature space.
+ */
 export async function exportFreightReceipt(data:ShippingLabelData,date:string,print:boolean,win:Window|null){
- const canvas=document.createElement("canvas");canvas.width=1836;canvas.height=2376;
+ if(!Number.isInteger(data.packageCount)||Number(data.packageCount)<1||Number(data.packageCount)>999999)throw Error("Geçerli toplam koli miktarını girin.");
+ const W=600,H=848,half=424;
+ const canvas=document.createElement("canvas");canvas.width=W*4;canvas.height=H*4;
  const ctx=canvas.getContext("2d");if(!ctx)throw Error("Ambar fişi çizilemedi.");
- ctx.scale(3,3);ctx.fillStyle="#fff";ctx.fillRect(0,0,612,792);ctx.fillStyle="#000";ctx.strokeStyle="#000";ctx.lineWidth=.65;
+ ctx.scale(4,4);ctx.fillStyle="#fff";ctx.fillRect(0,0,W,H);
  const group=data.storeName?.trim().toLocaleLowerCase("tr-TR")==="çalışkan group";
- let logo:HTMLCanvasElement|null=null;
- if(group)logo=await loadB2BReceiptLogo();
- const text=(v:string,x:number,y:number,size=8,bold=false,max?:number,align:CanvasTextAlign="left")=>{ctx.font=(bold?"700 ":"400 ")+size+"px Arial,sans-serif";ctx.textAlign=align;if(max)ctx.fillText(v,x,y,max);else ctx.fillText(v,x,y);};
- const wrap=(v:string,width:number,size:number)=>{ctx.font=size+"px Arial,sans-serif";const out:string[]=[];let line="";for(const word of v.trim().split(/\s+/)){const next=line?line+" "+word:word;if(ctx.measureText(next).width>width&&line){out.push(line);line=word;}else line=next;}if(line)out.push(line);return out;};
- const fitLines=(v:string,x:number,y:number,width:number,rows:number,size=8)=>{let lines=wrap(v,width,size);while(lines.length>rows&&size>6){size-=.5;lines=wrap(v,width,size);}if(lines.length>rows)throw Error("Sevk adresi veya firma bilgileri belgeye sığmıyor. Bilgileri kısaltın.");lines.forEach((l,i)=>text(l,x,y+i*(size+2),size,false,width));};
- // Preserve the published logo aspect ratio in the letterhead.
- const drawLogo=(x:number,y:number,w:number,h:number,center=false)=>{
+ const logo=group?await loadB2BReceiptLogo():null;
+ const ink="#000",paper="#fff";
+ const text=(v:string,x:number,y:number,size:number,bold=false,max?:number,align:CanvasTextAlign="left",color=ink)=>{
+  ctx.fillStyle=color;ctx.font=(bold?"700 ":"400 ")+size+"px Arial,sans-serif";ctx.textAlign=align;
+  if(max!==undefined)ctx.fillText(v,x,y,max);else ctx.fillText(v,x,y);
+ };
+ const rect=(x:number,y:number,w:number,h:number,fill?:string,line=1)=>{
+  if(fill){ctx.fillStyle=fill;ctx.fillRect(x,y,w,h);}
+  if(line){ctx.strokeStyle=ink;ctx.lineWidth=line;ctx.strokeRect(x,y,w,h);}
+ };
+ const rule=(x:number,y:number,x2:number,y2:number,line=1)=>{
+  ctx.strokeStyle=ink;ctx.lineWidth=line;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();
+ };
+ const wrap=(value:string,width:number,size:number,bold=false)=>{
+  ctx.font=(bold?"700 ":"400 ")+size+"px Arial,sans-serif";
+  const lines:string[]=[];
+  for(const paragraph of String(value||"").split(/\r?\n/)){
+   let line="";
+   for(const word of paragraph.split(/\s+/).filter(Boolean)){
+    const next=line?line+" "+word:word;
+    if(ctx.measureText(next).width<=width){line=next;continue;}
+    if(line)lines.push(line);line="";
+    for(const ch of word){
+     if(line&&ctx.measureText(line+ch).width>width){lines.push(line);line="";}
+     line+=ch;
+    }
+   }
+   if(line)lines.push(line);
+  }
+  return lines;
+ };
+ // Fit long real-world addresses without clipping or overwriting adjacent cells.
+ const block=(value:string,x:number,top:number,width:number,height:number,size:number,bold=false,min=7)=>{
+  let lines=wrap(value,width,size,bold),leading=Math.ceil(size*1.16);
+  while(lines.length*leading>height&&size>min){size-=.5;lines=wrap(value,width,size,bold);leading=Math.ceil(size*1.16);}
+  if(lines.length*leading>height)throw Error("Firma veya sevk adresi belgeye sığmıyor. Bilgileri kısaltın.");
+  const baseline=top+(height-lines.length*leading)/2+size;
+  lines.forEach((v,i)=>text(v,x,baseline+i*leading,size,bold,width));
+ };
+ const drawLogo=(x:number,y:number,w:number,h:number)=>{
   if(!logo)return;
-  const scale=Math.min(w/logo.width,h/logo.height);
-  const dw=logo.width*scale,dh=logo.height*scale;
-  ctx.drawImage(logo,x+(center?(w-dw)/2:0),y+(h-dh)/2,dw,dh);
+  // Crop transparent/white margins of the actual published logo, retaining proportions.
+  const source=logo.getContext("2d");let left=0,top=0,sw=logo.width,sh=logo.height;
+  if(source){
+   const image=source.getImageData(0,0,logo.width,logo.height).data;
+   let x0=logo.width,y0=logo.height,x1=-1,y1=-1;
+   for(let yy=0;yy<logo.height;yy++)for(let xx=0;xx<logo.width;xx++){
+    const i=(yy*logo.width+xx)*4;
+    if(image[i+3]>=40&&Math.min(image[i],image[i+1],image[i+2])<235){x0=Math.min(x0,xx);y0=Math.min(y0,yy);x1=Math.max(x1,xx);y1=Math.max(y1,yy);}
+   }
+   if(x1>=x0&&y1>=y0){left=x0;top=y0;sw=x1-x0+1;sh=y1-y0+1;}
+  }
+  const scale=Math.min(w/sw,h/sh),dw=sw*scale,dh=sh*scale;
+  ctx.drawImage(logo,left,top,sw,sh,x,y+(h-dh)/2,dw,dh);
  };
  const copy=(top:number,title:string)=>{
   const y=(n:number)=>top+n;
-  if(logo)drawLogo(52,y(26),213,55);else text(group?"ÇALIŞKAN B2B":data.sender.name,52,y(60),17,true,260);
-  fitLines(data.sender.address,52,y(92),285,2,8);
-  text([data.sender.phone,data.companyEmail].filter(Boolean).join("   "),52,y(112),7.8,false,295);
-  ctx.setLineDash([1.5,5]);ctx.beginPath();ctx.moveTo(52,y(117));ctx.lineTo(291,y(117));ctx.stroke();ctx.setLineDash([]);
-  text(title,556,y(63),9,false,230,"right");
-  ctx.strokeRect(445,y(70),111,23);text("AMBAR FİŞİ",500.5,y(87),16,true,106,"center");
-  text("Sevk Tarihi : "+date.split("-").reverse().join("."),435,y(111),8.5,true,125);
-  text("Belge NO : "+data.invoiceNo,435,y(128),8.5,true,125);
-  text("AD SOYAD",55,y(131),8,true);text(": "+data.receiver.name,118,y(131),8.5,true,290);
-  text("TELEFON",55,y(148),8,true);text(": "+data.receiver.phone,118,y(148),8.5,true,290);
-  text("SEVK ADRESİ",55,y(164),8,true);fitLines(data.receiver.address,122,y(164),280,3,8.5);
-  text("İL :",55,y(200),8,true);text(data.receiverRegion?.city||"",78,y(200),8,false,100);
-  text("İLÇE :",164,y(200),8,true);text(data.receiverRegion?.district||"",198,y(200),8,false,135);
-  text("Teslim Edilen Koli/Bağ Adeti :",39,y(234),7.5,true,106);
-  ctx.strokeRect(148,y(222),198,24);text(data.packageCount+" KOLİ TESLİM EDİLDİ",247,y(238),12,true,190,"center");
-  text("TESLİM EDEN imza/kaşe",166,y(284),8,true,180,"center");
-  text("TESLİM ALAN NAKLİYE imza/kaşe",450,y(284),8,true,220,"center");
-  // Leave the sender signature/stamp area empty for an actual stamp and signature.
-  text(data.freightName||"",450,y(312),9,true,210,"center");
-  if(data.freightPhone)text(data.freightPhone,450,y(325),8,false,210,"center");
+  const x=18,right=582,width=564;
+  // Header: brand and sender contacts at left, copy badge and document title at right.
+  if(logo)drawLogo(26,y(17),225,56);
+  else text(group?"ÇALIŞKAN B2B":data.sender.name,26,y(52),27,true,320);
+  block(data.sender.address,21,y(76),328,14,9,false,6.5);
+  block([data.sender.phone,data.companyEmail].filter(Boolean).join(" - "),21,y(91),328,13,9,false,6.5);
+  rule(358,y(44),358,y(100),1);
+  rect(374,y(20),208,23,ink,0);
+  text(title,478,y(36),12,true,198,"center",paper);
+  rect(374,y(49),208,49,undefined,2);
+  text("AMBAR FİŞİ",478,y(82),30,true,194,"center");
+  rule(x,y(108),right,y(108),1.2);
+  // Recipient and separate date/reference table.
+  rect(x,y(121),390,73,undefined,1.1);
+  rule(x,y(141),408,y(141));rule(x,y(160),408,y(160));
+  text("AD SOYAD",26,y(135),11,true,100);
+  text(":",123,y(135),11,true);
+  text(data.receiver.name,135,y(135),12,true,265);
+  text("TELEFON",26,y(154),11,true,100);
+  text(":",123,y(154),11,true);
+  text(data.receiver.phone,135,y(154),11,true,265);
+  text("SEVK ADRESİ",26,y(179),11,true,100);
+  text(":",123,y(174),11,true);
+  block(data.receiver.address,135,y(162),266,30,10,false,7);
+  rect(416,y(121),166,73,undefined,1.1);
+  rule(422,y(155),576,y(155),.8);
+  text("Sevk Tarihi : "+date.split("-").reverse().join("."),423,y(143),11,true,152);
+  text("Belge No : "+data.invoiceNo,423,y(177),10.5,true,152);
+  // Province/district strip, using saved delivery region.
+  rect(x,y(203),width,24,undefined,1.1);
+  rule(220,y(208),220,y(222),1);
+  text("İL   :",28,y(219),11,true,45);
+  text(data.receiverRegion?.city||"",77,y(219),11,false,133);
+  text("İLÇE   :",241,y(219),11,true,72);
+  text(data.receiverRegion?.district||"",317,y(219),11,false,255);
+  // High-contrast package quantity: largest text on the receipt after its brand.
+  rect(x,y(242),width,47,undefined,2.2);
+  rect(x,y(242),134,47,ink,0);
+  text("Teslim Edilen",28,y(260),13,true,115,"left",paper);
+  text("Koli/Bağ Adeti :",28,y(277),13,true,115,"left",paper);
+  text(data.packageCount+" KOLİ TESLİM EDİLDİ",367,y(276),31,true,420,"center");
+  // Actual signature/stamp boxes; leave sender body completely empty.
+  const boxW=276,boxY=y(304),boxH=102;
+  rect(x,boxY,boxW,boxH,undefined,1.1);
+  rect(306,boxY,boxW,boxH,undefined,1.1);
+  rect(x,boxY,boxW,24,"#e8e8e8",1.1);
+  rect(306,boxY,boxW,24,"#e8e8e8",1.1);
+  text("TESLİM EDEN İMZA / KAŞE",156,y(320),11.5,true,260,"center");
+  text("TESLİM ALAN NAKLİYE İMZA / KAŞE",444,y(320),11.5,true,260,"center");
+  text(data.freightName||"",444,y(353),17,true,260,"center");
+  if(data.freightPhone)text(data.freightPhone,444,y(372),13,true,260,"center");
  };
  copy(0,"FİRMADA KALACAK");
- ctx.setLineDash([19,5]);ctx.beginPath();ctx.moveTo(45,396);ctx.lineTo(567,396);ctx.stroke();ctx.setLineDash([]);
- copy(397,"NAKLİYE ŞİRKETİNDE KALACAK");
- const pdf=new jsPDF({orientation:"portrait",unit:"pt",format:[612,792],compress:true});
- pdf.addImage(canvas.toDataURL("image/png"),"PNG",0,0,612,792);
+ ctx.setLineDash([6,5]);rule(14,half,586,half,1.2);ctx.setLineDash([]);
+ copy(half,"NAKLİYE ŞİRKETİNDE KALACAK");
+ const pdf=new jsPDF({orientation:"portrait",unit:"mm",format:"a4",compress:true});
+ pdf.addImage(canvas.toDataURL("image/png"),"PNG",0,0,210,297);
+ if(pdf.getNumberOfPages()!==1)throw Error("Ambar fişi tek sayfaya sığmadı.");
  if(print)showDukkanInvoicePrint(pdf,win);else pdf.save("Ambar-Fisi-"+data.invoiceNo+".pdf");
 }
