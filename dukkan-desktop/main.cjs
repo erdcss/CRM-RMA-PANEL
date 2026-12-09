@@ -90,14 +90,14 @@ ipcMain.handle("dukkan:print-shipping-label",async(event,png)=>{
     const bytes=Buffer.from(png.slice("data:image/png;base64,".length),"base64");
     // Check PNG signature and IHDR dimensions before native image decoding.
     if(bytes.length<33||bytes.subarray(0,8).toString("hex")!=="89504e470d0a1a0a"||
-       bytes.toString("ascii",12,16)!=="IHDR"||bytes.readUInt32BE(16)!==1200||bytes.readUInt32BE(20)!==1800)
+       bytes.toString("ascii",12,16)!=="IHDR"||!((bytes.readUInt32BE(16)===752&&bytes.readUInt32BE(20)===1128)||(bytes.readUInt32BE(16)===1200&&bytes.readUInt32BE(20)===1800)))
       throw Error("Etiket ölçüsü geçersiz.");
     const image=nativeImage.createFromBuffer(bytes);
     if(image.isEmpty())throw Error("Etiket görseli okunamadı.");
     const safeImage=image.toDataURL();
     printWindow=new BrowserWindow({show:false,width:400,height:600,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true}});
     printWindow.webContents.setWindowOpenHandler(()=>({action:"deny"}));
-    const html='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'"><style>@page{size:100mm 150mm;margin:0}html,body{width:100%;height:100%;margin:0;padding:0;overflow:hidden}img{position:fixed;left:3mm;top:4.5mm;width:94mm;height:141mm;display:block;object-fit:contain;break-inside:avoid}</style></head><body><img src="'+safeImage+'"></body></html>';
+    const html='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'"><style>@page{size:100mm 150mm;margin:0}html,body{width:100%;height:100%;margin:0;padding:0;overflow:hidden}img{position:fixed;left:3mm;top:4.5mm;width:94mm;height:141mm;display:block;object-fit:contain;image-rendering:pixelated;break-inside:avoid}</style></head><body><img src="'+safeImage+'"></body></html>';
     await printWindow.loadURL("data:text/html;charset=utf-8,"+encodeURIComponent(html));
     await printWindow.webContents.executeJavaScript("document.images[0].decode()");
     return await new Promise(resolve=>printWindow.webContents.print({
