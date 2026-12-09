@@ -67,10 +67,51 @@ export const statusText=(status?:string|null)=>({
 } as Record<string,string>)[String(status||"")]||status||"Belirtilmemiş";
 const get=<T,>(url:string)=>fetch(url,{credentials:"include",cache:"no-store"})
   .then(async r=>{const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||"Veriler alınamadı");return data as T;});
+const fieldText=(value:unknown)=>value===null||value===undefined||value===""?"—":String(value);
+function FieldCopy({label,value}:{label:string;value:unknown}){
+  const {toast}=useToast();
+  const [copied,setCopied]=useState(false);
+  const text=fieldText(value);
+  const available=Boolean(text.trim()&&text!=="—");
+  useEffect(()=>{
+    if(!copied)return;
+    const timer=window.setTimeout(()=>setCopied(false),1600);
+    return()=>window.clearTimeout(timer);
+  },[copied]);
+  useEffect(()=>{setCopied(false);},[text]);
+  const copy=async()=>{
+    if(!available)return;
+    try{
+      let success=false;
+      if(navigator.clipboard?.writeText){
+        try{await navigator.clipboard.writeText(text);success=true;}catch{/* Try the legacy fallback below. */}
+      }
+      if(!success){
+        const previous=document.activeElement as HTMLElement|null;
+        const el=document.createElement("textarea");
+        el.value=text;el.readOnly=true;
+        el.style.cssText="position:fixed;left:-9999px;top:0;opacity:0";
+        document.body.appendChild(el);
+        try{el.select();success=document.execCommand("copy");}finally{el.remove();previous?.focus();}
+      }
+      if(!success)throw Error("Pano erişimine izin verilmedi.");
+      setCopied(true);toast({title:label+" kopyalandı"});
+    }catch{toast({title:"Kopyalanamadı",description:"Tarayıcı pano erişimini kontrol edin.",variant:"destructive"});}
+  };
+  return <Button type="button" size="sm" variant="outline" disabled={!available}
+    onClick={()=>void copy()} aria-label={label+" kopyala"} title={available?label+" kopyala":"Kopyalanacak bilgi bulunmuyor"}
+    className={"h-8 shrink-0 gap-1.5 px-2 text-xs "+(copied?"border-emerald-300 text-emerald-700":"")}>
+    {copied?<CheckCircle2 className="h-3.5 w-3.5"/>:<Copy className="h-3.5 w-3.5"/>}
+    {copied?"Kopyalandı":"Kopyala"}
+  </Button>;
+}
 const Field=({label,value}:{label:string;value:unknown})=>
   <div className="min-w-0 rounded-xl border bg-muted/15 p-3">
     <div className="mb-1 text-xs text-muted-foreground">{label}</div>
-    <div className="break-words text-sm font-semibold">{value===null||value===undefined||value===""?"—":String(value)}</div>
+    <div className="flex items-center justify-between gap-2">
+      <div className="min-w-0 flex-1 break-words text-sm font-semibold">{fieldText(value)}</div>
+      <FieldCopy label={label} value={value}/>
+    </div>
   </div>;
 const Tile=({label,value,icon:Icon,description}:{label:string;value:string|number;icon:any;description?:string})=>
   <div className="rounded-2xl border bg-background p-4 shadow-sm">
@@ -469,7 +510,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
               <Field label="Firma adı" value={customer.companyName}/>
               <Field label="Firma yetkilisi" value={fullName}/>
               <Field label="Üyelik e-postası" value={customer.email}/>
-              <div className="min-w-0 rounded-xl border bg-muted/15 p-3"><div className="mb-1 text-xs text-muted-foreground">Cep telefonu</div>{phoneEditing?<div className="space-y-2"><Input type="tel" value={phoneDraft} onChange={e=>setPhoneDraft(e.target.value)} placeholder="+90 5XX XXX XX XX"/><p className="text-xs text-muted-foreground">Numara değişirse eski pazarlama izni yeni numaraya aktarılmaz.</p><div className="flex gap-2"><Button size="sm" disabled={phoneUpdate.isPending} onClick={()=>phoneUpdate.mutate()}>Kaydet</Button><Button size="sm" variant="outline" disabled={phoneUpdate.isPending} onClick={()=>setPhoneEditing(false)}>Vazgeç</Button></div></div>:<div className="flex items-center justify-between gap-2"><strong className="text-sm">{customer.phone||"—"}</strong><Button size="sm" variant="outline" onClick={()=>{setPhoneDraft(customer.phone||"");setPhoneEditing(true);}}>Düzenle</Button></div>}</div>
+              <div className="min-w-0 rounded-xl border bg-muted/15 p-3"><div className="mb-1 text-xs text-muted-foreground">Cep telefonu</div>{phoneEditing?<div className="space-y-2"><Input type="tel" value={phoneDraft} onChange={e=>setPhoneDraft(e.target.value)} placeholder="+90 5XX XXX XX XX"/><p className="text-xs text-muted-foreground">Numara değişirse eski pazarlama izni yeni numaraya aktarılmaz.</p><div className="flex gap-2"><Button size="sm" disabled={phoneUpdate.isPending} onClick={()=>phoneUpdate.mutate()}>Kaydet</Button><Button size="sm" variant="outline" disabled={phoneUpdate.isPending} onClick={()=>setPhoneEditing(false)}>Vazgeç</Button></div></div>:<div className="flex flex-wrap items-center justify-between gap-2"><strong className="min-w-0 flex-1 break-words text-sm">{customer.phone||"—"}</strong><div className="flex shrink-0 items-center gap-1.5"><FieldCopy label="Cep telefonu" value={customer.phone}/><Button type="button" size="sm" variant="outline" onClick={()=>{setPhoneDraft(customer.phone||"");setPhoneEditing(true);}}>Düzenle</Button></div></div>}</div>
               <Field label="Kullanıcı adı" value={customer.username}/>
               <Field label="Firma kategorisi" value={customer.companyCategory}/>
               <Field label="Vergi numarası" value={customer.taxNumber}/>
