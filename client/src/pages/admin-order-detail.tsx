@@ -1,3 +1,4 @@
+import {bankTransferSummary} from "@shared/b2b-bank-transfer-summary";
 import {OrderFulfillmentPanel} from "@/components/order-fulfillment-panel";
 import {FULFILLMENT_LABELS,fulfillmentStatus} from "@shared/b2b-order-fulfillment";
 import {DukkanB2BInvoicePanel} from "@/components/dukkan-b2b-order-accounting";
@@ -18,6 +19,18 @@ async function loadJson<T>(url: string): Promise<T> {
 }
 function money(value: number) {
   return value.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ₺";
+}
+function TransferDiscountBreakdown({order}:{order:any}){
+  const breakdown=bankTransferSummary(order);
+  if(!breakdown)return <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">İskonto ayrıntısı doğrulanamadı. Kayıtlı sipariş toplamı korunuyor.</p>;
+  const rate=breakdown.rate.toLocaleString("tr-TR",{maximumFractionDigits:2});
+  return <dl className="mt-3 space-y-2 border-t pt-3 text-xs tabular-nums">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><dt className="text-muted-foreground">İndirimsiz toplam</dt><dd className="font-semibold">{money(breakdown.subtotal)}</dd></div>
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><dt className="text-muted-foreground">Havale / EFT iskonto oranı</dt><dd className="font-bold text-emerald-700">%{rate}</dd></div>
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><dt className="font-medium">Toplam ödeme indirimi</dt><dd className="font-bold text-emerald-700">−{money(breakdown.discount)}</dd></div>
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t pt-2"><dt className="font-bold">{order.payment_status==="bank_confirmed"?"İndirimli ödenen tutar":"İndirimli ödenecek tutar"}</dt><dd className="font-black">{money(breakdown.total)}</dd></div>
+    {breakdown.source==="reconciled"&&<div className="text-[10px] text-muted-foreground">Kayıtlı ürün toplamlarından doğrulandı.</div>}
+  </dl>;
 }
 function statusLabel(value?: string | null) {
   const labels: Record<string,string> = { paid:"Ödendi",paid_stock_review:"Ödendi · stok kontrolü",
@@ -210,11 +223,12 @@ export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCrea
                               <InfoCard
                                 icon={<CreditCard className="h-4 w-4" />}
                                 label="Ödeme"
+                                extra={current.payment_method==="bank_transfer"?<TransferDiscountBreakdown order={current}/>:undefined}
                                 value={money(Number(current.total_amount || 0))}
                                 detail={
                                   current.payment_method === "card"
                                     ? `${current.card_association || "Kart"}${current.card_last4 ? ` · •••• ${current.card_last4}` : ""}`
-                                    : "Havale / EFT"
+                                    : current.payment_method==="bank_transfer"?"Havale / EFT":"Ödeme yöntemi belirtilmemiş"
                                 }
                               />
                               <InfoCard
@@ -328,11 +342,13 @@ function InfoCard({
   label,
   value,
   detail,
+  extra,
 }: {
   icon: React.ReactNode;
   label: string;
   value: string;
   detail: string;
+  extra?:React.ReactNode;
 }) {
   return (
     <div className="rounded-xl border bg-background p-4">
@@ -342,6 +358,7 @@ function InfoCard({
       </div>
       <div className="mt-2 font-bold">{value}</div>
       <div className="mt-1 text-xs text-muted-foreground">{detail}</div>
+      {extra}
     </div>
   );
 }
