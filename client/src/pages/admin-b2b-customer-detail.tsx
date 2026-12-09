@@ -34,6 +34,8 @@ type Item={id:string;order_number?:string;invoice_number?:string;total_amount?:s
   city?:string;district?:string;address_line?:string;postal_code?:string;
   is_default?:boolean;type?:string;description?:string;effective_on?:string;
   voided_at?:string|null;contact_name?:string;};
+type MarketingWhatsAppPreference={optedIn:boolean;source:string|null;agreedAt:string|null;updatedAt:string|null;sendable:boolean};
+const marketingSourceLabel=(source:string|null)=>({web_settings:"Web · Ayarlar",mobile_settings:"Mobil uygulama · Ayarlar",web_signup:"Web · Üyelik başvurusu",mobile_signup:"Mobil · Üyelik başvurusu"} as Record<string,string>)[source||""]||"Belirtilmedi";
 type ApprovalWhatsAppStatus={
   optedIn:boolean;status:string;errorCode:string|null;updatedAt:string|null;
   connected:boolean;missing:string[];templateName?:string|null;templateLanguage?:string;canRetry?:boolean;retryReason?:string|null;attemptCount?:number;
@@ -214,6 +216,12 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
     refetchInterval:15000,
     retry:1,
   });
+  const marketingWhatsApp=useQuery<MarketingWhatsAppPreference>({
+    queryKey:["/api/admin/b2b-whatsapp-marketing/customers",id,"preference"],
+    queryFn:()=>get<MarketingWhatsAppPreference>(`/api/admin/b2b-whatsapp-marketing/customers/${encodeURIComponent(id)}/preference`),
+    enabled:!!data?.customer,
+    staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,refetchInterval:5000,retry:1,
+  });
   const retryApprovalWhatsApp=useMutation({
     mutationFn:async()=>{await apiRequest("POST",`/api/admin/b2b-approval-whatsapp/${encodeURIComponent(id)}/retry`,{});},
     onSuccess:()=>{toast({title:"WhatsApp bildirimi tekrar kuyruğa alındı",description:"Meta kabul ve teslimat durumunu takip edin."});void refetchApprovalWhatsApp();},
@@ -374,6 +382,18 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
         </div>
       </div>
 
+      <section className="rounded-2xl border bg-background p-4 shadow-sm sm:p-5" aria-label="WhatsApp kampanya bildirim izni">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 text-base font-bold"><MessageCircle className="h-5 w-5"/> WhatsApp Kampanya Bildirimleri</h2>
+          <Badge variant="outline" className={marketingWhatsApp.isError?"":marketingWhatsApp.data?.optedIn?"border-emerald-300 bg-emerald-50 text-emerald-700":""}>
+            {marketingWhatsApp.isError?"Durum alınamadı":!marketingWhatsApp.data?"Kontrol ediliyor":marketingWhatsApp.data.optedIn?"İzin açık":"İzin kapalı"}
+          </Badge>
+        </div>
+        <p className="mt-2 text-sm">{marketingWhatsApp.isError?"Kampanya izni okunamadı. Durumu yenileyin.":!marketingWhatsApp.data?"Müşterinin güncel tercihi kontrol ediliyor…":marketingWhatsApp.data.optedIn?"Müşteri WhatsApp üzerinden yeni ürün, indirim ve kampanya bildirimleri almayı kabul ediyor.":"Müşterinin WhatsApp kampanya bildirimi izni kapalı."}</p>
+        {marketingWhatsApp.data&&!marketingWhatsApp.isError&&<div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground"><span>İzin kaynağı: {marketingSourceLabel(marketingWhatsApp.data.source)}</span><span>Son güncelleme: {trDate(marketingWhatsApp.data.updatedAt)}</span><span>Kampanya gönderimine uygun: {marketingWhatsApp.data.sendable?"Evet":"Hayır"}</span></div>}
+        <p className="mt-2 text-xs text-muted-foreground">Web ve mobildeki kampanya tercihi burada gösterilir. Firma onay bildirimi izni ayrı değerlendirilir.</p>
+        <Button type="button" className="mt-3" variant="outline" size="sm" disabled={marketingWhatsApp.isFetching} onClick={()=>void marketingWhatsApp.refetch()}><RefreshCw className="mr-2 h-4 w-4"/>Durumu yenile</Button>
+      </section>
       {approvalRetryConfirmation}
       {approved?<section className="rounded-2xl border bg-background p-4 shadow-sm sm:p-5" aria-label="Otomatik WhatsApp bildirim durumu">
         <h2 className="flex items-center gap-2 text-base font-bold">
@@ -382,7 +402,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
         <div className="mt-2 text-sm">
           {approvalWhatsAppError?"Gönderim durumu alınamadı; bağlantıyı kontrol edin."
             :!approvalWhatsApp?"Gönderim kaydı kontrol ediliyor…"
-            :!approvalWhatsApp.optedIn?"Müşteri kayıt sırasında ayrı WhatsApp onay bildirimi izni vermedi. Otomatik gönderim yapılmaz."
+            :!approvalWhatsApp.optedIn?"Firma onay bildirimi için ayrı izin bulunmuyor. Bu durum kampanya izninden bağımsızdır; otomatik onay mesajı gönderilmez."
             :({
               not_queued:"WhatsApp onay mesajı henüz kuyruğa alınmadı.",
               pending:approvalWhatsApp.connected?"WhatsApp onay mesajı gönderim sırasında bekliyor.":"WhatsApp Cloud API ayarları eksik; mesaj beklemede.",
@@ -401,7 +421,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
           <p className="mt-2 text-xs text-amber-700">Eksik sunucu ayarları: {approvalWhatsApp.missing.join(", ")}</p>:null}
         {approvalWhatsApp?.templateName&&<p className="mt-2 text-xs text-muted-foreground">Utility şablonu: {approvalWhatsApp.templateName} ({approvalWhatsApp.templateLanguage||"tr"})</p>}
         {approvalWhatsApp?.errorCode&&<div className="mt-2 rounded-lg border p-3 text-sm text-red-600"><p>{approvalWhatsApp.errorCode==="approval_utility_template_not_approved_or_incompatible"||approvalWhatsApp.errorCode==="meta_http_400_error_132001"?"Meta'da onaylı, iki numaralı gövde değişkeni içeren Utility şablonunu kontrol edin.":approvalWhatsApp.errorCode==="meta_http_400_error_131037"||approvalWhatsApp.errorCode==="meta_http_400_error_141010"?"Meta işletme adı veya işletme doğrulaması nedeniyle gönderimi kısıtlıyor.":approvalWhatsApp.errorCode==="approval_template_check_failed"?"Meta şablon durumu doğrulanamadı.": "WhatsApp gönderim hatası."}</p><p className="mt-1 break-all text-xs">Hata kodu: {approvalWhatsApp.errorCode}</p><a className="mt-2 inline-block text-xs underline" href="https://business.facebook.com/wa/manage/message-templates/" target="_blank" rel="noreferrer">Meta şablonlarını aç</a></div>}
-        <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={()=>void refetchApprovalWhatsApp()}><RefreshCw className="mr-2 h-4 w-4"/>Durumu yenile</Button>{<Button size="sm" disabled={!approvalWhatsApp?.canRetry||retryApprovalWhatsApp.isPending} title={approvalWhatsApp?.retryReason||"WhatsApp onay bildirimi tekrar gönder"} onClick={async()=>{if(await confirmApprovalRetry("Bu firmaya onay bildirimi tekrar gönderim kuyruğuna alınacak. Meta ücretleri uygulanabilir.","WhatsApp onay bildirimi","Tekrar gönder"))retryApprovalWhatsApp.mutate();}}><MessageCircle className="mr-2 h-4 w-4"/>{retryApprovalWhatsApp.isPending?"Kuyruğa alınıyor…":"WhatsApp Bildirimini Tekrar Gönder"}</Button>}</div>
+        <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={()=>{void refetchApprovalWhatsApp();void marketingWhatsApp.refetch();}}><RefreshCw className="mr-2 h-4 w-4"/>Durumu yenile</Button>{<Button size="sm" disabled={!approvalWhatsApp?.canRetry||retryApprovalWhatsApp.isPending} title={approvalWhatsApp?.retryReason||"WhatsApp onay bildirimi tekrar gönder"} onClick={async()=>{if(await confirmApprovalRetry("Bu firmaya onay bildirimi tekrar gönderim kuyruğuna alınacak. Meta ücretleri uygulanabilir.","WhatsApp onay bildirimi","Tekrar gönder"))retryApprovalWhatsApp.mutate();}}><MessageCircle className="mr-2 h-4 w-4"/>{retryApprovalWhatsApp.isPending?"Kuyruğa alınıyor…":"WhatsApp Bildirimini Tekrar Gönder"}</Button>}</div>
         {approvalWhatsApp?.retryReason&&<p className="mt-2 text-xs text-muted-foreground">{approvalWhatsApp.retryReason}</p>}
         {!!approvalWhatsApp?.attemptCount&&<p className="mt-2 text-xs text-muted-foreground">Gönderim denemesi: {approvalWhatsApp.attemptCount}</p>}
         {approvalWhatsApp?.updatedAt?
