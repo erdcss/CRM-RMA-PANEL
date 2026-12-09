@@ -32,7 +32,8 @@ export async function exportFreightReceipt(data:ShippingLabelData,date:string,pr
   ctx.strokeRect(148,y(222),198,24);text(data.packageCount+" KOLİ TESLİM EDİLDİ",247,y(238),12,true,190,"center");
   text("TESLİM EDEN imza/kaşe",166,y(284),8,true,180,"center");
   text("TESLİM ALAN NAKLİYE imza/kaşe",450,y(284),8,true,220,"center");
-  const names=wrap(data.sender.name,205,10);names.slice(0,3).forEach((l,i)=>text(l,166,y(310+i*11),10,true,205,"center"));
+  const names=wrap(data.sender.name,205,10);names.slice(0,2).forEach((l,i)=>text(l,166,y(307+i*11),10,true,205,"center"));
+  const addressLines=wrap(data.sender.address,205,7);addressLines.slice(0,2).forEach((l,i)=>text(l,166,y(330+i*8),7,true,205,"center"));
   text(data.sender.phone,166,y(347),8,true,200,"center");
   text("TESLİM EDİLDİ",166,y(360),9,false,200,"center");
   text(data.freightName||"",450,y(312),9,true,210,"center");
