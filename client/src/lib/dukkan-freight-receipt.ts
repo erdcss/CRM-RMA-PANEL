@@ -13,9 +13,17 @@ export async function exportFreightReceipt(data:ShippingLabelData,date:string,pr
  const text=(v:string,x:number,y:number,size=8,bold=false,max?:number,align:CanvasTextAlign="left")=>{ctx.font=(bold?"700 ":"400 ")+size+"px Arial,sans-serif";ctx.textAlign=align;if(max)ctx.fillText(v,x,y,max);else ctx.fillText(v,x,y);};
  const wrap=(v:string,width:number,size:number)=>{ctx.font=size+"px Arial,sans-serif";const out:string[]=[];let line="";for(const word of v.trim().split(/\s+/)){const next=line?line+" "+word:word;if(ctx.measureText(next).width>width&&line){out.push(line);line=word;}else line=next;}if(line)out.push(line);return out;};
  const fitLines=(v:string,x:number,y:number,width:number,rows:number,size=8)=>{let lines=wrap(v,width,size);while(lines.length>rows&&size>6){size-=.5;lines=wrap(v,width,size);}if(lines.length>rows)throw Error("Sevk adresi veya firma bilgileri belgeye sığmıyor. Bilgileri kısaltın.");lines.forEach((l,i)=>text(l,x,y+i*(size+2),size,false,width));};
+ // Keep the original receipt's company emblem in both the letterhead and
+ // the sender's stamp area, without stretching it or covering contact text.
+ const drawLogo=(x:number,y:number,w:number,h:number,center=false)=>{
+  if(!logo)return;
+  const scale=Math.min(w/logo.naturalWidth,h/logo.naturalHeight);
+  const dw=logo.naturalWidth*scale,dh=logo.naturalHeight*scale;
+  ctx.drawImage(logo,x+(center?(w-dw)/2:0),y+(h-dh)/2,dw,dh);
+ };
  const copy=(top:number,title:string)=>{
   const y=(n:number)=>top+n;
-  if(logo)ctx.drawImage(logo,52,y(26),213,55);else text(data.sender.name,52,y(60),17,true,260);
+  if(logo)drawLogo(52,y(26),213,55);else text(data.sender.name,52,y(60),17,true,260);
   fitLines(data.sender.address,52,y(92),285,2,8);
   text([data.sender.phone,data.companyEmail].filter(Boolean).join("   "),52,y(112),7.8,false,295);
   ctx.setLineDash([1.5,5]);ctx.beginPath();ctx.moveTo(52,y(117));ctx.lineTo(291,y(117));ctx.stroke();ctx.setLineDash([]);
@@ -32,7 +40,8 @@ export async function exportFreightReceipt(data:ShippingLabelData,date:string,pr
   ctx.strokeRect(148,y(222),198,24);text(data.packageCount+" KOLİ TESLİM EDİLDİ",247,y(238),12,true,190,"center");
   text("TESLİM EDEN imza/kaşe",166,y(284),8,true,180,"center");
   text("TESLİM ALAN NAKLİYE imza/kaşe",450,y(284),8,true,220,"center");
-  const names=wrap(data.sender.name,205,10);names.slice(0,2).forEach((l,i)=>text(l,166,y(307+i*11),10,true,205,"center"));
+  if(logo)drawLogo(63.5,y(293),205,31,true);
+  else {const names=wrap(data.sender.name,205,10);names.slice(0,2).forEach((l,i)=>text(l,166,y(307+i*11),10,true,205,"center"));}
   const addressLines=wrap(data.sender.address,205,7);addressLines.slice(0,2).forEach((l,i)=>text(l,166,y(330+i*8),7,true,205,"center"));
   text(data.sender.phone,166,y(347),8,true,200,"center");
   text("TESLİM EDİLDİ",166,y(360),9,false,200,"center");
