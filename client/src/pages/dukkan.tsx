@@ -1,3 +1,4 @@
+import AdminOrders from "@/pages/admin-orders";
 import {groupedCategoryName} from "@shared/category-grouping";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent, FormEvent, ReactNode } from "react";
@@ -1019,12 +1020,13 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
               <p className="mt-4 text-xs leading-6 text-slate-600">Personel yetkileri yalnızca seçili mağaza için geçerlidir. Süper yönetici ise tüm Çalışkan Admin modüllerine erişebilen yüksek yetkili bir hesaptır.</p>
             </div>
           </div>}
+          {section==="orders"&&isAdmin&&currentStore&&<div className={softCard+" mb-5"}><AdminOrders storeId={storeId} onInvoiceCreated={()=>{setRefresh(v=>v+1);goModule("sales");}}/></div>}
           {section==="products"&&showCategories&&!standaloneProductCreate?<DukkanProductCategories key={storeId} canPublishWeb={isAdmin} rows={categoryRows} loading={categoryDataStore!==storeId} onAll={()=>{goModule("products");setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}} onSelect={(key,name)=>{goModule("products",storeId,{key,name});setSelectedProductIds(new Set());setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}}/>:section!=="settings"&&<div className={softCard}>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#277ab5]">YÖNETİM MODÜLÜ</span>
                 <h2 className="mt-1 text-xl font-black tracking-tight text-[#122b4f]">
-                  {standaloneProductCreate&&section==="products"?"Yeni Ürün Ekle":standaloneSalesCreate&&section==="sales"?"Yeni Satış Faturası":SECTIONS.find(t=>t.key===section)?.label}
+                  {standaloneProductCreate&&section==="products"?"Yeni Ürün Ekle":standaloneSalesCreate&&section==="sales"?"Yeni Satış Faturası":section==="orders"?"Mağaza Siparişleri":SECTIONS.find(t=>t.key===section)?.label}
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
                   {standaloneProductCreate&&section==="products"?"Yeni ürün kaydı · "+String(currentStore?.name||"Mağaza"):

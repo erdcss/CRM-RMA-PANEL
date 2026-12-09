@@ -11,10 +11,6 @@ import {
   Sparkles,
   RotateCcw,
   ChevronDown,
-  PackagePlus,
-  Undo2,
-  Boxes,
-  ShoppingCart,
   ClipboardList,
   Home,
   WalletCards,
@@ -64,13 +60,6 @@ const standaloneItems = [
   { title: "Bildirimler", url: "/bildirimler", icon: Bell },
   { title: "Ayarlar", url: "/ayarlar", icon: Settings },
   { title: "Yapay Zeka", url: "/yapay-zeka", icon: Sparkles },
-];
-
-const operationItems = [
-  { title: "Ürünler", url: "/urunler", icon: Package },
-  { title: "İade İşlemleri", url: "/iade-islemleri", icon: Undo2 },
-  { title: "Stok Durumu", url: "/stok-durumu", icon: Boxes },
-  { title: "Siparişler", url: "/siparisler", icon: ShoppingCart },
 ];
 
 export function AppSidebar({ username, role }: { username: string; role: string }) {
@@ -175,16 +164,6 @@ export function AppSidebar({ username, role }: { username: string; role: string 
           Araçlar
         </div>
         <SidebarMenu>
-          {operationItems.map((item) => (
-            <SidebarMenuItem key={item.title}>
-              <SidebarMenuButton asChild isActive={location === item.url}>
-                <Link href={item.url} onClick={() => setOpenMobile(false)}>
-                  <item.icon className="h-4 w-4" />
-                  <span>{item.title}</span>
-                </Link>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
           <Collapsible defaultOpen={location.startsWith("/kampanyalar")}>
             <SidebarMenuItem>
               <CollapsibleTrigger asChild>

@@ -78,9 +78,9 @@ function DeliveryDetails({ order }: { order: DeliveryOrder }) {
   </div>;
 }
 
-export default function AdminOrderDetail() {
+export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCreated}:{orderId?:string;backHref?:string;storeId?:string;onInvoiceCreated?:(id:string)=>void}={}) {
   const [, params] = useRoute("/siparisler/:id");
-  const selectedId = params?.id || "";
+  const selectedId = orderId || params?.id || "";
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
   const [invoiceUploading, setInvoiceUploading] = useState(false);
@@ -164,9 +164,9 @@ export default function AdminOrderDetail() {
   }
 
   const order = { id: selectedId };
-  return <div className="h-full overflow-y-auto bg-muted/20">
-    <div className="mx-auto max-w-6xl space-y-5 p-5 sm:p-8">
-      <PreviousPageLink href="/siparisler" className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground">
+  return <div className={storeId?"min-w-0 text-[#18385b]":"h-full overflow-y-auto bg-muted/20"}>
+    <div className={storeId?"space-y-5":"mx-auto max-w-6xl space-y-5 p-5 sm:p-8"}>
+      <PreviousPageLink href={backHref||"/siparisler"} className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-4 w-4"/> Siparişlere dön
       </PreviousPageLink>
       {detailLoading ? <div className="rounded-xl border bg-background p-8 text-sm">Sipariş detayı yükleniyor…</div>
