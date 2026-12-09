@@ -26,6 +26,7 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
   );
   if(!original.rowCount)fail("Bu mağazada fatura bulunamadı",404);
   const doc=original.rows[0];
+  if(doc.b2b_order_id)fail("B2B kaynaklı fatura, ödeme ve stok eşleştirmesini korumak için bu ekrandan değiştirilemez veya silinemez.");
   if(!["sale","sale_return","purchase","purchase_return"].includes(doc.kind))fail("Desteklenmeyen fatura türü",403);
   if(doc.status!=="posted")fail("Bu fatura daha önce silinmiş veya iptal edilmiş");
   if(Number(doc.revision)!==expectedRevision)

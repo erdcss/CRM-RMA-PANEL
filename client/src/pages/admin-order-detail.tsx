@@ -1,3 +1,4 @@
+import {DukkanB2BInvoicePanel} from "@/components/dukkan-b2b-order-accounting";
 import {PreviousPageLink} from "@/components/previous-page-link";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -242,6 +243,7 @@ export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCrea
                               </Button>
                             </div>
 
+                            {storeId&&<DukkanB2BInvoicePanel key={storeId+":"+selectedId} storeId={storeId} orderId={selectedId} onCreated={onInvoiceCreated}/>}
                             <div className="rounded-xl border bg-background p-4">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div>

@@ -1,3 +1,4 @@
+import {previewB2BInvoice,postB2BInvoice,listB2BReturnReceipts,previewB2BReturn,receiveB2BReturn,unpostedB2BProductSales} from "./dukkan-b2b-orders";
 import {assertNewProductImageSize} from "./dukkan-image-meta";
 import {dukkanStockDocumentGapsSql,reconcileMissingInvoiceStock} from "./dukkan-stock-reconciliation";
 import {dukkanPartyProductHistorySql,dukkanPartyProductMovementsSql} from "./dukkan-party-product-history";
@@ -64,6 +65,10 @@ const SCHEMA = [
   "CREATE UNIQUE INDEX IF NOT EXISTS dukkan_products_barcode_unique ON dukkan_products(store_id,barcode) WHERE barcode IS NOT NULL",
   "CREATE TABLE IF NOT EXISTS dukkan_invoices (id BIGSERIAL PRIMARY KEY, store_id BIGINT NOT NULL REFERENCES dukkan_stores(id), party_id BIGINT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('sale','purchase','sale_return','purchase_return')), invoice_no TEXT NOT NULL, issued_at DATE NOT NULL DEFAULT CURRENT_DATE, subtotal NUMERIC(18,2) NOT NULL, tax_total NUMERIC(18,2) NOT NULL, grand_total NUMERIC(18,2) NOT NULL, status TEXT NOT NULL DEFAULT 'posted', request_key UUID NOT NULL, created_by INTEGER NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), FOREIGN KEY(store_id,party_id) REFERENCES dukkan_parties(store_id,id), UNIQUE(store_id,kind,invoice_no), UNIQUE(store_id,request_key))",
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS source_document_no TEXT",
+  "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS b2b_order_id TEXT",
+  "CREATE UNIQUE INDEX IF NOT EXISTS dukkan_invoice_b2b_order_unique ON dukkan_invoices(b2b_order_id) WHERE b2b_order_id IS NOT NULL",
+  "CREATE TABLE IF NOT EXISTS dukkan_b2b_return_receipts(return_id TEXT PRIMARY KEY,order_id TEXT NOT NULL,store_id BIGINT NOT NULL REFERENCES dukkan_stores(id),created_by INTEGER NOT NULL REFERENCES users(id),created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
+  "CREATE TABLE IF NOT EXISTS dukkan_b2b_return_receipt_lines(return_id TEXT NOT NULL REFERENCES dukkan_b2b_return_receipts(return_id),product_id BIGINT NOT NULL REFERENCES dukkan_products(id),quantity NUMERIC(16,3) NOT NULL CHECK(quantity>0),PRIMARY KEY(return_id,product_id))",
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS shipping_type TEXT",
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS issued_time TIME WITHOUT TIME ZONE",
@@ -1931,6 +1936,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       };
     });
     const openingDifference=Number(product.stock)-Number(stats.net_delta);
+    const b2bSales=res.locals.dukkanAdmin&&canSeePurchasePrices&&product.b2b_product_id?await unpostedB2BProductSales(db,sid,productId).catch(error=>{console.error("B2B stock evidence",error);return []; }):[];
     res.setHeader("Cache-Control","private, no-store");
     res.json({
       product:{
@@ -1938,6 +1944,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
         purchase_price:canSeePurchasePrices?product.purchase_price:null,
       },
       entries,
+      b2bSales,
       stats:{
         ...stats,
         unrecorded_balance:openingDifference.toFixed(3),
@@ -2209,6 +2216,32 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       storeId:sid,invoiceId,actorId:user(res),action:"delete",expectedRevision:p.expectedRevision
     }));
     res.json({id:result.id,invoice_no:result.invoice_no,status:result.status});
+  }));
+
+  const b2bAccounting=(res:Response)=>{if(!res.locals.dukkanAdmin)deny("B2B yönetici yetkisi gerekiyor");accountant(res);};
+  app.get("/api/dukkan/stores/:storeId/b2b-orders/:orderId/invoice",safe(async(req,res)=>{
+    b2bAccounting(res);res.setHeader("Cache-Control","private,no-store");
+    res.json(await previewB2BInvoice(await ready(),store(req),String(req.params.orderId)));
+  }));
+  app.post("/api/dukkan/stores/:storeId/b2b-orders/:orderId/invoice",safe(async(req,res)=>{
+    b2bAccounting(res);
+    const p=z.object({partyId:id,taxRates:z.array(z.union([z.literal(0),z.literal(1),z.literal(10),z.literal(20)])).min(1).max(200),stockMode:z.enum(["already_applied","deduct"]),confirmed:z.literal(true)}).parse(req.body);
+    const result=await transaction(c=>postB2BInvoice(c,store(req),String(req.params.orderId),user(res),p));
+    res.status(201).json(result);
+  }));
+  app.get("/api/dukkan/stores/:storeId/b2b-returns",safe(async(req,res)=>{
+    b2bAccounting(res);res.setHeader("Cache-Control","private,no-store");
+    res.json(await listB2BReturnReceipts(await ready(),store(req)));
+  }));
+  app.get("/api/dukkan/stores/:storeId/b2b-returns/:returnId",safe(async(req,res)=>{
+    b2bAccounting(res);res.setHeader("Cache-Control","private,no-store");
+    res.json(await previewB2BReturn(await ready(),store(req),String(req.params.returnId)));
+  }));
+  app.post("/api/dukkan/stores/:storeId/b2b-returns/:returnId/receive",safe(async(req,res)=>{
+    b2bAccounting(res);
+    const p=z.object({confirmed:z.literal(true),lines:z.array(z.object({productId:id,quantity:z.number().int().positive().max(999999999)})).min(1).max(200)}).parse(req.body);
+    const result=await transaction(c=>receiveB2BReturn(c,store(req),String(req.params.returnId),user(res),p));
+    res.status(201).json(result);
   }));
 
   app.post("/api/dukkan/stores/:storeId/invoices",safe(async(req,res)=>{

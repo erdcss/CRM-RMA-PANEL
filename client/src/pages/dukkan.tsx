@@ -1526,7 +1526,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                     </td>
                   </>:(
                     isCariSection?[r.source_cari_no||"—",r.account_code||"—",String(r.name||"—")+" · "+(Number(r.balance)<0?"Alacak ":Number(r.balance)>0?"Borç ":"Bakiye ")+currency(Math.abs(Number(r.balance||0))),r.city||"—",r.type==="both"?"Müşteri / Tedarikçi":r.type==="supplier"?"Tedarikçi":"Müşteri",r.phone||"—",r.balance==null?"—":(Number(r.balance)<0?"Alacak ":Number(r.balance)>0?"Borç ":"Bakiye ")+currency(Math.abs(Number(r.balance)))]:
-                    ["sales","purchases","overview"].includes(section)?[r.imported_archive?String(r.invoice_no)+" · Arşiv (Ekstre)":r.invoice_no,r.party_name,typeLabel[r.kind]||r.kind,currency(r.grand_total),[r.issued_at?.slice(0,10),section==="purchases"&&r.issued_time?String(r.issued_time).slice(0,5):""].filter(Boolean).join(" ")]:
+                    ["sales","purchases","overview"].includes(section)?[r.imported_archive?String(r.invoice_no)+" · Arşiv (Ekstre)":r.b2b_order_id?String(r.invoice_no)+" · B2B":r.invoice_no,r.party_name,typeLabel[r.kind]||r.kind,currency(r.grand_total),[r.issued_at?.slice(0,10),section==="purchases"&&r.issued_time?String(r.issued_time).slice(0,5):""].filter(Boolean).join(" ")]:
                     section==="orders"?[r.order_no,r.party_name,typeLabel[r.kind]||r.kind,r.status]:
                     section==="instruments"?[r.document_no,r.party_name,(r.kind==="cheque"?"Çek":"Senet")+" · "+(typeLabel[r.direction]||""),currency(r.amount),r.due_date?.slice(0,10),typeLabel[r.status]||r.status]:
                     section==="banks"?[String(r.created_at).slice(0,10),r.bank_name,r.type,currency(r.amount)]:
@@ -1540,18 +1540,18 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                   {(section==="sales"||section==="purchases")&&<td className="px-3 py-3">
                     <div className="flex flex-wrap gap-2">
                       {["sales","purchases"].includes(section)&&<>
-                        {canReviseInvoice&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"edit"))}
+                        {canReviseInvoice&&!r.b2b_order_id&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"edit"))}
                           aria-label={"Düzenle: "+r.invoice_no}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100">
                           <Pencil size={14}/> Düzenle
                         </button>}
-                        {section==="sales"&&isWriter&&(!cashier||r.kind==="sale")&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"copy"))}
+                        {section==="sales"&&isWriter&&!r.b2b_order_id&&(!cashier||r.kind==="sale")&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"copy"))}
                           aria-label={"Kopyala: "+r.invoice_no}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100">
                           <Copy size={14}/> Kopyala
                         </button>}
                       </>}
-                      {canReviseInvoice&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"delete"))} data-testid="invoice-delete-action"
+                      {canReviseInvoice&&!r.b2b_order_id&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"delete"))} data-testid="invoice-delete-action"
                         aria-label={"Sil: "+r.invoice_no} title="Faturayı sil (stok ve cari etkisini geri al)"
                         className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-100">
                         <Trash2 size={14}/> Sil

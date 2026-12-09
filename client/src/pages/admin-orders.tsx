@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearch } from "wouter";
 import AdminOrderDetail from "@/pages/admin-order-detail";
+import {DukkanB2BReturns} from "@/components/dukkan-b2b-order-accounting";
 import { ChevronRight, Clock3, ShoppingCart } from "lucide-react";
 import AdminPendingCarts from "@/components/admin-pending-carts";
 import { Badge } from "@/components/ui/badge";
@@ -59,7 +60,7 @@ export default function AdminOrders({storeId,onInvoiceCreated}:{storeId?:string;
   const selectedOrder=storeId?new URLSearchParams(search).get("orderId"):null;
   const orderBase=storeId?"/dukkan?tab=orders&storeId="+encodeURIComponent(storeId):"/siparisler";
   const [query,setQuery]=useState("");
-  const [section,setSection]=useState<"orders"|"bank_review"|"pending">(()=>{
+  const [section,setSection]=useState<"orders"|"bank_review"|"pending"|"returns">(()=>{
     const tab=typeof window!=="undefined"?new URLSearchParams(window.location.search).get("tab"):null;
     return tab==="pending"?"pending":tab==="bank_review"?"bank_review":"orders";
   });
@@ -67,7 +68,7 @@ export default function AdminOrders({storeId,onInvoiceCreated}:{storeId?:string;
   const { data = [], isLoading, isError, refetch } = useQuery<Order[]>({
     queryKey: ["/api/admin/orders",payment],
     queryFn: ()=>loadOrders(payment),
-    enabled:section!=="pending",
+    enabled:section!=="pending"&&section!=="returns",
   });
   const visible=data.filter(order=>[order.order_number,order.customer_email,order.id].some(value=>String(value??"").toLocaleLowerCase("tr-TR").includes(query.trim().toLocaleLowerCase("tr-TR"))));
   if(selectedOrder&&storeId)return <AdminOrderDetail orderId={selectedOrder} backHref={orderBase} storeId={storeId} onInvoiceCreated={onInvoiceCreated}/>;
@@ -90,9 +91,10 @@ export default function AdminOrders({storeId,onInvoiceCreated}:{storeId?:string;
           onClick={()=>setSection("bank_review")}><Clock3 className="mr-2 h-4 w-4"/>Banka Onayı Bekleyenler</Button>
         <Button role="tab" aria-selected={section==="pending"} variant={section==="pending"?"default":"outline"}
           onClick={()=>setSection("pending")}><Clock3 className="mr-2 h-4 w-4"/>Sepette Bekleyen Ürünler</Button>
+        {storeId&&<Button role="tab" aria-selected={section==="returns"} variant={section==="returns"?"default":"outline"} onClick={()=>setSection("returns")}>B2B İadeleri</Button>}
       </div>
-      {section!=="pending"&&<div className="flex flex-wrap items-center gap-3"><input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Sipariş numarası veya müşteri ara" aria-label="Sipariş ara" className="min-w-[220px] flex-1 rounded-xl border border-[#dbe5f0] bg-white px-3 py-2.5 text-sm"/><span className="text-xs font-semibold text-slate-500">{visible.length} sipariş</span></div>}
-      {section==="pending"?<AdminPendingCarts/>:<div className="overflow-hidden rounded-2xl border bg-background">
+      {section!=="pending"&&section!=="returns"&&<div className="flex flex-wrap items-center gap-3"><input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Sipariş numarası veya müşteri ara" aria-label="Sipariş ara" className="min-w-[220px] flex-1 rounded-xl border border-[#dbe5f0] bg-white px-3 py-2.5 text-sm"/><span className="text-xs font-semibold text-slate-500">{visible.length} sipariş</span></div>}
+      {section==="returns"&&storeId?<DukkanB2BReturns storeId={storeId}/>:section==="pending"?<AdminPendingCarts/>:<div className="overflow-hidden rounded-2xl border bg-background">
         {isLoading ? <div className="p-8 text-sm text-muted-foreground">Siparişler yükleniyor…</div>
         : isError ? <div className="p-8 text-sm text-destructive">Siparişler yüklenemedi. Yeniden deneyin.</div>
         : visible.length === 0 ? <div className="p-10 text-center text-sm text-muted-foreground">{section==="bank_review"?"Banka onayı bekleyen havale bildirimi bulunmuyor.":"Ödemesi doğrulanmış sipariş bulunmuyor."}</div>
