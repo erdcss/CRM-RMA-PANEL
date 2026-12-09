@@ -47,16 +47,20 @@ function InvoiceForm({preview,path,onSaved}:{preview:Preview;path:string;onSaved
     <Button disabled={busy||!party||rates.some(v=>v==="")||!confirmed} onClick={()=>void save()}>{busy?"Fatura oluşturuluyor…":"Faturayı oluştur ve kaydet"}</Button>
   </div>;
 }
-type ReturnRow={id:string;order_number:string;customer:string;reason:string;received_id?:string;created_at:string};
+type ReturnRow={id:string;order_id:string;order_number:string;customer:string;reason:string;status:string;invoice_id?:string;received_id?:string;created_at:string};
 type ReturnPreview={received:boolean;items:{product_id:string;name:string;sold:number;returned:number;remaining:number}[]};
 export function DukkanB2BReturns({storeId}:{storeId:string}){
   const base="/api/dukkan/stores/"+encodeURIComponent(storeId)+"/b2b-returns";
   const q=useQuery<ReturnRow[]>({queryKey:["dukkan-b2b-returns",storeId],queryFn:()=>api(base),retry:false});
   const [selected,setSelected]=useState("");
+  const [approving,setApproving]=useState("");
+  const [approvalError,setApprovalError]=useState("");
   const qc=useQueryClient();
+  const approve=async(id:string)=>{if(approving||!window.confirm("B2B iade talebini onaylıyor musunuz? Bu işlem stok girişi yapmaz."))return;setApproving(id);setApprovalError("");try{await api("/api/admin/b2b-returns/"+encodeURIComponent(id)+"/approve",{});await qc.invalidateQueries({queryKey:["dukkan-b2b-returns",storeId]});}catch(e){setApprovalError((e as Error).message);}finally{setApproving("");}};
   return <section className={box}>
-    <h3 className="font-bold">Onaylı B2B iadeleri</h3><p className="text-xs text-slate-500">Bağlantılı satış faturası bulunan iadelerde fiziksel olarak teslim alınan ürün ve adetleri seçin. İade talebinin onaylanması tek başına stok girişi değildir.</p>
-    {q.isLoading?<p>Yükleniyor…</p>:q.isError?<p role="alert" className="text-red-700 text-sm">{(q.error as Error).message}</p>:!q.data?.length?<p className="text-sm text-slate-500">Satış faturasıyla eşleşen onaylı iade bulunmuyor.</p>:q.data.map(row=><div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e7edf6] p-3"><div className="text-sm"><strong>{row.customer} · {row.order_number}</strong><p className="text-xs text-slate-500">{row.reason||"İade"} · #{row.id}</p></div><Button variant="outline" disabled={Boolean(row.received_id)} onClick={()=>setSelected(row.id)}>{row.received_id?"Stoğa işlendi":"İade ürünlerini teslim al"}</Button></div>)}
+    <h3 className="font-bold">B2B iade talepleri</h3><p className="text-xs text-slate-500">Bağlantılı satış faturası bulunan iadelerde fiziksel olarak teslim alınan ürün ve adetleri seçin. İade talebinin onaylanması tek başına stok girişi değildir.</p>
+    {approvalError&&<p role="alert" className="text-xs text-red-700">{approvalError}</p>}
+    {q.isLoading?<p>Yükleniyor…</p>:q.isError?<p role="alert" className="text-red-700 text-sm">{(q.error as Error).message}</p>:!q.data?.length?<p className="text-sm text-slate-500">Bu mağazayla eşleşen B2B iade talebi bulunmuyor.</p>:q.data.map(row=><div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e7edf6] p-3"><div className="text-sm"><strong>{row.customer} · {row.order_number}</strong><p className="text-xs text-slate-500">{row.reason||"İade"} · #{row.id}</p><p className="mt-1 text-xs font-semibold">{row.received_id?"Stoğa işlendi":row.status==="approved"?"Onaylandı · fiziksel teslim bekliyor":row.status==="rejected"?"Reddedildi":row.status==="cancelled"?"İptal edildi":"Onay bekliyor"}</p></div><div className="flex flex-wrap items-center gap-2"><a className="text-xs font-bold text-sky-700 hover:underline" href={"/dukkan?tab=orders&storeId="+encodeURIComponent(storeId)+"&orderId="+encodeURIComponent(row.order_id)}>{row.invoice_id?"Sipariş detayı":"Önce satış faturasını oluştur"}</a>{!["approved","rejected","cancelled"].includes(row.status)&&<Button size="sm" disabled={Boolean(approving)} onClick={()=>void approve(row.id)}>{approving===row.id?"Onaylanıyor…":"İadeyi onayla"}</Button>}{row.status==="approved"&&<Button variant="outline" disabled={Boolean(row.received_id)||!row.invoice_id} onClick={()=>setSelected(row.id)}>{row.received_id?"Stoğa işlendi":"İade ürünlerini teslim al"}</Button>}</div></div>)}
     {selected&&<ReturnForm key={selected} path={base+"/"+encodeURIComponent(selected)} onClose={()=>setSelected("")} onSaved={()=>{setSelected("");void qc.invalidateQueries({queryKey:["dukkan-b2b-returns",storeId]});}}/>}
   </section>;
 }

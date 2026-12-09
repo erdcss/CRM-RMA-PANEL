@@ -82,7 +82,7 @@ export default function AdminOrders({storeId,onInvoiceCreated}:{storeId?:string;
             Tahsilatı doğrulanan kredi kartı ve Havale/EFT siparişlerini yönetin. Bildirilen havaleler ayrı sekmede kontrol edilir.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void refetch()}>Yenile</Button>
+        {section!=="returns"&&section!=="pending"&&<Button variant="outline" size="sm" onClick={() => void refetch()}>Yenile</Button>}
       </div>
       <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Sipariş ekranı bölümleri">
         <Button role="tab" aria-selected={section==="orders"} variant={section==="orders"?"default":"outline"}
