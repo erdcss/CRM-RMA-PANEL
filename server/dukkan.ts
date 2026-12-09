@@ -644,11 +644,18 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       // their invoice evidence as READ-ONLY archive documents; do not insert
       // into dukkan_invoices or repost stock, KDV or cari balances.
       const sid=store(req);
-      const standardSql=cashier
-        ?query.replace("ORDER BY i.id DESC","AND i.kind IN ('sale','sale_return') ORDER BY i.id DESC")
-        :query;
+      const search=z.string().trim().max(160).optional().parse(req.query.search)||"";
+      const invoiceType=z.enum(["sales","purchases"]).optional().parse(req.query.invoiceType);
+      if(cashier&&invoiceType==="purchases")deny("Alış faturaları için muhasebe yetkisi gerekiyor");
+      const normalize=(value:string)=>value.toLocaleLowerCase("tr-TR").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ı/g,"i");
+      const tokens=normalize(search).split(/\s+/).filter(Boolean);
+      // Fold Turkish characters before lower() (including both dotted and dotless I).
+      const match=(fields:string)=>"AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS token(term) WHERE strpos(lower(translate("+fields+",'ÇĞİIÖŞÜçğıöşü','CGIIOSUcgiosu')),token.term)=0) ";
+      const kindFilter=cashier||invoiceType==="sales"?"AND i.kind IN ('sale','sale_return') ":invoiceType==="purchases"?"AND i.kind IN ('purchase','purchase_return') ":"";
+      const standardSql=query.replace("ORDER BY i.id DESC",kindFilter+(tokens.length?match("concat_ws(' ',i.invoice_no,i.source_document_no,p.name,CASE WHEN i.b2b_order_id IS NOT NULL THEN 'B2B' ELSE '' END)"):"")+"ORDER BY i.id DESC");
+      const invoiceArgs=tokens.length?[sid,tokens]:[sid];
       const [standard,archived]=await Promise.all([
-        db.query(standardSql,[sid]),
+        db.query(standardSql,invoiceArgs),
         db.query(
           "SELECT ('archive-'||ie.id::text) AS id,ie.store_id,ie.party_id,"+
           "ie.document_no AS invoice_no,ie.kind,ie.document_date AS issued_at,ie.revision,"+
@@ -662,12 +669,13 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
           "JOIN dukkan_parties p ON p.id=ie.party_id AND p.store_id=ie.store_id "+
           "JOIN dukkan_cari_import_batches b ON b.id=ie.batch_id AND b.store_id=ie.store_id "+
           "WHERE ie.store_id=$1 AND ie.voided_at IS NULL AND ie.kind IN ('sale','purchase') "+
-          (cashier?"AND ie.kind='sale' ":"")+
+          (cashier||invoiceType==="sales"?"AND ie.kind='sale' ":invoiceType==="purchases"?"AND ie.kind='purchase' ":"")+
+          (tokens.length?match("concat_ws(' ',ie.document_no,p.name,'Arşiv')"):"")+
           "AND NOT EXISTS(SELECT 1 FROM dukkan_invoices i "+
           "WHERE i.store_id=ie.store_id AND i.status=\'posted\' AND i.party_id=ie.party_id "+
           "AND i.kind=ie.kind AND i.invoice_no=ie.document_no) "+
           "ORDER BY ie.document_date DESC,ie.id DESC LIMIT 5000",
-          [sid]
+          invoiceArgs
         ),
       ]);
       const asDay=(value:unknown)=>value instanceof Date

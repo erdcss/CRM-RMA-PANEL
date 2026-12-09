@@ -133,6 +133,9 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   });
   const toolbarStore=useRef(new URLSearchParams(window.location.search).get("storeId")||"");
   const [rows,setRows]=useState<Entry[]>([]);
+  const [invoiceSearch,setInvoiceSearch]=useState("");
+  const [invoiceSearchResult,setInvoiceSearchResult]=useState<{key:string;rows:Entry[]}|null>(null);
+  const [invoiceSearchError,setInvoiceSearchError]=useState<{key:string;message:string}|null>(null);
   const [showCategories,setShowCategories]=useState(()=>!embeddedProductCreate&&new URLSearchParams(window.location.search).get("view")==="categories");
   const [selectedCategory,setSelectedCategory]=useState<{key:string;name:string}|null>(null);
   const [categoryDataStore,setCategoryDataStore]=useState("");
@@ -336,6 +339,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     // React StrictMode may re-run mount effects: preserve restored filters on the second run.
     if(lastCariContext.current===context)return;
     lastCariContext.current=context;
+    setInvoiceSearch("");setInvoiceSearchResult(null);setInvoiceSearchError(null);
     setDraft(section==="sales"&&standaloneSalesCreate?{date:purchaseInvoiceNow().date}:{});setNewProductMarkup(null);setNewProductCustomMarkup("");setLines([{...NEW_LINE}]);
     setShowForm((standaloneSalesCreate&&section==="sales")||(standaloneProductCreate&&section==="products"));
     setCreatedInvoiceNumber(null);setCreatedProductName(null);
@@ -877,7 +881,25 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const invoiceQuantityLabel=Object.entries(invoiceQuantityTotals).map(([unit,q])=>formatProductQuantity(q)+" "+unit).join(" · ")||"0 ADET";
   const total=lines.reduce((sum,l)=>sum+Number(l.quantity||0)*Number(l.unitPrice||0)*(1+Number(section==="orders"?0:l.taxRate||0)/100),0);
   const isCariSection=section==="parties"||section==="suppliers";
-  const displayed=rows.filter(v=>{
+  const invoiceList=(section==="sales"&&!standaloneSalesCreate)||section==="purchases";
+  const searchTerm=invoiceSearch.trim();
+  const searchKey=storeId+":"+section+":"+searchTerm;
+  const searching=invoiceList&&!!searchTerm;
+  const searchError=searching&&invoiceSearchError?.key===searchKey?invoiceSearchError.message:"";
+  const searchLoading=searching&&!searchError&&invoiceSearchResult?.key!==searchKey;
+  useEffect(()=>{
+    if(!searching||!storeId)return;
+    let cancelled=false;
+    setInvoiceSearchError(null);
+    const timer=window.setTimeout(()=>{
+      const params=new URLSearchParams({search:searchTerm,invoiceType:section});
+      void api(base+"/data/invoices?"+params.toString()).then(result=>{
+        if(!cancelled)setInvoiceSearchResult({key:searchKey,rows:Array.isArray(result)?result:[]});
+      }).catch(e=>{if(!cancelled)setInvoiceSearchError({key:searchKey,message:(e as Error).message});});
+    },250);
+    return()=>{cancelled=true;window.clearTimeout(timer);};
+  },[searching,storeId,section,searchTerm,searchKey,base,refresh]);
+  const displayed=(searching?(invoiceSearchResult?.key===searchKey?invoiceSearchResult.rows:[]):rows).filter(v=>{
     if(section==="sales")return ["sale","sale_return"].includes(v.kind);
     if(section==="purchases")return ["purchase","purchase_return"].includes(v.kind);
     if(!isCariSection)return true;
@@ -1417,6 +1439,14 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
               canReconcile={["owner","manager","accountant"].includes(String(currentStore?.role))}
               onChanged={()=>setRefresh(value=>value+1)}
             />}
+            {invoiceList&&<div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="relative w-full max-w-xl">
+                <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
+                <input type="search" aria-label="Fatura ara" placeholder="Fatura numarası veya cari firma adı ile ara..." maxLength={160} className={inputClass+" w-full pl-10 pr-12 [&::-webkit-search-cancel-button]:appearance-none"} value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)}/>
+                {invoiceSearch&&<button type="button" aria-label="Aramayı temizle" title="Aramayı temizle" onClick={()=>setInvoiceSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={17}/></button>}
+              </div>
+              {searching&&<span role="status" className="text-xs font-semibold text-slate-500">{searchLoading?"Aranıyor...":searchError?"Arama başarısız":displayed.length+" eşleşen fatura"}</span>}
+            </div>}
             {section!=="stock"&&!(standaloneSalesCreate&&section==="sales")&&!(standaloneProductCreate&&section==="products")&&<div className="overflow-x-auto rounded-2xl border border-[#e8eef7]">
               <table className={"w-full border-collapse text-left text-sm "+(section==="products"?"min-w-[1120px]":isCariSection?"min-w-[1120px]":"min-w-[650px]")}>
                 <thead className="bg-[#f0f5fc] text-xs font-bold text-[#58708d]"><tr>
@@ -1624,7 +1654,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                 </tr>)}</tbody>
               </table>
               {tableRows.length===0&&<div className="py-10 text-center text-sm text-slate-500">
-                {section==="products"&&rows.length>0?
+                {searching?(searchLoading?"Faturalar aranıyor...":searchError?<span role="alert" className="text-red-700">{searchError} <button type="button" onClick={()=>setRefresh(v=>v+1)} className="font-bold underline">Tekrar dene</button></span>:<>Aramanızla eşleşen fatura bulunamadı. <button type="button" onClick={()=>setInvoiceSearch("")} className="font-bold text-[#17649f] underline">Aramayı temizle</button></>):section==="products"&&rows.length>0?
                   <>Filtrelerle eşleşen ürün bulunamadı.
                     <button type="button" onClick={()=>setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR})}
                       className="ml-2 font-semibold text-[#17649f] underline">Filtreleri Temizle</button>
