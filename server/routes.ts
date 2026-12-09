@@ -49,7 +49,7 @@ import { registerB2BCustomerInsights } from "./b2b-customer-insights";
 import { registerB2BLedgerImportRoutes } from "./b2b-ledger-import";
 import { registerB2BLedgerAdvancedRoutes } from "./b2b-ledger-advanced";
 import {registerMarketingRoutes,saveMarketingConsent,queueMarketingWelcome,startMarketingWorker,readMarketingPreference,updateMarketingPreference} from "./b2b-whatsapp-marketing";
-import {saveApprovalWhatsAppConsent,queueApprovalWhatsApp,startApprovalWhatsAppWorker,registerApprovalWhatsAppRoutes} from "./b2b-approval-whatsapp";
+import {saveApprovalWhatsAppConsent,queueApprovalWhatsApp,startApprovalWhatsAppWorker,registerApprovalWhatsAppRoutes,readApprovalWhatsAppPreference,updateApprovalWhatsAppPreference} from "./b2b-approval-whatsapp";
 import { registerMarketplaceRoutes, ensureMarketplaceSchema } from "./marketplace";
 import { registerMetaCatalogFeed } from "./meta-catalog";
 import { registerMetaCatalogAdmin } from "./meta-catalog-sync";
@@ -4119,6 +4119,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+
+  app.get("/api/b2b/account/whatsapp-approval", requireB2B, async (_req,res)=>{
+    res.setHeader("Cache-Control","private, no-store");
+    try{return res.json(await readApprovalWhatsAppPreference(res.locals.b2bUser.id));}
+    catch(e){console.error("Approval preference read",e);return res.status(503).json({error:"WhatsApp onay izni alınamadı."});}
+  });
+  app.patch("/api/b2b/account/whatsapp-approval", requireB2B, async (req,res)=>{
+    res.setHeader("Cache-Control","private, no-store");
+    if(!req.is("application/json")||typeof req.body?.optedIn!=="boolean")return res.status(400).json({error:"Geçerli bildirim tercihi gerekli."});
+    try{
+      const result=await updateApprovalWhatsAppPreference(res.locals.b2bUser.id,req.body.optedIn,req.body.source==="mobile_settings"?"mobile_settings":"web_settings");
+      if(!result)return res.status(403).json({error:"Aktif ve onaylı B2B hesabı gerekiyor."});
+      if("invalidPhone" in result)return res.status(409).json({error:"İzin vermek için geçerli kayıtlı cep telefonu gerekli. Destek hattına başvurun."});
+      return res.json(result);
+    }catch(e){console.error("Approval preference update",e);return res.status(503).json({error:"WhatsApp onay izni kaydedilemedi."});}
+  });
 
   app.get("/api/b2b/account/whatsapp-marketing", requireB2B, async (_req,res)=>{
     res.setHeader("Cache-Control","private, no-store");

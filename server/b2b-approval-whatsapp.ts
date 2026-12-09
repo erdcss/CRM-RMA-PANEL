@@ -39,12 +39,17 @@ export async function ensureApprovalWhatsAppSchema(){
     "user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,",
     "opted_in BOOLEAN NOT NULL DEFAULT FALSE,source TEXT NOT NULL,notice TEXT NOT NULL,",
     "agreed_at TIMESTAMPTZ,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());",
+    "CREATE TABLE IF NOT EXISTS b2b_wa_approval_preference_events(id BIGSERIAL PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,opted_in BOOLEAN NOT NULL,source TEXT NOT NULL,notice TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());",
     "CREATE TABLE IF NOT EXISTS b2b_wa_approval_deliveries(",
     "id BIGSERIAL PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,",
     "approved_at TIMESTAMPTZ NOT NULL,phone TEXT NOT NULL,",
     "status TEXT NOT NULL DEFAULT 'pending',wamid TEXT UNIQUE,error_code TEXT,",
     "queued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),",
-    "UNIQUE(user_id,approved_at));",
+    "attempt_no INTEGER NOT NULL DEFAULT 1,",
+    "UNIQUE(user_id,approved_at,attempt_no));",
+    "ALTER TABLE b2b_wa_approval_deliveries ADD COLUMN IF NOT EXISTS attempt_no INTEGER NOT NULL DEFAULT 1;",
+    "CREATE UNIQUE INDEX IF NOT EXISTS b2b_wa_approval_attempt_unique ON b2b_wa_approval_deliveries(user_id,approved_at,attempt_no);",
+    "ALTER TABLE b2b_wa_approval_deliveries DROP CONSTRAINT IF EXISTS b2b_wa_approval_deliveries_user_id_approved_at_key;",
     "CREATE INDEX IF NOT EXISTS b2b_wa_approval_delivery_queue",
     "ON b2b_wa_approval_deliveries(status,queued_at);"
   ].join(" ")).then(()=>undefined).catch(error=>{schemaPromise=null;throw error});
@@ -64,6 +69,31 @@ export async function saveApprovalWhatsAppConsent(
   ].join(" "),[userId,optedIn,source,APPROVAL_WA_NOTICE]);
 }
 
+export async function readApprovalWhatsAppPreference(userId:number){
+  await ensureApprovalWhatsAppSchema();
+  const result=await pool!.query("SELECT opted_in,updated_at FROM b2b_wa_approval_consent WHERE user_id=$1",[userId]);
+  return {optedIn:result.rows[0]?.opted_in===true,updatedAt:result.rows[0]?.updated_at??null};
+}
+export async function updateApprovalWhatsAppPreference(userId:number,optedIn:boolean,source:"web_settings"|"mobile_settings"){
+  await ensureApprovalWhatsAppSchema();
+  const c=await pool!.connect();
+  try{
+    await c.query("BEGIN");
+    const account=(await c.query("SELECT id,phone FROM users WHERE id=$1 AND role='b2b_customer' AND is_active=1 AND application_status='approved' FOR UPDATE",[userId])).rows[0];
+    if(!account){await c.query("ROLLBACK");return null;}
+    if(optedIn&&!approvalPhone(account.phone)){await c.query("ROLLBACK");return {invalidPhone:true} as const;}
+    const current=(await c.query("SELECT opted_in,updated_at FROM b2b_wa_approval_consent WHERE user_id=$1 FOR UPDATE",[userId])).rows[0];
+    let row=current;
+    if(!current||current.opted_in!==optedIn){
+      row=(await c.query("INSERT INTO b2b_wa_approval_consent(user_id,opted_in,source,notice,agreed_at) VALUES($1,$2,$3,$4,CASE WHEN $2 THEN NOW() ELSE NULL END) ON CONFLICT(user_id) DO UPDATE SET opted_in=EXCLUDED.opted_in,source=EXCLUDED.source,notice=EXCLUDED.notice,agreed_at=EXCLUDED.agreed_at,updated_at=NOW() RETURNING opted_in,updated_at",[userId,optedIn,source,APPROVAL_WA_NOTICE])).rows[0];
+      await c.query("INSERT INTO b2b_wa_approval_preference_events(user_id,opted_in,source,notice) VALUES($1,$2,$3,$4)",[userId,optedIn,source,APPROVAL_WA_NOTICE]);
+    }
+    if(!optedIn)await c.query("UPDATE b2b_wa_approval_deliveries SET status='skipped',error_code='consent_revoked',updated_at=NOW() WHERE user_id=$1 AND status='pending'",[userId]);
+    await c.query("COMMIT");
+    return {optedIn:row.opted_in===true,updatedAt:row.updated_at};
+  }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
+}
+
 export async function queueApprovalWhatsApp(userId:number):Promise<boolean>{
   if(!pool)return false;
   await ensureApprovalWhatsAppSchema();
@@ -75,7 +105,7 @@ export async function queueApprovalWhatsApp(userId:number):Promise<boolean>{
     "AND u.is_active=1 AND u.approved_at IS NOT NULL AND u.credentials_sent_at IS NOT NULL",
     "AND c.opted_in=TRUE AND u.phone IS NOT NULL",
     "AND u.company_name NOT IN ('Çalışkan B2B - Apple İnceleme','Çalışkan B2B - Google Play İnceleme')",
-    "ON CONFLICT(user_id,approved_at) DO NOTHING RETURNING id"
+    "ON CONFLICT(user_id,approved_at,attempt_no) DO NOTHING RETURNING id"
   ].join(" "),[userId]);
   if(result.rowCount)void processApprovalWhatsAppQueue()
     .catch(error=>console.error("Approval WhatsApp immediate worker",error));
@@ -137,14 +167,14 @@ export async function processApprovalWhatsAppQueue(){
       try{
         const result=await pool.query([
           "SELECT u.phone,u.company_name,u.email,u.application_status,u.is_active,",
-          "u.approved_at,u.credentials_sent_at,c.opted_in",
+          "u.approved_at,u.credentials_sent_at,u.must_change_password,c.opted_in",
           "FROM users u JOIN b2b_wa_approval_consent c ON c.user_id=u.id",
           "WHERE u.id=$1"
         ].join(" "),[row.user_id]);
         const user=result.rows[0];
         const to=approvalPhone(user?.phone);
         const eligible=user?.opted_in===true&&user?.application_status==="approved"
-          &&Number(user?.is_active)===1&&user?.credentials_sent_at
+          &&Number(user?.is_active)===1&&user?.credentials_sent_at&&Number(user?.must_change_password)===1
           &&user?.approved_at&&new Date(user.approved_at).getTime()===new Date(row.approved_at).getTime()
           &&to&&user?.email&&user?.company_name;
         if(!eligible){

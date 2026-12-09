@@ -499,8 +499,10 @@ function SupportPanel({ toast }: { toast: ReturnType<typeof useToast>["toast"] }
   );
 }
 
-function WhatsAppMarketingPanel({toast}:{toast:ReturnType<typeof useToast>["toast"]}){
-  const key=["/api/b2b/account/whatsapp-marketing"];
+function WhatsAppPreferenceRow({toast,kind}:{toast:ReturnType<typeof useToast>["toast"];kind:"marketing"|"approval"}){
+  const approval=kind==="approval";
+  const label=approval?"WhatsApp firma onayı ve ilk giriş bildirimlerine izin ver":"WhatsApp kampanya bildirimlerine izin ver";
+  const key=["/api/b2b/account/whatsapp-"+kind];
   const preference=useQuery<{optedIn:boolean;updatedAt:string|null}>({
     queryKey:key,queryFn:()=>getJson(key[0]),staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,
   });
@@ -511,21 +513,23 @@ function WhatsAppMarketingPanel({toast}:{toast:ReturnType<typeof useToast>["toas
     try{
       const response=await apiRequest("PATCH",key[0],{optedIn,source:"web_settings"});
       queryClient.setQueryData(key,await response.json());
-      toast({title:optedIn?"WhatsApp kampanya izni açıldı":"WhatsApp kampanya izni kapatıldı"});
+      toast({title:(approval?"WhatsApp firma onay izni":"WhatsApp kampanya izni")+(optedIn?" açıldı":" kapatıldı")});
     }catch(e){toast({title:"Tercih kaydedilemedi",description:e instanceof Error?e.message:"Tekrar deneyin.",variant:"destructive"});await preference.refetch();}
     finally{setSaving(false);}
   };
-  return <Panel title="Bildirim Tercihleri" description="WhatsApp üzerinden almak istediğiniz bildirimleri yönetin.">
-    <div className="flex items-start justify-between gap-4 rounded-xl border p-4">
+  return <div className="flex items-start justify-between gap-4 rounded-xl border p-4">
       <div className="min-w-0 flex-1 space-y-2">
-        <Label htmlFor="whatsapp-marketing-opt-in" className="text-sm font-bold">WhatsApp kampanya bildirimlerine izin ver</Label>
-        <p className="text-sm text-slate-500">Çalışkan B2B tarafından WhatsApp üzerinden yeni ürün, tanıtım, indirim ve kampanya mesajları almayı kabul ediyorum. Bu izin isteğe bağlıdır. Dilediğiniz zaman buradan kapatabilir veya WhatsApp'tan DUR yazabilirsiniz.</p>
-        <p className="text-xs text-slate-500">Sipariş ve hizmet bildirimlerinden ayrıdır.</p>
+        <Label htmlFor={"whatsapp-"+kind+"-opt-in"} className="text-sm font-bold">{label}</Label>
+        <p className="text-sm text-slate-500">{approval?"Çalışkan B2B firma başvurumun sonucu ve ilk giriş bilgilendirmesi için kayıtlı cep telefonuma WhatsApp üzerinden mesaj gönderilmesini kabul ediyorum. Bu izin isteğe bağlıdır ve pazarlama izninden ayrıdır. Dilediğiniz zaman buradan kapatabilirsiniz.":"Çalışkan B2B tarafından WhatsApp üzerinden yeni ürün, tanıtım, indirim ve kampanya mesajları almayı kabul ediyorum. Bu izin isteğe bağlıdır. Dilediğiniz zaman buradan kapatabilir veya WhatsApp'tan DUR yazabilirsiniz."}</p>
+        <p className="text-xs text-slate-500">{approval?"Bu tercih kampanya iznini değiştirmez. İzin açmak tek başına mesaj göndermez.":"Firma onayı ve hizmet bildirimlerinden ayrıdır."}</p>
         {preference.isError?<Button type="button" size="sm" variant="outline" onClick={()=>void preference.refetch()}>Tekrar dene</Button>:<p aria-live="polite" className="text-xs font-medium text-slate-600">{saving?"Kaydediliyor…":preference.isLoading?"Yükleniyor…":preference.data?.optedIn?"İzin açık":"İzin kapalı"}</p>}
       </div>
-      <Switch id="whatsapp-marketing-opt-in" checked={preference.data?.optedIn===true} disabled={saving||preference.isLoading||preference.isError||!preference.data} onCheckedChange={v=>void update(v)}/>
-    </div>
-  </Panel>;
+      <Switch id={"whatsapp-"+kind+"-opt-in"} checked={preference.data?.optedIn===true} disabled={saving||preference.isLoading||preference.isError||!preference.data} onCheckedChange={v=>void update(v)}/>
+    </div>;
+}
+
+function WhatsAppMarketingPanel({toast}:{toast:ReturnType<typeof useToast>["toast"]}){
+  return <Panel title="Bildirim Tercihleri" description="WhatsApp üzerinden almak istediğiniz bildirimleri yönetin."><div className="space-y-3"><WhatsAppPreferenceRow toast={toast} kind="marketing"/><WhatsAppPreferenceRow toast={toast} kind="approval"/></div></Panel>;
 }
 
 function SettingsPanel({ toast }: { toast: ReturnType<typeof useToast>["toast"] }) {
