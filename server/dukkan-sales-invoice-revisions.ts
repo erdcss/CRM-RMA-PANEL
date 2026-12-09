@@ -67,10 +67,10 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
     }
     if(delta===0)continue;
     const updated=await c.query(
-      "UPDATE dukkan_products SET stock=stock+$3 WHERE store_id=$1 AND id=$2 AND stock+$3>=0 RETURNING id",
-      [storeId,productId,delta]
+      "UPDATE dukkan_products SET stock=stock+$3 WHERE store_id=$1 AND id=$2 AND ($4::boolean OR $3::numeric>=0 OR stock+$3>=0) RETURNING id",
+      [storeId,productId,delta,doc.kind==="sale"]
     );
-    if(!updated.rowCount)fail("Stok yetersiz veya ürün bu mağazaya ait değil. Stok koduna bağlı ürün: "+productId);
+    if(!updated.rowCount)fail(doc.kind==="sale"?"Ürün bu mağazaya ait değil: "+productId:"Stok yetersiz veya ürün bu mağazaya ait değil: "+productId);
   }
 
   // Existing ledger postings are replaced, not double-booked. Other payments

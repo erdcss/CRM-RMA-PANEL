@@ -1,4 +1,6 @@
 import AdminOrders from "@/pages/admin-orders";
+import {invoiceStockWarnings} from "@/lib/dukkan-invoice-stock-warnings";
+import {DukkanInvoiceStockWarning} from "@/components/dukkan-invoice-stock-warning";
 import {groupedCategoryName} from "@shared/category-grouping";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent, FormEvent, ReactNode } from "react";
@@ -845,6 +847,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     const unit=String(products.find(p=>String(p.id)===l.productId)?.unit||"adet").trim().toLocaleUpperCase("tr-TR");
     return unit==="ADET"&&(!l.quantity||Number.isInteger(Number(l.quantity)));
   };
+  const stockWarnings=section==="sales"&&(!draft.kind||draft.kind==="sale")?invoiceStockWarnings(lines,products):new Map();
   const invoiceQuantityTotals=lines.reduce<Record<string,number>>((acc,l)=>{
     const p=products.find(p=>String(p.id)===l.productId);
     if(p){const unit=String(p.unit||"adet").toLocaleUpperCase("tr-TR");const q=Number(l.quantity);if(Number.isFinite(q)&&q>0)acc[unit]=(acc[unit]||0)+q;}
@@ -1259,6 +1262,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                     {["sales","purchases"].includes(section)?<DukkanInvoicePicker kind="product" items={products} value={l.productId} onChange={v=>updateLine(i,"productId",v)} onSelectMany={ids=>applyInvoiceProductSelection(i,ids)} maxSelection={201-lines.length} disabled={busy} storeId={storeId} partyId={draft.partyId||""} priceKind={section==="purchases"?"purchase":"sale"} onRefreshProducts={canManage&&isWriter?refreshInvoiceProducts:undefined}/>:<select aria-label="Ürün" className={inputClass} value={l.productId} required onChange={e=>updateLine(i,"productId",e.target.value)}>
                       <option value="">Ürün seç</option>{productOpts.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
                     </select>}
+                    <DukkanInvoiceStockWarning warning={stockWarnings.get(l.productId)}/>
                   </div>
                   <label className="md:col-span-2"><span className="mb-1 block text-xs font-semibold md:hidden">Miktar</span>
                     <input aria-label="Miktar" className={inputClass} required min={wholePieceQuantity(l)?"1":"0.001"} step={wholePieceQuantity(l)?"1":"0.001"} inputMode={wholePieceQuantity(l)?"numeric":"decimal"} type="number" value={l.quantity} onChange={e=>updateLine(i,"quantity",e.target.value)} onBlur={e=>updateLine(i,"quantity",normalizeInvoiceQuantity(e.currentTarget.value))}/>

@@ -1,4 +1,6 @@
 import {backOr} from "@/lib/navigation-history";
+import {invoiceStockWarnings} from "@/lib/dukkan-invoice-stock-warnings";
+import {DukkanInvoiceStockWarning} from "@/components/dukkan-invoice-stock-warning";
 import {useCallback,useEffect,useMemo,useState,type FormEvent} from "react";
 import {useLocation} from "wouter";
 import {DukkanInvoicePicker} from "@/components/dukkan-invoice-picker";
@@ -121,6 +123,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const current=details?.invoice||{};
   const readOnly=mode==="view"||mode==="delete";
   const isArchiveEdit=archived&&mode==="edit";
+  const stockWarnings=!isArchiveEdit&&String(current.kind)==="sale"?invoiceStockWarnings(lines,products,mode==="edit"&&!archived?(details?.lines||[]):[]):new Map();
   const itemTotal=(line:InvoiceLine)=>Number(line.quantity||0)*Number(line.unitPrice||0)*(1+Number(line.taxRate||0)/100);
   const total=useMemo(()=>lines.reduce((sum,l)=>sum+itemTotal(l),0),[lines]);
   const wholePieceQuantity=(l:InvoiceLine)=>{
@@ -377,6 +380,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
               <div className="min-w-0 text-xs font-semibold md:col-span-4">Stoktan ürün seçimi
                 <DukkanInvoicePicker kind="product" items={products} value={line.productId} onChange={v=>changeLine(index,"productId",v)} onSelectMany={ids=>applyInvoiceProductSelection(index,ids)} maxSelection={201-lines.length} disabled={busy} className="mt-1" storeId={storeId} partyId={partyId} priceKind={String(current.kind).startsWith("purchase")?"purchase":"sale"} onRefreshProducts={["owner","manager"].includes(role)?refreshInvoiceProducts:undefined}/>
                 {archived&&line.productName&&<span className="mt-1 block text-[11px] text-amber-800">Kaynak: {line.productName}</span>}
+                <DukkanInvoiceStockWarning warning={stockWarnings.get(line.productId)}/>
               </div>}
             <label className="text-xs font-semibold md:col-span-2">Miktar
               <input className={field+" mt-1"} type="number" min={wholePieceQuantity(line)?"1":"0.001"} step={wholePieceQuantity(line)?"1":"0.001"} inputMode={wholePieceQuantity(line)?"numeric":"decimal"} required value={line.quantity} onChange={e=>changeLine(index,"quantity",e.target.value)} onBlur={e=>changeLine(index,"quantity",normalizeInvoiceQuantity(e.currentTarget.value))}/>
