@@ -112,55 +112,61 @@ export async function exportFreightReceipt(data:ShippingLabelData,date:string,pr
   const y=(n:number)=>top+n;
   const x=18,right=582,width=564;
   // Header: brand and sender contacts at left, copy badge and document title at right.
-  if(logo)drawLogo(26,y(17),225,56);
-  else text(group?"ÇALIŞKAN B2B":data.sender.name,26,y(52),27,true,320);
-  block(data.sender.address,21,y(76),328,14,9,false,6.5);
-  block([data.sender.phone,data.companyEmail].filter(Boolean).join(" - "),21,y(91),328,13,9,false,6.5);
+  if(logo)drawLogo(26,y(17),204,51);
+  else text(group?"ÇALIŞKAN B2B":data.sender.name,26,y(52),24,true,320);
+  block(data.sender.address,21,y(76),328,14,8.5,false,6.5);
+  block([data.sender.phone,data.companyEmail].filter(Boolean).join(" - "),21,y(91),328,13,8.5,false,6.5);
   rule(358,y(44),358,y(100),1);
   rect(374,y(20),208,23,ink,0);
-  text(title,478,y(36),12,true,198,"center",paper);
+  text(title,478,y(36),11,true,198,"center",paper);
   rect(374,y(49),208,49,undefined,2);
-  text("AMBAR FİŞİ",478,y(82),30,true,194,"center");
+  text("AMBAR FİŞİ",478,y(81),26,true,194,"center");
   rule(x,y(108),right,y(108),1.2);
   // Recipient and separate date/reference table.
   rect(x,y(121),390,73,undefined,1.1);
   rule(x,y(141),408,y(141));rule(x,y(160),408,y(160));
-  text("AD SOYAD",26,y(135),11,true,100);
-  text(":",123,y(135),11,true);
-  text(data.receiver.name,135,y(135),12,true,265);
-  text("TELEFON",26,y(154),11,true,100);
-  text(":",123,y(154),11,true);
-  text(data.receiver.phone,135,y(154),11,true,265);
-  text("SEVK ADRESİ",26,y(179),11,true,100);
-  text(":",123,y(174),11,true);
-  block(data.receiver.address,135,y(162),266,30,10,false,7);
+  text("AD SOYAD",26,y(135),10,true,100);
+  text(":",123,y(135),10,true);
+  text(data.receiver.name,135,y(135),11,true,265);
+  text("TELEFON",26,y(154),10,true,100);
+  text(":",123,y(154),10,true);
+  text(data.receiver.phone,135,y(154),10,true,265);
+  text("SEVK ADRESİ",26,y(179),10,true,100);
+  text(":",123,y(174),10,true);
+  block(data.receiver.address,135,y(162),266,30,9,false,7);
   rect(416,y(121),166,73,undefined,1.1);
   rule(422,y(155),576,y(155),.8);
-  text("Sevk Tarihi : "+date.split("-").reverse().join("."),423,y(143),11,true,152);
-  text("Belge No : "+data.invoiceNo,423,y(177),10.5,true,152);
+  text("Sevk Tarihi : "+date.split("-").reverse().join("."),423,y(143),10,true,152);
+  text("Belge No : "+data.invoiceNo,423,y(177),9.5,true,152);
   // Province/district strip, using saved delivery region.
   rect(x,y(203),width,24,undefined,1.1);
   rule(220,y(208),220,y(222),1);
-  text("İL   :",28,y(219),11,true,45);
-  text(data.receiverRegion?.city||"",77,y(219),11,false,133);
-  text("İLÇE   :",241,y(219),11,true,72);
-  text(data.receiverRegion?.district||"",317,y(219),11,false,255);
+  text("İL   :",28,y(219),10,true,45);
+  text(data.receiverRegion?.city||"",77,y(219),10,false,133);
+  text("İLÇE   :",241,y(219),10,true,72);
+  text(data.receiverRegion?.district||"",317,y(219),10,false,255);
   // High-contrast package quantity: largest text on the receipt after its brand.
   rect(x,y(242),width,47,undefined,2.2);
   rect(x,y(242),134,47,ink,0);
-  text("Teslim Edilen",28,y(260),13,true,115,"left",paper);
-  text("Koli/Bağ Adeti :",28,y(277),13,true,115,"left",paper);
-  text(data.packageCount+" KOLİ TESLİM EDİLDİ",367,y(276),31,true,420,"center");
+  text("Teslim Edilen",28,y(260),12,true,115,"left",paper);
+  text("Koli/Bağ Adeti :",28,y(277),12,true,115,"left",paper);
+  text(data.packageCount+" KOLİ TESLİM EDİLDİ",367,y(274),27,true,420,"center");
   // Actual signature/stamp boxes; leave sender body completely empty.
   const boxW=276,boxY=y(304),boxH=102;
   rect(x,boxY,boxW,boxH,undefined,1.1);
   rect(306,boxY,boxW,boxH,undefined,1.1);
   rect(x,boxY,boxW,24,"#e8e8e8",1.1);
   rect(306,boxY,boxW,24,"#e8e8e8",1.1);
-  text("TESLİM EDEN İMZA / KAŞE",156,y(320),11.5,true,260,"center");
-  text("TESLİM ALAN NAKLİYE İMZA / KAŞE",444,y(320),11.5,true,260,"center");
-  text(data.freightName||"",444,y(353),17,true,260,"center");
-  if(data.freightPhone)text(data.freightPhone,444,y(372),13,true,260,"center");
+  text("TESLİM EDEN İMZA / KAŞE",156,y(320),10.5,true,260,"center");
+  text("TESLİM ALAN NAKLİYE İMZA / KAŞE",444,y(320),10.5,true,260,"center");
+  // Keep the carrier name and phone in one compact line, preserving stamp space.
+  const freightLine=[data.freightName?.trim(),data.freightPhone?.trim()].filter(Boolean).join(" · ").replace(/\s+/g," ");
+  if(freightLine){
+   let size=10;
+   ctx.font="700 "+size+"px Arial,sans-serif";
+   while(ctx.measureText(freightLine).width>260&&size>7.5){size-=.5;ctx.font="700 "+size+"px Arial,sans-serif";}
+   text(freightLine,444,y(343),size,true,260,"center");
+  }
  };
  copy(0,"FİRMADA KALACAK");
  ctx.setLineDash([6,5]);rule(14,half,586,half,1.2);ctx.setLineDash([]);
