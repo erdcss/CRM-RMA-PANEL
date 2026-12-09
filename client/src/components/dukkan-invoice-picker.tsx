@@ -91,7 +91,7 @@ export function DukkanInvoicePicker({kind,items,value,onChange,disabled,classNam
           <span className="block break-words text-xs font-semibold leading-snug">{txt(selected.name)}</span>
           {selected.sku&&<span className="mt-0.5 block truncate text-[11px] text-slate-500">{txt(selected.sku)}</span>}
         </span>
-      </>:<span className="min-w-0 flex-1 truncate">{selected?txt(selected.name):value?"Seçili kayıt #"+value:title}</span>}
+      </>:<span className="min-w-0 flex-1 truncate">{selected?txt(selected.name):value?"Seçili kayıt #"+value:title}{!product&&selected?.is_b2b_customer===true&&<span className="ml-2 inline-flex rounded-md bg-yellow-200 px-2 py-0.5 text-[10px] font-bold text-yellow-950">B2B müşterisi</span>}</span>}
       <ChevronDown size={16} className="shrink-0 text-slate-500"/>
     </button></Dialog.Trigger>
     <Dialog.Portal>

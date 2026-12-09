@@ -1,4 +1,5 @@
 import {previewB2BInvoice,postB2BInvoice,listB2BReturnReceipts,previewB2BReturn,receiveB2BReturn,unpostedB2BProductSales} from "./dukkan-b2b-orders";
+import {B2B_PARTY_SCHEMA,syncB2BCustomers,syncB2BCustomersIfDue} from "./dukkan-b2b-customers";
 import {SALES_DRAFT_SCHEMA_SQL,draftSchema,draftIdSchema,listSalesDrafts,saveSalesDraft,discardSalesDraft,lockDraftForPosting,markDraftPosted,seedRequestedSalesDraft} from "./dukkan-sales-drafts";
 import {assertNewProductImageSize} from "./dukkan-image-meta";
 import {dukkanStockDocumentGapsSql,reconcileMissingInvoiceStock} from "./dukkan-stock-reconciliation";
@@ -57,6 +58,7 @@ const SCHEMA = [
   "ALTER TABLE dukkan_parties ADD COLUMN IF NOT EXISTS special_code_2 TEXT",
   "ALTER TABLE dukkan_parties ADD COLUMN IF NOT EXISTS special_code_3 TEXT",
   "ALTER TABLE dukkan_parties ADD COLUMN IF NOT EXISTS notes TEXT",
+  B2B_PARTY_SCHEMA,
   "CREATE UNIQUE INDEX IF NOT EXISTS dukkan_parties_source_cari_unique ON dukkan_parties(store_id,source_cari_no) WHERE source_cari_no IS NOT NULL",
   "CREATE TABLE IF NOT EXISTS dukkan_products (id BIGSERIAL PRIMARY KEY, store_id BIGINT NOT NULL REFERENCES dukkan_stores(id), sku TEXT NOT NULL, barcode TEXT, name TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'adet', stock NUMERIC(16,3) NOT NULL DEFAULT 0, purchase_price NUMERIC(18,2) NOT NULL DEFAULT 0, sale_price NUMERIC(18,2) NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(store_id,sku), UNIQUE(store_id,id))",
   "ALTER TABLE dukkan_products DROP CONSTRAINT IF EXISTS dukkan_products_stock_check",
@@ -460,6 +462,7 @@ async function ready() {
     })
     .then(async()=>{try{console.info("Dukkan requested sales draft:",await seedRequestedSalesDraft(pool!));}catch(error){console.error("Dukkan requested sales draft not saved:",error instanceof Error?error.message:"unknown");}})
     .then(async()=>{try{await clearApprovedCaliskanGroupOnce(pool!);}catch(error){console.error("Dukkan approved cari clear needs attention:",error);}})
+    .then(async()=>{try{console.info("Dukkan B2B customer sync:",await syncB2BCustomers(pool!));}catch(error){console.error("Dukkan B2B customer sync failed:",error instanceof Error?error.message:"unknown");}})
     .catch((error) => { schemaPromise = undefined; throw error; });
   await schemaPromise;
   return pool;
@@ -601,7 +604,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   }));
 
   const listQueries: Record<string,string> = {
-    parties:"SELECT p.*,COALESCE(SUM(e.debit-e.credit),0) AS balance,MAX(e.created_at) AS last_transaction_at FROM dukkan_parties p LEFT JOIN dukkan_cari_entries e ON e.store_id=p.store_id AND e.party_id=p.id WHERE p.store_id=$1 GROUP BY p.id ORDER BY p.id DESC LIMIT 5000",
+    parties:"SELECT p.*,EXISTS(SELECT 1 FROM dukkan_b2b_party_links l WHERE l.store_id=p.store_id AND l.party_id=p.id) AS is_b2b_customer,COALESCE(SUM(e.debit-e.credit),0) AS balance,MAX(e.created_at) AS last_transaction_at FROM dukkan_parties p LEFT JOIN dukkan_cari_entries e ON e.store_id=p.store_id AND e.party_id=p.id WHERE p.store_id=$1 GROUP BY p.id ORDER BY p.id DESC LIMIT 5000",
     products:"SELECT p.id,p.store_id,COALESCE(p.b2b_source_sku,p.sku) AS sku,COALESCE(p.b2b_source_barcode,p.barcode) AS barcode,"+
       "p.name,p.unit,p.stock,p.purchase_price,p.sale_price,p.campaign_price,p.brand,p.category,p.description,p.publish_b2b,"+
       "p.b2b_product_id,p.units_per_box,p.min_order_qty,p.allow_backorder,p.created_at,p.archived_at,p.deleted_at,"+
@@ -675,6 +678,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       return res.json(records);
     }
     if(resource==="products")syncMissingB2BWithoutBlocking(db,store(req));
+    if(resource==="parties"&&res.locals.dukkanAdmin&&res.locals.dukkanRole!=="viewer")await syncB2BCustomersIfDue(db,store(req)).catch(error=>console.error("B2B customer refresh failed",error instanceof Error?error.message:"unknown"));
     res.setHeader("Cache-Control","private, no-store");
     const sql=cashier&&resource==="invoices"?query.replace("ORDER BY i.id DESC","AND i.kind IN (\'sale\',\'sale_return\') ORDER BY i.id DESC"):query;
     const values=resource==="products"?[store(req),!cashier&&req.query.includeArchived==="1"]:[store(req)];
@@ -1079,7 +1083,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     accountant(res);
     const sid=store(req),partyId=id.parse(req.params.partyId),db=await ready();
     const party=await db.query(
-      "SELECT p.*,COALESCE(SUM(e.debit-e.credit),0) AS balance,MAX(e.created_at) AS last_transaction_at "+
+      "SELECT p.*,EXISTS(SELECT 1 FROM dukkan_b2b_party_links l WHERE l.store_id=p.store_id AND l.party_id=p.id) AS is_b2b_customer,COALESCE(SUM(e.debit-e.credit),0) AS balance,MAX(e.created_at) AS last_transaction_at "+
       "FROM dukkan_parties p LEFT JOIN dukkan_cari_entries e ON e.store_id=p.store_id AND e.party_id=p.id "+
       "WHERE p.store_id=$1 AND p.id=$2 GROUP BY p.id",
       [sid,partyId]
@@ -2225,7 +2229,8 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   const b2bAccounting=(res:Response)=>{if(!res.locals.dukkanAdmin)deny("B2B yönetici yetkisi gerekiyor");accountant(res);};
   app.get("/api/dukkan/stores/:storeId/b2b-orders/:orderId/invoice",safe(async(req,res)=>{
     b2bAccounting(res);res.setHeader("Cache-Control","private,no-store");
-    res.json(await previewB2BInvoice(await ready(),store(req),String(req.params.orderId)));
+    const db=await ready();await syncB2BCustomersIfDue(db,store(req)).catch(error=>console.error("B2B customer refresh failed",error instanceof Error?error.message:"unknown"));
+    res.json(await previewB2BInvoice(db,store(req),String(req.params.orderId)));
   }));
   app.post("/api/dukkan/stores/:storeId/b2b-orders/:orderId/invoice",safe(async(req,res)=>{
     b2bAccounting(res);

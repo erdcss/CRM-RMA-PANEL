@@ -1,4 +1,5 @@
 import AdminOrders from "@/pages/admin-orders";
+import {DukkanB2BInvoiceCreate} from "@/components/dukkan-b2b-order-accounting";
 import {DukkanSalesDrafts} from "@/components/dukkan-sales-drafts";
 import {invoiceStockWarnings} from "@/lib/dukkan-invoice-stock-warnings";
 import {DukkanInvoiceStockWarning} from "@/components/dukkan-invoice-stock-warning";
@@ -82,6 +83,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const routeSearch=useSearch();
   // Dedicated browser tab for creating a sale without showing the sales list.
   const standaloneSalesCreate=!embeddedProductCreate&&new URLSearchParams(routeSearch).get("create")==="sale";
+  const b2bInvoiceOrderId=standaloneSalesCreate?new URLSearchParams(routeSearch).get("b2bOrderId")||"":"";
   // A dedicated URL keeps new-product entry separate from the catalog listing.
   const standaloneProductCreate=Boolean(embeddedProductCreate)||routePath.split("?")[0]==="/dukkan/urunler/yeni";
   const WorkspaceLayout=embeddedProductCreate?EmbeddedProductLayout:DukkanWorkspaceLayout;
@@ -1170,7 +1172,9 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                <div role="alert" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
                  Ürün eklemek için mağaza yöneticisi yetkisi gerekir.
                </div>}
-             {section!=="stock"&&!isCariSection&&showForm&&fields.length>0&&
+             {section==="sales"&&standaloneSalesCreate&&b2bInvoiceOrderId&&currentStore&&isAdmin&&canReviseInvoice&&<DukkanB2BInvoiceCreate key={storeId+":"+b2bInvoiceOrderId} storeId={storeId} orderId={b2bInvoiceOrderId} onCreated={invoiceId=>{setRefresh(v=>v+1);navigate("/dukkan/faturalar/"+encodeURIComponent(invoiceId)+"?storeId="+encodeURIComponent(storeId)+"&mode=view&from=sales");}}/>}
+             {section==="sales"&&b2bInvoiceOrderId&&currentStore&&(!isAdmin||!canReviseInvoice)&&<p role="alert" className="rounded-xl border bg-amber-50 p-3 text-sm text-amber-800">B2B sipariş faturası için yönetici ve muhasebe yetkisi gerekir.</p>}
+             {!b2bInvoiceOrderId&&section!=="stock"&&!isCariSection&&showForm&&fields.length>0&&
                (section!=="products"||(isWriter&&canManage))&&<form id={embeddedProductCreate?"dukkan-inline-product-editor":"dukkan-product-editor"} onSubmit={onSubmit} className="mb-5 scroll-mt-8 rounded-[22px] border border-[#cae3fb] bg-gradient-to-br from-[#f2f8ff] via-white to-white p-5">
               <h3 className="mb-4 text-base font-black text-[#122b4f]">
                 {editingCatalogId?"B2B ürün bilgilerini düzenle":editingProductId?"Ürün bilgilerini düzenle":editingPartyId?"Cari hesap bilgilerini düzenle":editingInvoiceId?"Satış faturasını düzenle":invoiceCopySource?"Fatura kopyası oluştur · "+invoiceCopySource:"Yeni kayıt oluştur"}
@@ -1552,7 +1556,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                     {["sales","purchases"].includes(section)&&i===0?
                       <button type="button" onClick={()=>navigate(invoiceRoute(r,"view"))}
                         className="text-left font-semibold text-blue-800 hover:underline"
-                        aria-label={"Faturayı aç: "+r.invoice_no}>{fmt(v)}</button>:fmt(v)}
+                        aria-label={"Faturayı aç: "+r.invoice_no}>{fmt(v)}</button>:isCariSection&&i===2?<div className="flex items-center gap-2"><span>{fmt(v)}</span>{r.is_b2b_customer===true&&<span className="inline-flex rounded-md border border-yellow-300 bg-yellow-200 px-2 py-1 text-[10px] font-bold text-yellow-950">B2B müşterisi</span>}</div>:fmt(v)}
                   </td>)}
                   {(section==="sales"||section==="purchases")&&<td className="px-3 py-3">
                     <div className="flex flex-wrap gap-2">

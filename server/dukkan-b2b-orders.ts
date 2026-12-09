@@ -1,5 +1,6 @@
 import type {Pool,PoolClient} from "pg";
 import {randomUUID} from "node:crypto";
+import {linkedB2BParty} from "./dukkan-b2b-customers";
 import {isValidB2BOrderId} from "./b2b-order-reference-schema";
 
 type DB=Pool|PoolClient;
@@ -82,15 +83,17 @@ export async function previewB2BInvoice(db:DB,storeId:number,orderId:string){
   const order=await loadOrder(db,orderId);
   const {items,allocated,total}=orderTotals(order);
   const products=await linkedProducts(db,storeId,items);
-  const parties=(await db.query("SELECT id,name,tax_number,email FROM dukkan_parties WHERE store_id=$1 AND type IN ('customer','both') ORDER BY name,id LIMIT 5000",[storeId])).rows;
+  const parties=(await db.query("SELECT p.id,p.name,p.tax_number,p.email,EXISTS(SELECT 1 FROM dukkan_b2b_party_links l WHERE l.store_id=p.store_id AND l.party_id=p.id) AS is_b2b_customer FROM dukkan_parties p WHERE p.store_id=$1 AND p.type IN ('customer','both') ORDER BY p.name,p.id LIMIT 10000",[storeId])).rows;
   const billing=order.billing_details||{};
   const tax=clean(billing.taxNumber);
   const email=clean(order.customer_email).toLowerCase();
   const matches=tax?parties.filter(p=>clean(p.tax_number)===tax):parties.filter(p=>email&&clean(p.email).toLowerCase()===email);
+  const linkedParty=await linkedB2BParty(db,storeId,order.user_id);
   return {orderNumber:order.order_number,total:money(total),paymentMethod:order.payment_method,
     customer:clean(billing.companyName)||clean(order.customer_email),taxNumber:tax,
-    suggestedPartyId:matches.length===1?String(matches[0].id):"",
-    parties,lines:items.map((item:any,i:number)=>({name:products.get(clean(item.productId)).name,quantity:quantity(item),gross:money(allocated[i])}))};
+    suggestedPartyId:linkedParty?String(linkedParty):matches.length===1?String(matches[0].id):"",
+    linkedPartyId:linkedParty?String(linkedParty):"",
+    parties,lines:items.map((item:any,i:number)=>({name:products.get(clean(item.productId)).name,quantity:quantity(item),stock:Number(products.get(clean(item.productId)).stock),productId:String(products.get(clean(item.productId)).id),gross:money(allocated[i])}))};
 }
 export async function postB2BInvoice(c:PoolClient,storeId:number,orderId:string,actor:number,input:{partyId:number;taxRates:number[];stockMode:"already_applied"|"deduct";confirmed:boolean}){
   // The advisory lock also serializes retries before any financial/stock writes.
@@ -105,6 +108,8 @@ export async function postB2BInvoice(c:PoolClient,storeId:number,orderId:string,
   const products=await linkedProducts(c,storeId,items);
   const party=(await c.query("SELECT id,type,name,tax_number FROM dukkan_parties WHERE store_id=$1 AND id=$2 FOR UPDATE",[storeId,input.partyId])).rows[0];
   if(!party||!["customer","both"].includes(party.type))fail("Seçili müşteri carisi bu mağazada bulunamadı.");
+  const linkedParty=await linkedB2BParty(c,storeId,order.user_id);
+  if(linkedParty&&String(linkedParty)!==String(input.partyId))fail("Siparişin bağlı olduğu B2B müşteri carisini seçin.");
   const tax=clean(order.billing_details?.taxNumber);
   if(tax&&clean(party.tax_number)&&tax!==clean(party.tax_number))fail("Siparişin vergi numarası ile seçili carinin vergi numarası farklı.");
   const duplicate=await c.query("SELECT 1 FROM dukkan_invoices WHERE store_id=$1 AND (source_document_no=$2 OR invoice_no=$2) UNION ALL SELECT 1 FROM dukkan_cari_import_entries WHERE store_id=$1 AND document_no=$2 AND voided_at IS NULL LIMIT 1",[storeId,order.order_number]);
@@ -119,8 +124,8 @@ export async function postB2BInvoice(c:PoolClient,storeId:number,orderId:string,
     const checked=await c.query("SELECT id FROM dukkan_products WHERE store_id=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE",[storeId,line.productId]);
     if(!checked.rowCount)fail("Ürün artık aktif değil.");
     if(input.stockMode==="deduct"){
-      const changed=await c.query("UPDATE dukkan_products SET stock=stock-$3 WHERE store_id=$1 AND id=$2 AND stock>=$3 RETURNING id",[storeId,line.productId,line.quantity]);
-      if(!changed.rowCount)fail("Stok yetersiz. Hiçbir fatura veya hareket kaydedilmedi.");
+      const changed=await c.query("UPDATE dukkan_products SET stock=stock-$3 WHERE store_id=$1 AND id=$2 AND deleted_at IS NULL AND archived_at IS NULL RETURNING id",[storeId,line.productId,line.quantity]);
+      if(!changed.rowCount)fail("Ürün artık bu mağazada aktif değil. Hiçbir fatura veya hareket kaydedilmedi.");
     }
     await c.query("INSERT INTO dukkan_invoice_lines(invoice_id,product_id,quantity,unit_price,tax_rate,line_total) VALUES($1,$2,$3,$4,$5,$6)",[invoice.id,line.productId,line.quantity,money(line.unitPrice),line.taxRate,money(line.total)]);
     await c.query("INSERT INTO dukkan_stock_movements(store_id,product_id,delta,reason,invoice_id,note,created_by) VALUES($1,$2,$3,'sale',$4,$5,$6)",[storeId,line.productId,-line.quantity,invoice.id,note+" · Sipariş "+order.order_number,actor]);

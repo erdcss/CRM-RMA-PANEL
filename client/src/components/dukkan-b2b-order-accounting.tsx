@@ -1,6 +1,10 @@
 import {useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {Button} from "@/components/ui/button";
+import {Link} from "wouter";
+import {DukkanInvoicePicker} from "@/components/dukkan-invoice-picker";
+import {DukkanInvoiceStockWarning} from "@/components/dukkan-invoice-stock-warning";
+import {invoiceStockWarnings} from "@/lib/dukkan-invoice-stock-warnings";
 
 const box="rounded-xl border border-[#dce7f4] bg-white p-4 space-y-3";
 const field="w-full min-w-0 rounded-lg border border-[#dbe5f0] bg-white px-3 py-2 text-sm";
@@ -11,18 +15,21 @@ async function api(path:string,body?:unknown){
   if(!r.ok)throw Error(data.error||"İşlem tamamlanamadı.");
   return data;
 }
-type Preview={existing?:{id:string;invoice_no:string};orderNumber:string;total:number;paymentMethod:string;customer:string;taxNumber:string;suggestedPartyId:string;parties:{id:string;name:string;tax_number?:string}[];lines:{name:string;quantity:number;gross:number}[]};
-export function DukkanB2BInvoicePanel({storeId,orderId,onCreated}:{storeId:string;orderId:string;onCreated?:(id:string)=>void}){
-  const [open,setOpen]=useState(false);
+type Preview={existing?:{id:string;invoice_no:string};orderNumber:string;total:number;paymentMethod:string;customer:string;taxNumber:string;suggestedPartyId:string;linkedPartyId?:string;parties:{id:string;name:string;tax_number?:string;is_b2b_customer?:boolean}[];lines:{name:string;quantity:number;gross:number;stock:number;productId:string}[]};
+export function DukkanB2BInvoicePanel({storeId,orderId}:{storeId:string;orderId:string;onCreated?:(id:string)=>void}){
+  const href="/dukkan?"+new URLSearchParams({tab:"sales",storeId,create:"sale",b2bOrderId:orderId}).toString();
+  return <section className={box}><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-bold text-[#18385b]">Dükkan Satış Faturası</h3><p className="text-xs text-slate-500">Sipariş kalemlerini Yeni Satış Faturası ekranında açın.</p></div><Button asChild><Link href={href}>Faturasını oluştur</Link></Button></div></section>;
+}
+export function DukkanB2BInvoiceCreate({storeId,orderId,onCreated}:{storeId:string;orderId:string;onCreated:(id:string)=>void}){
   const key=["dukkan-b2b-invoice",storeId,orderId];
   const path="/api/dukkan/stores/"+encodeURIComponent(storeId)+"/b2b-orders/"+encodeURIComponent(orderId)+"/invoice";
-  const q=useQuery<Preview>({queryKey:key,queryFn:()=>api(path),enabled:open,retry:false});
-  return <section className={box}>
-    <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-bold text-[#18385b]">Dükkan Satış Faturası</h3><p className="text-xs text-slate-500">Doğrulanmış siparişi cari ve stok hareketlerine bağlayın.</p></div><Button onClick={()=>setOpen(v=>!v)}>{open?"Formu kapat":"Faturasını oluştur"}</Button></div>
-    {open&&q.isLoading&&<p className="text-xs">Sipariş kontrol ediliyor…</p>}
-    {open&&q.isError&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{(q.error as Error).message}</p>}
-    {open&&q.data?.existing&&<div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Fatura daha önce oluşturuldu: <a className="font-bold underline" href={"/dukkan/faturalar/"+encodeURIComponent(q.data.existing.id)+"?storeId="+encodeURIComponent(storeId)+"&mode=view&from=sales"}>{q.data.existing.invoice_no}</a></div>}
-    {open&&q.data&&!q.data.existing&&<InvoiceForm key={storeId+":"+orderId} preview={q.data} path={path} onSaved={id=>{void q.refetch();onCreated?.(id);}}/>}
+  const q=useQuery<Preview>({queryKey:key,queryFn:()=>api(path),retry:false,staleTime:0});
+  return <section className="mb-5 scroll-mt-8 rounded-[22px] border border-[#cae3fb] bg-gradient-to-br from-[#f2f8ff] via-white to-white p-5 space-y-3">
+    <div className="flex items-center justify-between gap-2"><h3 className="font-black text-[#122b4f]">B2B siparişinden yeni satış faturası</h3><Link className="text-xs font-bold text-sky-700 hover:underline" href={"/dukkan?"+new URLSearchParams({tab:"orders",storeId,orderId}).toString()}>Siparişe dön</Link></div>
+    {q.isLoading&&<p className="text-sm">Sipariş kontrol ediliyor…</p>}
+    {q.isError&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{(q.error as Error).message}</p>}
+    {q.data?.existing&&<div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Fatura daha önce oluşturuldu: <Link className="font-bold underline" href={"/dukkan/faturalar/"+encodeURIComponent(q.data.existing.id)+"?storeId="+encodeURIComponent(storeId)+"&mode=view&from=sales"}>{q.data.existing.invoice_no}</Link></div>}
+    {q.data&&!q.data.existing&&<InvoiceForm key={storeId+":"+orderId} preview={q.data} path={path} onSaved={id=>{void q.refetch();onCreated(id);}}/>}
   </section>;
 }
 function InvoiceForm({preview,path,onSaved}:{preview:Preview;path:string;onSaved:(id:string)=>void}){
@@ -32,14 +39,14 @@ function InvoiceForm({preview,path,onSaved}:{preview:Preview;path:string;onSaved
   const [confirmed,setConfirmed]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const [search,setSearch]=useState("");
+  const warnings=stock==="deduct"?invoiceStockWarnings(preview.lines.map(l=>({productId:l.productId,quantity:String(l.quantity)})),preview.lines.map(l=>({id:l.productId,name:l.name,stock:l.stock}))):new Map();
   const save=async()=>{if(busy)return;setBusy(true);setError("");try{const saved=await api(path,{partyId:Number(party),taxRates:rates.map(Number),stockMode:stock,confirmed});onSaved(String(saved.id));}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
   return <div className="space-y-3">
-    <div className="rounded-lg bg-[#f0f5fb] p-3 text-sm"><strong>{preview.customer}</strong> · {preview.taxNumber||"VKN belirtilmemiş"}<div className="mt-1 font-bold">Tahsil edilen toplam: {currency(preview.total)}</div></div>
-    <label className="block text-xs font-bold">Müşteri carisi</label><input className={field} placeholder="Cari adı veya VKN ara" value={search} onChange={e=>setSearch(e.target.value)}/>
-    <select aria-label="Müşteri carisi" className={field} value={party} onChange={e=>{setParty(e.target.value);setConfirmed(false);}}><option value="">Cari seçin</option>{preview.parties.filter(p=>String(p.id)===party||(p.name+" "+(p.tax_number||"")).toLocaleLowerCase("tr-TR").includes(search.toLocaleLowerCase("tr-TR"))).map(p=><option key={p.id} value={p.id}>{p.name}{p.tax_number?" · "+p.tax_number:""}</option>)}</select>
+    <div className="rounded-lg bg-[#f0f5fb] p-3 text-sm"><strong>{preview.customer}</strong> · {preview.taxNumber||"VKN belirtilmemiş"}<div className="mt-1 text-xs text-slate-500">Sipariş: {preview.orderNumber}</div><div className="mt-1 font-bold">Tahsil edilen toplam: {currency(preview.total)}</div></div>
+    <label className="block text-xs font-bold">Cari Hesap</label><DukkanInvoicePicker kind="party" items={preview.parties} value={party} onChange={v=>{setParty(v);setConfirmed(false);}} disabled={busy||Boolean(preview.linkedPartyId)}/>
+    {preview.linkedPartyId&&<span className="inline-flex rounded-md bg-yellow-200 px-2 py-1 text-xs font-bold text-yellow-950">B2B müşterisi</span>}
     {!preview.parties.length&&<p className="text-xs text-amber-700">Önce Cari Hesaplar bölümünden müşteri carisi oluşturun.</p>}
-    <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-xs"><thead className="bg-[#f0f5fb] text-slate-600"><tr>{["Ürün","Adet","KDV dahil tutar","KDV"].map(h=><th key={h} className="p-2 text-left">{h}</th>)}</tr></thead><tbody>{preview.lines.map((l,i)=><tr key={i} className="border-b"><td className="p-2 font-semibold">{l.name}</td><td className="p-2">{l.quantity}</td><td className="p-2">{currency(l.gross)}</td><td className="p-2"><select aria-label={l.name+" KDV"} className={field} value={rates[i]} onChange={e=>{setRates(old=>old.map((v,j)=>i===j?e.target.value:v));setConfirmed(false);}}><option value="">Seçin</option>{[0,1,10,20].map(v=><option key={v} value={v}>%{v}</option>)}</select></td></tr>)}</tbody></table></div>
+    <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-xs"><thead className="bg-[#f0f5fb] text-slate-600"><tr>{["Ürün","Adet","KDV dahil tutar","KDV"].map(h=><th key={h} className="p-2 text-left">{h}</th>)}</tr></thead><tbody>{preview.lines.map((l,i)=><tr key={i} className="border-b"><td className="p-2 font-semibold">{l.name}<DukkanInvoiceStockWarning warning={warnings.get(l.productId)}/></td><td className="p-2">{l.quantity}</td><td className="p-2">{currency(l.gross)}</td><td className="p-2"><select aria-label={l.name+" KDV"} className={field} value={rates[i]} onChange={e=>{setRates(old=>old.map((v,j)=>i===j?e.target.value:v));setConfirmed(false);}}><option value="">Seçin</option>{[0,1,10,20].map(v=><option key={v} value={v}>%{v}</option>)}</select></td></tr>)}</tbody></table></div>
     <label className="block text-xs font-bold">Stok işlemi</label><select className={field} value={stock} disabled={preview.paymentMethod==="card"} onChange={e=>{setStock(e.target.value as typeof stock);setConfirmed(false);}}><option value="already_applied">Stok daha önce düşüldü · yalnız hareket kaydı</option><option value="deduct">Stok henüz düşülmedi · faturayla stoktan çıkar</option></select>
     <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/><span>Ürünleri, cariyi, KDV oranlarını ve stok durumunu kontrol ettim. Bu siparişin faturası ve tahsilatı Dükkan'a önceden kaydedilmedi.</span></label>
     <p className="text-xs text-slate-500">Bu işlem dahili satış faturası ve doğrulanmış tahsilat kaydı oluşturur; GİB e-Fatura/e-Arşiv göndermez.</p>
