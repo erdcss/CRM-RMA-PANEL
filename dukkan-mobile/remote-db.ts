@@ -143,6 +143,7 @@ export type SalesDocument={
  invoice:{id:number;invoice_no:string;kind:"sale"|"sale_return"|"purchase"|"purchase_return";party_balance?:string|number|null;issued_at:string;party_name:string;party_tax_number?:string|null;party_phone?:string|null;store_name:string;subtotal:string|number;tax_total:string|number;grand_total:string|number};
  lines:Array<{id:number;quantity:string|number;unit_price:string|number;tax_rate:string|number;line_total:string|number;sku:string;product_name:string;unit:string}>;
  template?:{companyName:string;companyAddress:string;companyPhone:string;companyEmail:string;companyTaxOffice:string;companyTaxNumber:string;documentTitle:string;headerNote:string;footerNote:string;warehouseContact:string;deliveredPackages:string;productHeader:string;quantityHeader:string;unitHeader:string;priceHeader:string;taxHeader:string;amountHeader:string;color:"navy"|"blue"|"emerald"|"charcoal";layout:"classic"|"modern";paperSize:"a4"|"a5";showCompanyDetails:boolean;showPartyPhone:boolean;showPartyTaxNumber:boolean;showProductCode:boolean;showUnitPrice:boolean;showTaxRate:boolean};
+ importedArchive?:boolean;
  disclaimer:string;officialInvoice:false;
 };
 export async function getSaleDocument(id:number):Promise<SalesDocument>{
@@ -194,4 +195,25 @@ export async function add(kind:string,f:Form):Promise<any>{
 export async function setStatus(kind:"order"|"instrument",id:number,status:string){
  if(kind!=="instrument")throw Error("Sipariş durum yönetimi henüz etkin değil.");
  return request(path()+"/instruments/"+id,"PATCH",{status:status==="collected"?"settled":status});
+}
+
+// Embed a remote published logo as a data URI: iOS expo-print cannot rely on
+// local or remote image loads completing inside its print webview.
+export async function b2bPrintLogoDataUri():Promise<string|null>{
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+ try{
+  const branding=await fetch(API+"/api/public/branding",{signal:controller.signal});
+  const data=branding.ok?await branding.json():{};
+  const current=typeof data.b2b_logo==="string"&&/^\/api\/public\/branding-asset\/b2b_logo(?:\?|$)/.test(data.b2b_logo)?data.b2b_logo:"";
+  for(const endpoint of [...new Set([current,"/api/public/branding-asset/b2b_logo","/api/public/branding-asset/b2b_mobile_logo"].filter(Boolean))]){
+   try{
+    const response=await fetch(API+endpoint,{signal:controller.signal});
+    if(!response.ok||!/^image\/(png|jpeg|webp|gif)(?:;|$)/i.test(response.headers.get("content-type")||""))continue;
+    const blob=await response.blob();if(!blob.size||blob.size>9000000)continue;
+    const uri=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(Error("Logo okunamadı"));reader.readAsDataURL(blob);});
+    if(/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(uri))return uri;
+   }catch{if(controller.signal.aborted)return null;}
+  }
+  return null;
+ }catch{return null;}finally{clearTimeout(timer);}
 }

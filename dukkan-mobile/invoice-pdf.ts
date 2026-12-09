@@ -1,6 +1,7 @@
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
-import type {SalesDocument} from "./remote-db";
+import {b2bPrintLogoDataUri,type SalesDocument} from "./remote-db";
+import {compactSalesHtml,isGroup} from "./compact-sales-html";
 
 const e=(v:unknown)=>String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 const n=(v:unknown)=>Number(v??0).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -9,6 +10,14 @@ export async function shareSalesInvoicePdf(doc:SalesDocument){
  const inv=doc.invoice,c=doc.template;
  if(!c)throw Error("Web fatura şablonu alınamadı.");
  const purchase=inv.kind.startsWith("purchase"),classic=!purchase&&c.layout==="classic";
+ if(classic){
+  const logo=isGroup(inv.store_name)?await b2bPrintLogoDataUri():null;
+  const html=compactSalesHtml(doc,logo);
+  const {uri}=await Print.printToFileAsync({html,width:c.paperSize==="a5"?420:595,height:c.paperSize==="a5"?595:842});
+  if(!(await Sharing.isAvailableAsync()))throw Error("Bu cihazda PDF paylaşımı desteklenmiyor");
+  await Sharing.shareAsync(uri,{UTI:".pdf",mimeType:"application/pdf",dialogTitle:"Çalışkan Dükkan Satış Belgesi"});
+  return;
+ }
  const company=e(c.companyName||inv.store_name), date=e(new Date(inv.issued_at).toLocaleDateString("tr-TR"));
  const perPage=classic?30:16,pages=Math.max(1,Math.ceil(doc.lines.length/perPage));
  const color= purchase||classic?"#111111":({navy:"#101c34",blue:"#123b69",emerald:"#064e3b",charcoal:"#20262e"}[c.color]||"#101c34");
