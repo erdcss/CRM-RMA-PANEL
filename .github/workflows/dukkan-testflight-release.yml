@@ -14,6 +14,7 @@ on:
       - '.github/release-requests/dukkan-testflight-20261104-compact-cari-v1-0-3.txt'
       - '.github/release-requests/dukkan-testflight-20261109-native-no-web-buttons.txt'
       - '.github/release-requests/dukkan-testflight-20261109-bigint-image-v1-0-4.txt'
+      - '.github/release-requests/dukkan-testflight-20261210-compact-invoice-v1-0-4.txt'
 permissions:
   contents: read
 concurrency:
@@ -82,7 +83,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:

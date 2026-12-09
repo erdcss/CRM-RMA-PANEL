@@ -1,0 +1,3 @@
+Authorized iOS TestFlight release: compact B2B sales invoice PDF.
+Native CI passed: 48377159253. Production CRM deployment successful: 87b4d770cc8893b8b5ea76f5a78bead662262854.
+Preserve version 1.0.4; EAS auto-increments build number.
