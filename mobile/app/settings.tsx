@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { Screen } from '@/components/ui/Screen';
 import { useAppearance } from '@/contexts/AppearanceContext';
+import { WhatsAppMarketingPreference } from '@/components/WhatsAppMarketingPreference';
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -18,6 +19,7 @@ export default function SettingsScreen() {
         <Text style={[styles.title, { color: palette.text }]}>Ayarlar</Text>
         <View style={styles.back} />
       </View>
+      <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border, marginBottom:14 }]}><WhatsAppMarketingPreference/></View>
       <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
         <Pressable style={styles.action} onPress={() => void Linking.openURL('https://b2b.ecalisgan.com/destek')}>
           <Ionicons name="headset-outline" size={20} color={palette.text} />
