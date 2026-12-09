@@ -897,6 +897,8 @@ export const rmaApi = {
     method: 'PUT', body: JSON.stringify(payload),
   }),
   getB2BAccount: () => request<B2BAccount>('/api/b2b/account'),
+  getWhatsAppApprovalPreference: () => request<{optedIn:boolean;updatedAt:string|null}>('/api/b2b/account/whatsapp-approval'),
+  setWhatsAppApprovalPreference: (optedIn:boolean) => request<{optedIn:boolean;updatedAt:string|null}>('/api/b2b/account/whatsapp-approval',{method:'PATCH',body:JSON.stringify({optedIn,source:'mobile_settings'})}),
   getWhatsAppMarketingPreference: () => request<{optedIn:boolean;updatedAt:string|null}>('/api/b2b/account/whatsapp-marketing'),
   setWhatsAppMarketingPreference: (optedIn:boolean) => request<{optedIn:boolean;updatedAt:string|null}>('/api/b2b/account/whatsapp-marketing',{
     method:'PATCH',body:JSON.stringify({optedIn,source:'mobile_settings'}),
