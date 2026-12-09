@@ -2,12 +2,13 @@ import "@/styles/dukkan-invoice-lines.css";
 import {useEffect,useMemo,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {FileText,Plus,Search,Save,CheckCircle2,Trash2,ArrowLeft,AlertTriangle} from "lucide-react";
+import {DukkanShippingType} from "./dukkan-shipping";
 import {DukkanInvoicePicker} from "./dukkan-invoice-picker";
 import {DukkanInvoiceStockWarning} from "./dukkan-invoice-stock-warning";
 import {invoiceStockWarnings} from "@/lib/dukkan-invoice-stock-warnings";
 type Entry=Record<string,any>;
 type Line={productId:string;sourceLabel:string;quantity:string;unitPrice:string;taxRate:string};
-type Draft={id:string;party_id?:string|number|null;party_name:string;party_hint?:string;document_date?:string;shipping_type?:string;lines:Entry[];grand_total:string;updated_at:string;revision:number;unmatched_count:number;status:string};
+type Draft={id:string;party_id?:string|number|null;party_name:string;party_hint?:string;document_date?:string;shipping_type?:string;package_count?:number|null;lines:Entry[];grand_total:string;updated_at:string;revision:number;unmatched_count:number;status:string};
 const money=(n:unknown)=>Number(n||0).toLocaleString("tr-TR",{style:"currency",currency:"TRY"});
 const field="w-full min-w-0 rounded-xl border border-[#dbe5f0] bg-white px-3 py-2.5 text-sm text-[#142b4e] outline-none focus:border-sky-400";
 const button="inline-flex items-center justify-center gap-2 rounded-xl bg-[#122a51] px-4 py-3 text-sm font-bold text-white disabled:opacity-40";
@@ -41,6 +42,7 @@ export function DukkanSalesDrafts({storeId,canWrite,refresh,onNew,onPosted}:{sto
 }
 function DraftEditor({draft,base,storeId,canWrite,onBack,onSaved,onPosted}:{draft:Draft;base:string;storeId:string;canWrite:boolean;onBack:()=>void;onSaved:(d:Draft)=>void;onPosted:()=>void}){
  const [party,setParty]=useState(String(draft.party_id??"")), [date,setDate]=useState(String(draft.document_date??"").slice(0,10)),[shipping,setShipping]=useState(String(draft.shipping_type??""));
+ const [packageCount,setPackageCount]=useState(String(draft.package_count??""));
  const [lines,setLines]=useState<Line[]>((draft.lines||[]).map(fromLine)),[revision,setRevision]=useState(draft.revision),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const q=useQuery<{products:Entry[];parties:Entry[]}>({queryKey:["dukkan-sales-draft-catalog",storeId],queryFn:async()=>{const [products,parties]=await Promise.all([request(base+"/data/products"),request(base+"/data/parties")]);return {products:Array.isArray(products)?products:[],parties:Array.isArray(parties)?parties.filter(p=>p.type==="customer"||p.type==="both"):[]};}});
  const products=q.data?.products||[],parties=q.data?.parties||[];
@@ -52,15 +54,16 @@ function DraftEditor({draft,base,storeId,canWrite,onBack,onSaved,onPosted}:{draf
  const change=(i:number,patch:Partial<Line>)=>{setLines(old=>old.map((l,n)=>n===i?{...l,...patch}:l));setNotice("");};
  const persist=async(post:boolean)=>{
   if(busy||!canWrite||!validLines)return;
+  if(post&&shipping&&(!Number.isInteger(Number(packageCount))||Number(packageCount)<1||Number(packageCount)>999999)){setError("Toplam koli miktarını girin.");return;}
   if(post&&!canPost){setError("Önce cari, fatura tarihi ve tüm ürün eşleşmelerini tamamlayın.");return;}
   if(post&&!window.confirm("Bu taslak kesin satış faturasına dönüştürülecek; stok ve cari hareketleri işlenecek. Devam edilsin mi?"))return;
   setBusy(true);setError("");setNotice("");
   try{
-   const payload={partyId:party?Number(party):null,partyHint:draft.party_hint||"",date:date||null,shippingType:shipping,lines:lines.map(l=>({productId:l.productId?Number(l.productId):null,sourceLabel:l.sourceLabel,quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),taxRate:Number(l.taxRate)})),revision};
+   const payload={partyId:party?Number(party):null,partyHint:draft.party_hint||"",date:date||null,shippingType:shipping,packageCount:shipping&&packageCount?Number(packageCount):null,lines:lines.map(l=>({productId:l.productId?Number(l.productId):null,sourceLabel:l.sourceLabel,quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),taxRate:Number(l.taxRate)})),revision};
    const saved=await request(base+"/sales-drafts/"+draft.id,"PATCH",payload);
    setRevision(Number(saved.revision));onSaved({...draft,...saved,party_name:parties.find(p=>String(p.id)===party)?.name||draft.party_hint||"Cari seçilmedi"});
    if(post){
-    await request(base+"/invoices","POST",{partyId:Number(party),kind:"sale",date,shippingType:shipping,requestKey:draft.id,draftId:draft.id,draftRevision:saved.revision,lines:payload.lines.map(l=>({productId:l.productId,quantity:l.quantity,unitPrice:l.unitPrice,taxRate:l.taxRate}))});
+    await request(base+"/invoices","POST",{partyId:Number(party),kind:"sale",date,shippingType:shipping,packageCount:payload.packageCount,requestKey:draft.id,draftId:draft.id,draftRevision:saved.revision,lines:payload.lines.map(l=>({productId:l.productId,quantity:l.quantity,unitPrice:l.unitPrice,taxRate:l.taxRate}))});
     onPosted();
    }else setNotice("Taslak kaydedildi. Stok ve cari hareketleri oluşturulmadı.");
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
@@ -68,6 +71,7 @@ function DraftEditor({draft,base,storeId,canWrite,onBack,onSaved,onPosted}:{draf
  return <div className="space-y-4">
   <button type="button" className={outline} disabled={busy} onClick={onBack}><ArrowLeft size={15}/> Taslaklara dön</button>
   <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">Cari Hesap<DukkanInvoicePicker kind="party" items={parties} value={party} onChange={setParty} disabled={busy||!canWrite||q.isLoading} className="mt-1"/>{!party&&draft.party_hint&&<span className="mt-1 block text-amber-700">Kaynak cari: {draft.party_hint} · doğrulayın</span>}</label><label className="text-xs font-bold">Fatura Tarihi<input type="date" className={field+" mt-1"} value={date} onChange={e=>setDate(e.target.value)} disabled={busy||!canWrite}/></label></div>
+  <DukkanShippingType base={base} value={shipping} onChange={setShipping} packageCount={packageCount} onPackageCountChange={setPackageCount} disabled={busy||!canWrite}/>
   {q.isError&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{(q.error as Error).message}</p>}
   {lines.some(l=>!matched(l.productId))&&!q.isLoading&&<p className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><AlertTriangle size={17}/>Kaynak görüntüdeki bazı ürünler henüz stok kartına eşleşmedi. Taslak kaydedilebilir; kesin fatura için doğru ürünleri seçin.</p>}
   <div className="rounded-xl border border-[#e6edf6] p-3"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><strong>Ürün Kalemleri · {lines.length}</strong>{canWrite&&<button type="button" disabled={busy||lines.length>=200} className={outline} onClick={()=>setLines(v=>[...v,blank()])}><Plus size={15}/> Satır ekle</button>}</div>

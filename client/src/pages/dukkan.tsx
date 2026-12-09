@@ -25,6 +25,7 @@ import {DukkanDailyReports} from "@/components/dukkan-daily-reports";
 import {DukkanTodayActivity} from "@/components/dukkan-today-activity";
 import { DukkanCariSearchPicker } from "@/components/dukkan-cari-search-picker";
 import {DukkanInvoicePicker} from "@/components/dukkan-invoice-picker";
+import {DukkanInvoiceActionMenu} from "@/components/dukkan-invoice-action-menu";
 import {DukkanShippingType,DukkanShippingLabelDialog} from "@/components/dukkan-shipping";
 import { DukkanCariActionsDrawer } from "@/components/dukkan-cari-actions-drawer";
 import {DukkanNewProductProfitPanel} from "@/components/dukkan-new-product-profit-panel";
@@ -166,7 +167,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const [exportingCari,setExportingCari]=useState<"debt"|"credit"|null>(null);
   const [showForm,setShowForm]=useState(()=>standaloneSalesCreate||standaloneProductCreate);
   const [createdInvoiceNumber,setCreatedInvoiceNumber]=useState<string|null>(null);
-  const [shippingLabel,setShippingLabel]=useState<{id:string;base:string}|null>(null);
+  const [shippingLabel,setShippingLabel]=useState<{id:string;base:string;mode?:"label"|"freight"}|null>(null);
   const [createdProductName,setCreatedProductName]=useState<string|null>(null);
   const [editingProductId,setEditingProductId]=useState<string|null>(null);
   const [editingPartyId,setEditingPartyId]=useState<string|null>(null);
@@ -546,7 +547,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     if(!storeId||busy||!isWriter||section!=="sales"||editingInvoiceId)return;
     setBusy(true);setError("");setNotice("");
     try{
-      const payload={partyId:draft.partyId?Number(draft.partyId):null,partyHint:"",date:draft.date||null,shippingType:draft.shippingType||"",lines:lines.filter(l=>l.productId||Number(l.unitPrice||0)!==0||Number(l.quantity||1)!==1).map(l=>({productId:l.productId?Number(l.productId):null,sourceLabel:String(products.find(p=>String(p.id)===l.productId)?.name||""),quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),taxRate:Number(l.taxRate)}))};
+      const payload={partyId:draft.partyId?Number(draft.partyId):null,partyHint:"",date:draft.date||null,shippingType:draft.shippingType||"",packageCount:draft.shippingType&&draft.packageCount?Number(draft.packageCount):null,lines:lines.filter(l=>l.productId||Number(l.unitPrice||0)!==0||Number(l.quantity||1)!==1).map(l=>({productId:l.productId?Number(l.productId):null,sourceLabel:String(products.find(p=>String(p.id)===l.productId)?.name||""),quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),taxRate:Number(l.taxRate)}))};
       if(draft.kind&&draft.kind!=="sale")throw Error("Taslak kaydı satış faturaları için kullanılabilir.");
       await api(base+"/sales-drafts",{method:"POST",body:JSON.stringify(payload)});
       setShowForm(false);setDraft({});setLines([{...NEW_LINE}]);
@@ -562,8 +563,10 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
       const body:Entry={...draft};
       let path="";
       if(section==="sales"||section==="purchases"){
+        if(body.shippingType&&(!Number.isInteger(Number(body.packageCount))||Number(body.packageCount)<1||Number(body.packageCount)>999999))throw new Error("Toplam koli miktarını girin.");
         if(!parties.some(p=>String(p.id)===String(body.partyId)))throw new Error("Fatura için cari hesap seçin.");
         if(lines.some(l=>!products.some(p=>String(p.id)===l.productId)))throw new Error("Her fatura kalemi için listeden ürün seçin.");
+        body.packageCount=body.shippingType&&body.packageCount?Number(body.packageCount):null;
         path="/invoices";body.kind=body.kind||(section==="sales"?"sale":"purchase");
         if(section==="purchases"){body.date=body.date||purchaseInvoiceNow().date;if(!body.time)delete body.time;}
         if(section==="sales"&&editingInvoiceId)body.expectedRevision=editingInvoiceRevision;
@@ -1263,7 +1266,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                   </span>
                 </label>
               </div>}
-              {["sales","purchases"].includes(section)&&<DukkanShippingType base={base} value={draft.shippingType||""} onChange={v=>put("shippingType",v)} disabled={busy}/>}
+              {["sales","purchases"].includes(section)&&<DukkanShippingType base={base} value={draft.shippingType||""} onChange={v=>put("shippingType",v)} packageCount={draft.packageCount||""} onPackageCountChange={v=>put("packageCount",v)} disabled={busy}/>}
               {["sales","purchases"].includes(section)&&<p className="mt-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-900">{editingInvoiceId?"Mevcut fatura numarası korunur. Düzenleme stok ve cari hareketlerine yansır.":"Fatura Numarası: Kaydettiğinizde sistem tarafından benzersiz 14 haneli rakam atanacaktır."}</p>}
               {["sales","purchases","orders"].includes(section)&&<div className="mt-5">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -1561,7 +1564,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                         aria-label={"Faturayı aç: "+r.invoice_no}>{fmt(v)}</button>:isCariSection&&i===2?<div className="flex items-center gap-2"><span>{fmt(v)}</span>{r.is_b2b_customer===true&&<span className="inline-flex rounded-md border border-yellow-300 bg-yellow-200 px-2 py-1 text-[10px] font-bold text-yellow-950">B2B müşterisi</span>}</div>:fmt(v)}
                   </td>)}
                   {(section==="sales"||section==="purchases")&&<td className="px-3 py-3">
-                    <div className="flex flex-wrap gap-2">
+                    <DukkanInvoiceActionMenu compact={section==="sales"}>
                       {["sales","purchases"].includes(section)&&<>
                         {canReviseInvoice&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"edit"))}
                           aria-label={"Düzenle: "+r.invoice_no}
@@ -1580,6 +1583,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                         <Trash2 size={14}/> Sil
                       </button>}
                       {!r.imported_archive&&(r.shipping_type||(r.b2b_order_id&&canReviseInvoice))&&<button type="button" onClick={()=>r.shipping_type?setShippingLabel({id:String(r.id),base}):navigate(invoiceRoute(r,"edit"))} className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><FileText size={15}/> Barkod Etiketi Yazdır</button>}
+                      {section==="sales"&&!r.imported_archive&&r.kind==="sale"&&r.shipping_type&&<button type="button" onClick={()=>setShippingLabel({id:String(r.id),base,mode:"freight"})} className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><FileText size={15}/> Ambar Gönderim Belgesi</button>}
                       <button type="button" disabled={pdfBusyId!==null} onClick={()=>void exportPdf(r)}
                         title="Belgenin kaydedilmiş şablonla PDF çıktısını indir" aria-label={"PDF indir: "+r.invoice_no}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800 hover:bg-sky-100 disabled:opacity-40">
@@ -1590,7 +1594,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                         className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#235780] hover:bg-slate-50 disabled:opacity-40">
                         <FileText size={15}/> Yazdır
                       </button>
-                    </div>
+                    </DukkanInvoiceActionMenu>
                   </td>}
                   {section==="products"&&canManage&&<td className="px-3 py-3">
                     <button type="button" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold hover:bg-slate-100"
@@ -1629,7 +1633,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
           </div>}
           <p className="mt-5 text-center text-xs leading-5 text-slate-500">Çalışkan Dükkan · Merkezi kayıtlar · PDF satış belgesi GİB e-Fatura veya e-Arşiv yerine geçmez.</p>
           </WorkspaceLayout>
-          {shippingLabel&&<DukkanShippingLabelDialog key={shippingLabel.base+":"+shippingLabel.id} base={shippingLabel.base} invoiceId={shippingLabel.id} onClose={()=>setShippingLabel(null)}/>}
+          {shippingLabel&&<DukkanShippingLabelDialog key={shippingLabel.base+":"+shippingLabel.id} base={shippingLabel.base} invoiceId={shippingLabel.id} mode={shippingLabel.mode} onClose={()=>setShippingLabel(null)}/>}
           {selectedCariAction&&isWriter&&canAccount&&(
             <DukkanCariActionsDrawer key={storeId+":"+String(selectedCariAction.id)}
               storeId={storeId}

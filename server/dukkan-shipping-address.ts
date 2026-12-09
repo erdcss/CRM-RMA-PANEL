@@ -4,12 +4,18 @@ const record=(v:unknown):Row=>v&&typeof v==="object"&&!Array.isArray(v)?v as Row
 const street=(v:Row)=>clean(v.addressLine)||clean(v.address_line)||clean(v.address);
 const format=(v:Row)=>[street(v),clean(v.district),clean(v.city),clean(v.postalCode)||clean(v.postal_code)].filter(Boolean).join(" / ");
 export const hasShippingStreet=(doc:Row)=>Boolean(street(doc));
-export function resolveShippingParty(doc:Row,saved?:Row){
+function shippingSource(doc:Row,saved?:Row){
  const delivery=record(doc.shipping_address),billing=record(doc.billing_details);
  const pickup=clean(doc.shipping_method)==="pickup"||clean(delivery.method)==="pickup";
  // Pickup snapshot is our own warehouse, never print that as the customer's address.
  const orderAddress=doc.kind==="sale"?(!pickup&&street(delivery)?delivery:street(billing)?billing:null):null;
- const source=orderAddress||(street(doc)?doc:undefined)||(saved&&street(saved)?saved:undefined);
+ return orderAddress||(street(doc)?doc:undefined)||(saved&&street(saved)?saved:undefined);
+}
+export function resolveShippingRegion(doc:Row,saved?:Row){
+ const source=shippingSource(doc,saved);return {city:clean(source?.city),district:clean(source?.district)};
+}
+export function resolveShippingParty(doc:Row,saved?:Row){
+ const source=shippingSource(doc,saved);
  return {
   name:clean(doc.party_name),
   address:source?format(source):"",

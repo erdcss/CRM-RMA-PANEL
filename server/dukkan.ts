@@ -15,7 +15,7 @@ import type { PoolClient } from "pg";
 import { backfillExistingDukkanProducts, ensureDukkanB2BBridge, importAllB2BToDukkan, syncDukkanToB2B, unpublishDukkanProduct, validateDukkanImages } from "./dukkan-b2b-sync";
 import { notifyMetaCatalogChange } from "./meta-catalog-sync";
 import { dukkanStockTotalsSql, dukkanStockHistorySql } from "./dukkan-stock-ledger";
-import {resolveShippingParty,hasShippingStreet,resolveFreightContact} from "./dukkan-shipping-address";
+import {resolveShippingParty,hasShippingStreet,resolveFreightContact,resolveShippingRegion} from "./dukkan-shipping-address";
 import {dukkanDailyCariSql,isDailyReportDate} from "./dukkan-daily-reports";
 import {dukkanTodaySql} from "./dukkan-today-activity";
 import {createManualStockMovement,changeManualStockMovement} from "./dukkan-stock-adjustments";
@@ -78,6 +78,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS dukkan_b2b_return_receipt_lines(return_id TEXT NOT NULL REFERENCES dukkan_b2b_return_receipts(return_id),product_id BIGINT NOT NULL REFERENCES dukkan_products(id),quantity NUMERIC(16,3) NOT NULL CHECK(quantity>0),PRIMARY KEY(return_id,product_id))",
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS shipping_type TEXT",
+  "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS package_count INTEGER CHECK(package_count>0 AND package_count<=999999)",
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS issued_time TIME WITHOUT TIME ZONE",
   "CREATE TABLE IF NOT EXISTS dukkan_invoice_audit (id BIGSERIAL PRIMARY KEY,store_id BIGINT NOT NULL REFERENCES dukkan_stores(id),invoice_id BIGINT NOT NULL REFERENCES dukkan_invoices(id),action TEXT NOT NULL CHECK(action IN (\'edit\',\'delete\')),previous_data JSONB NOT NULL,next_data JSONB NOT NULL,changed_by INTEGER NOT NULL REFERENCES users(id),changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
   "CREATE INDEX IF NOT EXISTS dukkan_invoice_audit_lookup ON dukkan_invoice_audit(store_id,invoice_id,changed_at DESC)",
@@ -489,7 +490,7 @@ const qty = z.coerce.number().finite().positive().max(999999999).refine(threeDec
 const string = z.string().trim().min(1).max(200);
 const money = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const lineSchema = z.object({ productId: id, quantity: qty, unitPrice: z.coerce.number().finite().min(0).max(999999999).refine(twoDecimals), taxRate: z.coerce.number().min(0).max(100).default(20) });
-const docSchema = z.object({ sourceDocumentSha256:z.string().regex(/^[a-f0-9]{64}$/).optional(), sourceDocumentNumber:z.string().trim().min(1).max(80).optional(), expectedTotal:z.number().finite().positive().max(999999999).refine(twoDecimals).optional(), partyId: id, kind: z.enum(["sale", "purchase", "sale_return", "purchase_return"]), number: z.string().optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(), requestKey: z.string().uuid(), shippingType: z.string().trim().max(80).optional(), lines: z.array(lineSchema).min(1).max(200) });
+const docSchema = z.object({ sourceDocumentSha256:z.string().regex(/^[a-f0-9]{64}$/).optional(), sourceDocumentNumber:z.string().trim().min(1).max(80).optional(), expectedTotal:z.number().finite().positive().max(999999999).refine(twoDecimals).optional(), partyId: id, kind: z.enum(["sale", "purchase", "sale_return", "purchase_return"]), number: z.string().optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(), requestKey: z.string().uuid(), shippingType: z.string().trim().max(80).optional(), packageCount:z.number().int().positive().max(999999).nullable().optional(), lines: z.array(lineSchema).min(1).max(200) });
 const salesEditSchema = docSchema.omit({requestKey:true}).extend({expectedRevision:z.coerce.number().int().nonnegative()});
 const deleteInvoiceSchema = z.object({expectedRevision:z.coerce.number().int().nonnegative()});
 const archivedSalesLineSchema=z.object({
@@ -2162,7 +2163,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const sid=store(req),invoiceId=id.parse(req.params.invoiceId);
     const db=await ready();
     const invoice=await db.query(
-      "SELECT i.id,i.store_id,i.party_id,i.invoice_no,i.kind,i.issued_at,i.issued_time,i.subtotal,i.tax_total,i.grand_total,i.status,i.revision,i.shipping_type,i.b2b_order_id,i.source_document_no,p.name AS party_name,p.tax_number AS party_tax_number,p.phone AS party_phone,s.name AS store_name FROM dukkan_invoices i JOIN dukkan_parties p ON p.id=i.party_id AND p.store_id=i.store_id JOIN dukkan_stores s ON s.id=i.store_id WHERE i.id=$1 AND i.store_id=$2 AND i.status='posted'",
+      "SELECT i.id,i.store_id,i.party_id,i.invoice_no,i.kind,i.issued_at,i.issued_time,i.subtotal,i.tax_total,i.grand_total,i.status,i.revision,i.shipping_type,i.package_count,i.b2b_order_id,i.source_document_no,p.name AS party_name,p.tax_number AS party_tax_number,p.phone AS party_phone,s.name AS store_name FROM dukkan_invoices i JOIN dukkan_parties p ON p.id=i.party_id AND p.store_id=i.store_id JOIN dukkan_stores s ON s.id=i.store_id WHERE i.id=$1 AND i.store_id=$2 AND i.status='posted'",
       [invoiceId,sid]
     );
     if(!invoice.rowCount)return res.status(404).json({error:"Bu mağazada fatura bulunamadı"});
@@ -2202,7 +2203,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   }));
   app.get("/api/dukkan/stores/:storeId/invoices/:invoiceId/shipping-label",safe(async(req,res)=>{
     const sid=store(req),invoiceId=id.parse(req.params.invoiceId),db=await ready();
-    const result=await db.query("SELECT i.invoice_no,i.kind,i.shipping_type,i.party_id,s.name AS store_name,p.name AS party_name,p.address,p.district,p.city,p.phone,p.mobile_number,p.phone_secondary,p.contact_primary,o.user_id AS order_user_id,o.shipping_method,o.shipping_address,o.shipping_details,o.billing_details FROM dukkan_invoices i JOIN dukkan_stores s ON s.id=i.store_id JOIN dukkan_parties p ON p.store_id=i.store_id AND p.id=i.party_id LEFT JOIN b2b_orders o ON o.id::text=i.b2b_order_id WHERE i.store_id=$1 AND i.id=$2 AND i.status='posted'",[sid,invoiceId]);
+    const result=await db.query("SELECT i.invoice_no,i.kind,i.shipping_type,i.package_count,i.party_id,s.name AS store_name,p.name AS party_name,p.address,p.district,p.city,p.phone,p.mobile_number,p.phone_secondary,p.contact_primary,o.user_id AS order_user_id,o.shipping_method,o.shipping_address,o.shipping_details,o.billing_details FROM dukkan_invoices i JOIN dukkan_stores s ON s.id=i.store_id JOIN dukkan_parties p ON p.store_id=i.store_id AND p.id=i.party_id LEFT JOIN b2b_orders o ON o.id::text=i.b2b_order_id WHERE i.store_id=$1 AND i.id=$2 AND i.status='posted'",[sid,invoiceId]);
     if(!result.rowCount)return res.status(404).json({error:"Fatura bulunamadı."});
     const doc=result.rows[0];
     if(["purchase","purchase_return"].includes(doc.kind))accountant(res);
@@ -2216,6 +2217,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     // The order's delivery snapshot is authoritative for a B2B shipment.
     // Older orders and ordinary linked caris may fall back to a unique saved address.
     let party=resolveShippingParty(doc);
+    let region=resolveShippingRegion(doc);
     if(!hasShippingStreet(doc)&&doc.kind==="sale"&&!party.address){
       const available=await db.query("SELECT to_regclass('public.b2b_addresses') IS NOT NULL AS available");
       if(available.rows[0]?.available){
@@ -2232,11 +2234,12 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
         SELECT recipient,phone,address_line,district,city,postal_code FROM addresses
         WHERE address_count=1 OR (is_default AND default_count=1) LIMIT 1`,[sid,doc.party_id,doc.order_user_id||null]);
         party=resolveShippingParty(doc,address.rows[0]);
+        region=resolveShippingRegion(doc,address.rows[0]);
       }
     }
     const outbound=doc.kind==="sale"||doc.kind==="purchase_return";
     res.setHeader("Cache-Control","private, no-store");
-    res.json({invoiceNo:String(doc.invoice_no),shippingType:doc.shipping_type,...resolveFreightContact(doc),sender:outbound?company:party,receiver:outbound?party:company});
+    res.json({invoiceNo:String(doc.invoice_no),shippingType:doc.shipping_type,packageCount:doc.package_count,storeName:doc.store_name,companyEmail:config.companyEmail||sale.companyEmail||"",receiverRegion:outbound?region:{city:"",district:""},...resolveFreightContact(doc),sender:outbound?company:party,receiver:outbound?party:company});
   }));
   // Posted purchase and sales revisions require accountant privileges; archival corrections use separate routes.
   app.patch("/api/dukkan/stores/:storeId/invoices/:invoiceId",safe(async(req,res)=>{
@@ -2245,7 +2248,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const sid=store(req),invoiceId=id.parse(req.params.invoiceId);
     const result=await transaction(c=>reviseDukkanSalesInvoice(c,{
       storeId:sid,invoiceId,actorId:user(res),action:"edit",expectedRevision:p.expectedRevision,
-      payload:{partyId:p.partyId,date:p.date,time:p.time,kind:p.kind,lines:p.lines,shippingType:p.shippingType}
+      payload:{partyId:p.partyId,date:p.date,time:p.time,kind:p.kind,lines:p.lines,shippingType:p.shippingType,packageCount:p.packageCount}
     }));
     res.json(result);
   }));
@@ -2267,7 +2270,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   }));
   app.post("/api/dukkan/stores/:storeId/b2b-orders/:orderId/invoice",safe(async(req,res)=>{
     b2bAccounting(res);
-    const p=z.object({partyId:id,taxRates:z.array(z.union([z.literal(0),z.literal(1),z.literal(10),z.literal(20)])).min(1).max(200),stockMode:z.enum(["already_applied","deduct"]),confirmed:z.literal(true),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),shippingType:z.string().trim().max(80).optional()}).parse(req.body);
+    const p=z.object({partyId:id,taxRates:z.array(z.union([z.literal(0),z.literal(1),z.literal(10),z.literal(20)])).min(1).max(200),stockMode:z.enum(["already_applied","deduct"]),confirmed:z.literal(true),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),shippingType:z.string().trim().max(80).optional(),packageCount:z.number().int().positive().max(999999).nullable().optional()}).parse(req.body);
     const result=await transaction(c=>postB2BInvoice(c,store(req),String(req.params.orderId),user(res),p));
     res.status(201).json(result);
   }));
@@ -2343,7 +2346,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       const taxTotal=money(lines.reduce((s,l)=>s+l.vat,0));
       const grandTotal=money(subtotal+taxTotal);
       if(imported&&Math.round(grandTotal*100)!==Math.round(p.expectedTotal!*100))throw Object.assign(new Error("Fiş toplamı ile hesaplanan satış toplamı eşleşmiyor."),{status:422});
-      const inserted=await c.query("INSERT INTO dukkan_invoices(store_id,party_id,kind,invoice_no,issued_at,subtotal,tax_total,grand_total,request_key,created_by,shipping_type,source_document_no,issued_time) VALUES($1,$2,$3,nextval('dukkan_invoice_number_seq')::text,COALESCE($4::date,CASE WHEN $3 IN ('purchase','purchase_return') THEN (NOW() AT TIME ZONE 'Europe/Istanbul')::date ELSE CURRENT_DATE END),$5,$6,$7,$8,$9,$10,$11,CASE WHEN $3 IN ('purchase','purchase_return') THEN COALESCE($12::time,CASE WHEN $4::date IS NULL OR $4::date=(NOW() AT TIME ZONE 'Europe/Istanbul')::date THEN date_trunc('minute',NOW() AT TIME ZONE 'Europe/Istanbul')::time END) ELSE NULL END) RETURNING *",[sid,p.partyId,p.kind,p.date||null,subtotal,taxTotal,grandTotal,requestKey,user(res),p.shippingType||null,imported?p.sourceDocumentNumber:null,p.time||null]);
+      const inserted=await c.query("INSERT INTO dukkan_invoices(store_id,party_id,kind,invoice_no,issued_at,subtotal,tax_total,grand_total,request_key,created_by,shipping_type,source_document_no,issued_time,package_count) VALUES($1,$2,$3,nextval('dukkan_invoice_number_seq')::text,COALESCE($4::date,CASE WHEN $3 IN ('purchase','purchase_return') THEN (NOW() AT TIME ZONE 'Europe/Istanbul')::date ELSE CURRENT_DATE END),$5,$6,$7,$8,$9,$10,$11,CASE WHEN $3 IN ('purchase','purchase_return') THEN COALESCE($12::time,CASE WHEN $4::date IS NULL OR $4::date=(NOW() AT TIME ZONE 'Europe/Istanbul')::date THEN date_trunc('minute',NOW() AT TIME ZONE 'Europe/Istanbul')::time END) ELSE NULL END,$13) RETURNING *",[sid,p.partyId,p.kind,p.date||null,subtotal,taxTotal,grandTotal,requestKey,user(res),p.shippingType||null,imported?p.sourceDocumentNumber:null,p.time||null,p.shippingType?p.packageCount??null:null]);
       const doc=inserted.rows[0];
       const sign=(p.kind==="purchase" || p.kind==="sale_return")?1:-1;
       for(const l of lines){

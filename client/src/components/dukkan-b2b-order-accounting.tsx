@@ -16,7 +16,7 @@ async function api(path:string,body?:unknown){
   if(!r.ok)throw Error(data.error||"İşlem tamamlanamadı.");
   return data;
 }
-type Preview={existing?:{id:string;invoice_no:string;status?:string};orderNumber:string;total:number;paymentMethod:string;customer:string;taxNumber:string;suggestedPartyId:string;linkedPartyId?:string;parties:{id:string;name:string;tax_number?:string;is_b2b_customer?:boolean}[];lines:{name:string;quantity:number;gross:number;stock:number;productId:string}[]};
+type Preview={existing?:{id:string;invoice_no:string;status?:string};orderNumber:string;total:number;paymentMethod:string;shippingType?:string;customer:string;taxNumber:string;suggestedPartyId:string;linkedPartyId?:string;parties:{id:string;name:string;tax_number?:string;is_b2b_customer?:boolean}[];lines:{name:string;quantity:number;gross:number;stock:number;productId:string}[]};
 export function DukkanB2BInvoicePanel({storeId,orderId}:{storeId:string;orderId:string;onCreated?:(id:string)=>void}){
   const href="/dukkan?"+new URLSearchParams({tab:"sales",storeId,create:"sale",b2bOrderId:orderId}).toString();
   return <section className={box}><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-bold text-[#18385b]">Dükkan Satış Faturası</h3><p className="text-xs text-slate-500">Sipariş kalemlerini Yeni Satış Faturası ekranında açın.</p></div><Button asChild><Link href={href}>Faturasını oluştur</Link></Button></div></section>;
@@ -39,7 +39,8 @@ export function DukkanB2BInvoiceCreate({storeId,orderId,onCreated}:{storeId:stri
 function InvoiceForm({preview,path,base,onSaved}:{preview:Preview;path:string;base:string;onSaved:(id:string,print:boolean)=>void}){
   const [party,setParty]=useState(preview.suggestedPartyId);
   const [date,setDate]=useState(()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Istanbul",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()));
-  const [shippingType,setShippingType]=useState("");
+  const [shippingType,setShippingType]=useState(preview.shippingType||"");
+  const [packageCount,setPackageCount]=useState("");
   const [savedId,setSavedId]=useState("");
   const [rates,setRates]=useState<string[]>(preview.lines.map(()=>""));
   const [stock,setStock]=useState<"already_applied"|"deduct">(preview.paymentMethod==="card"?"already_applied":"deduct");
@@ -47,7 +48,7 @@ function InvoiceForm({preview,path,base,onSaved}:{preview:Preview;path:string;ba
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const warnings=stock==="deduct"?invoiceStockWarnings(preview.lines.map(l=>({productId:l.productId,quantity:String(l.quantity)})),preview.lines.map(l=>({id:l.productId,name:l.name,stock:l.stock}))):new Map();
-  const save=async(print=false)=>{if(busy||savedId)return;setBusy(true);setError("");try{const saved=await api(path,{partyId:Number(party),taxRates:rates.map(Number),stockMode:stock,confirmed,date,shippingType});setSavedId(String(saved.id));onSaved(String(saved.id),print);}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
+  const save=async(print=false)=>{if(busy||savedId)return;if(shippingType&&(!Number.isInteger(Number(packageCount))||Number(packageCount)<1||Number(packageCount)>999999)){setError("Toplam koli miktarını girin.");return;}setBusy(true);setError("");try{const saved=await api(path,{partyId:Number(party),taxRates:rates.map(Number),stockMode:stock,confirmed,date,shippingType,packageCount:shippingType&&packageCount?Number(packageCount):null});setSavedId(String(saved.id));onSaved(String(saved.id),print);}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
   return <div className="space-y-3">
     <div className="rounded-lg bg-[#f0f5fb] p-3 text-sm"><strong>{preview.customer}</strong> · {preview.taxNumber||"VKN belirtilmemiş"}<div className="mt-1 text-xs text-slate-500">Sipariş: {preview.orderNumber}</div><div className="mt-1 font-bold">Tahsil edilen toplam: {currency(preview.total)}</div></div>
     <label className="block text-xs font-bold">Fatura Tarihi<input type="date" className={field+" mt-1"} value={date} onChange={e=>setDate(e.target.value)} disabled={busy||Boolean(savedId)}/></label>
@@ -56,7 +57,7 @@ function InvoiceForm({preview,path,base,onSaved}:{preview:Preview;path:string;ba
     {!preview.parties.length&&<p className="text-xs text-amber-700">Önce Cari Hesaplar bölümünden müşteri carisi oluşturun.</p>}
     <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-xs"><thead className="bg-[#f0f5fb] text-slate-600"><tr>{["Ürün","Adet","KDV dahil tutar","KDV"].map(h=><th key={h} className="p-2 text-left">{h}</th>)}</tr></thead><tbody>{preview.lines.map((l,i)=><tr key={i} className="border-b"><td className="p-2 font-semibold">{l.name}<DukkanInvoiceStockWarning warning={warnings.get(l.productId)}/></td><td className="p-2">{l.quantity}</td><td className="p-2">{currency(l.gross)}</td><td className="p-2"><select aria-label={l.name+" KDV"} className={field} value={rates[i]} onChange={e=>{setRates(old=>old.map((v,j)=>i===j?e.target.value:v));setConfirmed(false);}}><option value="">Seçin</option>{[0,1,10,20].map(v=><option key={v} value={v}>%{v}</option>)}</select></td></tr>)}</tbody></table></div>
     <label className="block text-xs font-bold">Stok işlemi</label><select className={field} value={stock} disabled={preview.paymentMethod==="card"} onChange={e=>{setStock(e.target.value as typeof stock);setConfirmed(false);}}><option value="already_applied">Stok daha önce düşüldü · yalnız hareket kaydı</option><option value="deduct">Stok henüz düşülmedi · faturayla stoktan çıkar</option></select>
-    <DukkanShippingType base={base} value={shippingType} onChange={setShippingType} disabled={busy||Boolean(savedId)}/>
+    <DukkanShippingType base={base} value={shippingType} onChange={setShippingType} packageCount={packageCount} onPackageCountChange={setPackageCount} disabled={busy||Boolean(savedId)}/>
     <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/><span>Ürünleri, cariyi, KDV oranlarını ve stok durumunu kontrol ettim. Bu siparişin faturası ve tahsilatı Dükkan'a önceden kaydedilmedi.</span></label>
     <p className="text-xs text-slate-500">Bu işlem dahili satış faturası ve doğrulanmış tahsilat kaydı oluşturur; GİB e-Fatura/e-Arşiv göndermez.</p>
     {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}
