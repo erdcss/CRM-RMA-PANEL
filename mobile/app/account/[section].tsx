@@ -16,6 +16,7 @@ import { openB2BInvoice } from '@/lib/invoice-files';
 import { appAlert } from '@/lib/appAlert';
 
 import { Screen } from '@/components/ui/Screen';
+import { WhatsAppMarketingPreference } from '@/components/WhatsAppMarketingPreference';
 import { SupportChat } from '@/components/support/SupportChat';
 import { useAuth } from '@/contexts/AuthContext';
 import { colors, radius, spacing, typography } from '@/constants/theme';
@@ -436,6 +437,8 @@ export default function ProfileScreen() {
 
         {active === 'settings' ? (
           <Panel title="Ayarlar" subtitle="Hesap ve uygulama tercihleri">
+            <WhatsAppMarketingPreference/>
+            <View style={styles.divider}/>
             <Pressable
               style={styles.settingsRow}
               onPress={() => void Linking.openURL(`${API_BASE_URL}/privacy`)}

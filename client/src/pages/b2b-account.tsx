@@ -20,6 +20,7 @@ import { B2BHeader } from "@/components/b2b-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
@@ -498,6 +499,35 @@ function SupportPanel({ toast }: { toast: ReturnType<typeof useToast>["toast"] }
   );
 }
 
+function WhatsAppMarketingPanel({toast}:{toast:ReturnType<typeof useToast>["toast"]}){
+  const key=["/api/b2b/account/whatsapp-marketing"];
+  const preference=useQuery<{optedIn:boolean;updatedAt:string|null}>({
+    queryKey:key,queryFn:()=>getJson(key[0]),staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,
+  });
+  const [saving,setSaving]=useState(false);
+  const update=async(optedIn:boolean)=>{
+    if(saving||!preference.data)return;
+    setSaving(true);
+    try{
+      const response=await apiRequest("PATCH",key[0],{optedIn,source:"web_settings"});
+      queryClient.setQueryData(key,await response.json());
+      toast({title:optedIn?"WhatsApp kampanya izni açıldı":"WhatsApp kampanya izni kapatıldı"});
+    }catch(e){toast({title:"Tercih kaydedilemedi",description:e instanceof Error?e.message:"Tekrar deneyin.",variant:"destructive"});await preference.refetch();}
+    finally{setSaving(false);}
+  };
+  return <Panel title="Bildirim Tercihleri" description="WhatsApp üzerinden almak istediğiniz bildirimleri yönetin.">
+    <div className="flex items-start justify-between gap-4 rounded-xl border p-4">
+      <div className="min-w-0 flex-1 space-y-2">
+        <Label htmlFor="whatsapp-marketing-opt-in" className="text-sm font-bold">WhatsApp kampanya bildirimlerine izin ver</Label>
+        <p className="text-sm text-slate-500">Çalışkan B2B tarafından WhatsApp üzerinden yeni ürün, tanıtım, indirim ve kampanya mesajları almayı kabul ediyorum. Bu izin isteğe bağlıdır. Dilediğiniz zaman buradan kapatabilir veya WhatsApp'tan DUR yazabilirsiniz.</p>
+        <p className="text-xs text-slate-500">Sipariş ve hizmet bildirimlerinden ayrıdır.</p>
+        {preference.isError?<Button type="button" size="sm" variant="outline" onClick={()=>void preference.refetch()}>Tekrar dene</Button>:<p aria-live="polite" className="text-xs font-medium text-slate-600">{saving?"Kaydediliyor…":preference.isLoading?"Yükleniyor…":preference.data?.optedIn?"İzin açık":"İzin kapalı"}</p>}
+      </div>
+      <Switch id="whatsapp-marketing-opt-in" checked={preference.data?.optedIn===true} disabled={saving||preference.isLoading||preference.isError||!preference.data} onCheckedChange={v=>void update(v)}/>
+    </div>
+  </Panel>;
+}
+
 function SettingsPanel({ toast }: { toast: ReturnType<typeof useToast>["toast"] }) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -506,6 +536,7 @@ function SettingsPanel({ toast }: { toast: ReturnType<typeof useToast>["toast"] 
 
   return (
     <div className="space-y-5">
+      <WhatsAppMarketingPanel toast={toast}/>
       <Panel title="Şifre Değiştir" description="Hesap güvenliğiniz için güçlü ve benzersiz bir şifre kullanın.">
         <form
           className="grid max-w-xl gap-3"

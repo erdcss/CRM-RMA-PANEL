@@ -72,6 +72,7 @@ export async function ensureMarketingSchema(){
     "user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,",
     "opted_in BOOLEAN NOT NULL DEFAULT FALSE, source TEXT NOT NULL,",
     "notice TEXT NOT NULL, agreed_at TIMESTAMPTZ, updated_at TIMESTAMPTZ NOT NULL DEFAULT now());",
+    "CREATE TABLE IF NOT EXISTS b2b_wa_marketing_preference_events(id BIGSERIAL PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,opted_in BOOLEAN NOT NULL,source TEXT NOT NULL,notice TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT now());",
     "CREATE TABLE IF NOT EXISTS b2b_wa_marketing_campaigns(",
     "id BIGSERIAL PRIMARY KEY,title TEXT NOT NULL,template_name TEXT NOT NULL,",
     "language TEXT NOT NULL DEFAULT 'tr',segment TEXT NOT NULL,",
@@ -103,6 +104,32 @@ export async function saveMarketingConsent(userId:number,optedIn:boolean,source:
     "source=EXCLUDED.source,notice=EXCLUDED.notice,",
     "agreed_at=CASE WHEN EXCLUDED.opted_in THEN now() ELSE NULL END,updated_at=now()"
   ].join(" "),[userId,optedIn,source,CONSENT_NOTICE]);
+}
+/** Account settings share the signup consent table; never send a welcome
+ * message or modify operational notification consent when preferences change. */
+export async function readMarketingPreference(userId:number){
+  await ensureMarketingSchema();
+  const result=await pool!.query("SELECT opted_in,updated_at FROM b2b_wa_marketing_consent WHERE user_id=$1",[userId]);
+  return {optedIn:result.rows[0]?.opted_in===true,updatedAt:result.rows[0]?.updated_at??null};
+}
+export async function updateMarketingPreference(userId:number,optedIn:boolean,source:"web_settings"|"mobile_settings"){
+  await ensureMarketingSchema();
+  const c=await pool!.connect();
+  try{
+    await c.query("BEGIN");
+    const account=(await c.query("SELECT id,phone FROM users WHERE id=$1 AND role='b2b_customer' AND is_active=1 AND application_status='approved' FOR UPDATE",[userId])).rows[0];
+    if(!account){await c.query("ROLLBACK");return null;}
+    if(optedIn&&!phone(account.phone)){await c.query("ROLLBACK");return {invalidPhone:true} as const;}
+    const current=(await c.query("SELECT opted_in,updated_at FROM b2b_wa_marketing_consent WHERE user_id=$1 FOR UPDATE",[userId])).rows[0];
+    let row=current;
+    if(!current||current.opted_in!==optedIn){
+      row=(await c.query("INSERT INTO b2b_wa_marketing_consent(user_id,opted_in,source,notice,agreed_at) VALUES($1,$2,$3,$4,CASE WHEN $2 THEN now() ELSE NULL END) ON CONFLICT(user_id) DO UPDATE SET opted_in=EXCLUDED.opted_in,source=EXCLUDED.source,notice=EXCLUDED.notice,agreed_at=EXCLUDED.agreed_at,updated_at=now() RETURNING opted_in,updated_at",[userId,optedIn,source,CONSENT_NOTICE])).rows[0];
+      await c.query("INSERT INTO b2b_wa_marketing_preference_events(user_id,opted_in,source,notice) VALUES($1,$2,$3,$4)",[userId,optedIn,source,CONSENT_NOTICE]);
+    }
+    if(!optedIn)await c.query("UPDATE b2b_wa_marketing_deliveries SET status='skipped',error_code='consent_revoked',updated_at=now() WHERE user_id=$1 AND status='pending'",[userId]);
+    await c.query("COMMIT");
+    return {optedIn:row.opted_in===true,updatedAt:row.updated_at};
+  }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
 }
 export async function queueMarketingWelcome(userId:number){
   if(!pool)return;
