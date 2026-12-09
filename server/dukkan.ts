@@ -15,7 +15,7 @@ import type { PoolClient } from "pg";
 import { backfillExistingDukkanProducts, ensureDukkanB2BBridge, importAllB2BToDukkan, syncDukkanToB2B, unpublishDukkanProduct, validateDukkanImages } from "./dukkan-b2b-sync";
 import { notifyMetaCatalogChange } from "./meta-catalog-sync";
 import { dukkanStockTotalsSql, dukkanStockHistorySql } from "./dukkan-stock-ledger";
-import {resolveShippingParty,hasShippingStreet} from "./dukkan-shipping-address";
+import {resolveShippingParty,hasShippingStreet,resolveFreightContact} from "./dukkan-shipping-address";
 import {dukkanDailyCariSql,isDailyReportDate} from "./dukkan-daily-reports";
 import {dukkanTodaySql} from "./dukkan-today-activity";
 import {createManualStockMovement,changeManualStockMovement} from "./dukkan-stock-adjustments";
@@ -2202,7 +2202,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   }));
   app.get("/api/dukkan/stores/:storeId/invoices/:invoiceId/shipping-label",safe(async(req,res)=>{
     const sid=store(req),invoiceId=id.parse(req.params.invoiceId),db=await ready();
-    const result=await db.query("SELECT i.invoice_no,i.kind,i.shipping_type,i.party_id,s.name AS store_name,p.name AS party_name,p.address,p.district,p.city,p.phone,p.mobile_number,p.phone_secondary,p.contact_primary,o.user_id AS order_user_id,o.shipping_method,o.shipping_address,o.billing_details FROM dukkan_invoices i JOIN dukkan_stores s ON s.id=i.store_id JOIN dukkan_parties p ON p.store_id=i.store_id AND p.id=i.party_id LEFT JOIN b2b_orders o ON o.id::text=i.b2b_order_id WHERE i.store_id=$1 AND i.id=$2 AND i.status='posted'",[sid,invoiceId]);
+    const result=await db.query("SELECT i.invoice_no,i.kind,i.shipping_type,i.party_id,s.name AS store_name,p.name AS party_name,p.address,p.district,p.city,p.phone,p.mobile_number,p.phone_secondary,p.contact_primary,o.user_id AS order_user_id,o.shipping_method,o.shipping_address,o.shipping_details,o.billing_details FROM dukkan_invoices i JOIN dukkan_stores s ON s.id=i.store_id JOIN dukkan_parties p ON p.store_id=i.store_id AND p.id=i.party_id LEFT JOIN b2b_orders o ON o.id::text=i.b2b_order_id WHERE i.store_id=$1 AND i.id=$2 AND i.status='posted'",[sid,invoiceId]);
     if(!result.rowCount)return res.status(404).json({error:"Fatura bulunamadı."});
     const doc=result.rows[0];
     if(["purchase","purchase_return"].includes(doc.kind))accountant(res);
@@ -2236,7 +2236,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     }
     const outbound=doc.kind==="sale"||doc.kind==="purchase_return";
     res.setHeader("Cache-Control","private, no-store");
-    res.json({invoiceNo:String(doc.invoice_no),shippingType:doc.shipping_type,sender:outbound?company:party,receiver:outbound?party:company});
+    res.json({invoiceNo:String(doc.invoice_no),shippingType:doc.shipping_type,...resolveFreightContact(doc),sender:outbound?company:party,receiver:outbound?party:company});
   }));
   // Posted purchase and sales revisions require accountant privileges; archival corrections use separate routes.
   app.patch("/api/dukkan/stores/:storeId/invoices/:invoiceId",safe(async(req,res)=>{

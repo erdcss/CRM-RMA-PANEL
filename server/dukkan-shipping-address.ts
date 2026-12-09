@@ -17,3 +17,14 @@ export function resolveShippingParty(doc:Row,saved?:Row){
   contact:clean(source?.recipient)||clean(doc.contact_primary)
  };
 }
+
+/** Use the saved carrier contact, never the recipient's personal phone. */
+export function resolveFreightContact(doc:Row){
+ const delivery=record(doc.shipping_address),details=record(doc.shipping_details);
+ const freight=clean(doc.shipping_method)==="freight"||clean(delivery.method)==="freight";
+ if(doc.kind!=="sale"||!freight)return {freightName:"",freightPhone:""};
+ return {
+  freightName:(clean(delivery.freightCompany)||clean(details.companyName)||clean(details.freightCompany)).slice(0,100),
+  freightPhone:(clean(delivery.freightPhone)||clean(details.phone)||clean(details.freightPhone)).slice(0,45)
+ };
+}

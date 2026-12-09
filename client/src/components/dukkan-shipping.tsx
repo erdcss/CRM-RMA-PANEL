@@ -24,7 +24,7 @@ export function DukkanShippingType({base,value,onChange,disabled}:{base:string;v
   </div>;
 }
 type Contact={name:string;address:string;phone:string;contact:string};
-type Label={invoiceNo:string;shippingType:string;sender:Contact;receiver:Contact};
+type Label={invoiceNo:string;shippingType:string;freightName?:string;freightPhone?:string;sender:Contact;receiver:Contact};
 // Code 39 numeric subset: narrow/wide widths, alternating black/white.
 const patterns:Record<string,string>={"0":"nnnwwnwnn","1":"wnnwnnnnw","2":"nnwwnnnnw","3":"wnwwnnnnn","4":"nnnwwnnnw","5":"wnnwwnnnn","6":"nnwwwnnnn","7":"nnnwnnwnw","8":"wnnwnnwnn","9":"nnwwnnwnn","*":"nwnnwnwnn"};
 export function shippingBarcode(value:string){
@@ -60,7 +60,14 @@ function labelCanvas(label:Label){
     return lines;
   };
   text("SEVKİYAT ETİKETİ",48,96,48,true,900);
-  ctx.textAlign="right";text("Gönderim: "+label.shippingType,1752,94,34,true,780);ctx.textAlign="left";
+  ctx.textAlign="right";
+  const freightName=label.freightName?.trim()||"",freightPhone=label.freightPhone?.trim()||"";
+  if(freightName||freightPhone){
+    text("Gönderim: "+label.shippingType,1752,39,32,true,780);
+    if(freightName)text("Ambar: "+freightName,1752,81,35,true,780);
+    if(freightPhone)text("Tel: "+freightPhone,1752,119,32,true,780);
+  }else text("Gönderim: "+label.shippingType,1752,94,34,true,780);
+  ctx.textAlign="left";
   ctx.strokeStyle="#000";ctx.lineWidth=5;
   const card=(title:string,person:Contact,x:number)=>{
     const y=138,w=840,h=660,pad=32,limit=w-2*pad;
@@ -150,6 +157,14 @@ export function DukkanShippingLabelDialog({base,invoiceId,onClose}:{base:string;
         <p className="mb-3 text-sm font-bold">{label.shippingType} · Fatura {label.invoiceNo}</p>
         <p className="mb-3 text-xs text-slate-600">100 mm rulo genişliği × 150 mm ilerleme · 203 DPI · Tek sayfa · Siyah-beyaz</p>
         <div className="grid gap-3 sm:grid-cols-2">{(["sender","receiver"] as const).map(side=><section key={side} className="space-y-2 rounded-xl border p-3"><h3 className="font-bold">{side==="sender"?"Gönderen firma":"Alıcı firma"}</h3>{(["name","contact","address","phone"] as const).map(key=><label key={key} className="block text-xs font-semibold">{{name:"Firma adı",contact:"Yetkili kişi",address:"Adres",phone:"Telefon"}[key]}{key==="address"?<textarea className={field} rows={3} maxLength={250} value={label[side][key]||""} onChange={e=>update(side,key,e.target.value)}/>:<input className={field} maxLength={key==="name"?140:key==="phone"?45:80} value={label[side][key]||""} onChange={e=>update(side,key,e.target.value)}/>}</label>)}</section>)}</div>
+        <section className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <h3 className="mb-2 flex items-center gap-2 text-sm font-bold"><Truck size={16}/> Ambar bilgileri</h3>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="block text-xs font-semibold">Ambar adı<input className={field+" mt-1"} maxLength={100} placeholder="Ambar / nakliye firması" value={label.freightName||""} onChange={e=>setLabel(old=>old?{...old,freightName:e.target.value}:old)}/></label>
+            <label className="block text-xs font-semibold">İletişim numarası<input type="tel" className={field+" mt-1"} maxLength={45} placeholder="Ambar telefon numarası" value={label.freightPhone||""} onChange={e=>setLabel(old=>old?{...old,freightPhone:e.target.value}:old)}/></label>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">Bu bilgiler etiketin sağ üst köşesinde yazdırılır. B2B ambar siparişlerinde kayıtlı bilgiler otomatik gelir; boş alanlar baskıya eklenmez.</p>
+        </section>
         {barcode&&<div className="mt-4 rounded-xl border bg-white p-3 text-center"><svg viewBox={"0 0 "+barcode.width+" 70"} className="mx-auto h-20 w-full max-w-[350px]" preserveAspectRatio="none" aria-label="Fatura barkodu">{barcode.bars.map(b=><rect key={b.x} x={b.x} y={0} width={b.w} height={70} fill="#000"/>)}</svg><p className="font-mono text-sm">{label.invoiceNo}</p></div>}
         {(!label.sender.address||!label.receiver.address||!label.sender.phone||!label.receiver.phone)&&<p className="mt-3 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">Eksik adres veya telefon bilgilerini yazdırmadan önce tamamlayın.</p>}
         <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700"><strong>Zebra GC420t baskı ayarları</strong><p className="mt-1">Kağıt: 100 × 150 mm, dikey. Ölçek: %100 (gerçek boyut). Etiket aralığı: Gap/Web. Ribonsuz etiketlerde Doğrudan Termal; ribonlu etiketlerde Termal Aktarım seçin. Yazıcı uyarı veriyorsa etiket/ribon ve sensör kalibrasyonunu kontrol edin.</p></div>
