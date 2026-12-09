@@ -14,6 +14,8 @@ import { registerBusinessAiProductRoutes } from "./business-ai-products";
 import { pool } from "./db";
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import { registerAdminPlatformRoutes } from "./admin-platform";
+import {ensureB2BFulfillmentSchema,registerB2BFulfillmentRoutes} from "./b2b-order-fulfillment";
+import {customerOrderStatus} from "../shared/b2b-order-fulfillment";
 import {ensurePrivateProductSchema} from "./b2b-private-products";
 import {
   registerB2BTimedCampaignRoutes,
@@ -3544,6 +3546,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   registerProductAIRoutes(app, requireAdmin);
   await registerAdminPlatformRoutes(app, requireAdmin);
+  registerB2BFulfillmentRoutes(app,requireAdmin,sessionUserId,dispatchB2BMail);
   await registerB2BTimedCampaignRoutes(app, requireAdmin);
   // Only active users explicitly assigned to a Dükkan store can sign in here.
   // This does not grant access to the general Çalışkan Admin panel.
@@ -5709,12 +5712,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/b2b/my-orders", requireB2B, async (_req, res) => {
     if (!pool) return res.json([]);
+    try{await ensureB2BFulfillmentSchema();}catch{return res.status(503).json({error:"Sipariş durumu geçici olarak alınamıyor."});}
+    res.setHeader("Cache-Control","private, no-store");
     const user = (res.locals as any).b2bUser;
     const email = String(user.email || user.username || "").toLowerCase();
     const result = await pool.query(
       `SELECT id, order_number, customer_email, status, item_count, total_amount,
               payment_method, payment_status, shipping_method, shipping_details,
-              card_last4, card_association, cancel_requested_at, created_at
+              card_last4, card_association, cancel_requested_at, created_at, fulfillment_status, fulfillment_updated_at
        FROM b2b_orders
        WHERE LOWER(COALESCE(customer_email, '')) = $1
          AND COALESCE(status, '') <> 'payment_failed'
@@ -5723,7 +5728,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
        ORDER BY created_at DESC`,
       [email],
     );
-    return res.json(result.rows);
+    return res.json(result.rows.map(customerOrderStatus));
   });
 
   app.get("/api/b2b/my-orders/:id", requireB2B, async (req, res) => {
@@ -5748,11 +5753,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(404).json({ error: "Sipariş bulunamadı" });
     }
 
-    return res.json(await hydrateB2BOrderDetail(result.rows[0]));
+    return res.json(customerOrderStatus(await hydrateB2BOrderDetail(result.rows[0])));
   });
 
   app.post("/api/b2b/my-orders/:id/cancel", requireB2B, async (req, res) => {
     if (!pool) return res.status(503).json({ error: "Veritabanı bağlantısı yok" });
+    try{await ensureB2BFulfillmentSchema();}catch{return res.status(503).json({error:"Sipariş durumu geçici olarak alınamıyor."});}
     const user = (res.locals as any).b2bUser;
     const email = String(user.email || user.username || "").toLowerCase();
     const id = String(req.params.id || "").trim();
@@ -5764,6 +5770,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
        WHERE id::text = $1
          AND LOWER(COALESCE(customer_email, '')) = $2
          AND status IN ('paid','paid_stock_review')
+         AND COALESCE(fulfillment_status,'') NOT IN ('shipped','cancelled')
          AND cancel_requested_at IS NULL
        RETURNING id, order_number, status, cancel_requested_at`,
       [id, email],

@@ -1,5 +1,6 @@
 import type {Pool,PoolClient} from "pg";
 import {randomUUID} from "node:crypto";
+import {isValidB2BOrderId} from "./b2b-order-reference-schema";
 
 type DB=Pool|PoolClient;
 const fail=(message:string,status=409):never=>{throw Object.assign(new Error(message),{status});};
@@ -56,11 +57,12 @@ export function splitB2BInvoiceLine(qty:number,gross:number,taxRate:number){
   return fail("Seçilen KDV ile ödeme toplamı kuruş düzeyinde eşleşmiyor. Faturayı muhasebe kontrolüyle hazırlayın.");
 }
 async function loadOrder(db:DB,orderId:string,lock=false){
-  if(!/^\d{1,20}$/.test(orderId))fail("Geçersiz sipariş.",400);
-  const r=await db.query("SELECT id,order_number,status,payment_method,payment_status,total_amount,items,billing_details,customer_email,checkout_trace,created_at,user_id FROM b2b_orders WHERE id::text=$1"+(lock?" FOR UPDATE":""),[orderId]);
+  if(!isValidB2BOrderId(orderId))fail("Geçersiz sipariş.",400);
+  const r=await db.query("SELECT id,order_number,status,payment_method,payment_status,total_amount,items,billing_details,customer_email,checkout_trace,created_at,user_id,fulfillment_status FROM b2b_orders WHERE id::text=$1"+(lock?" FOR UPDATE":""),[orderId]);
   const order=r.rows[0];
   if(!order)fail("Sipariş bulunamadı.",404);
   if(!clean(order.order_number)||/^(DEMO|TEST|SAMPLE)-/i.test(order.order_number))fail("Test veya numarasız sipariş faturalanamaz.");
+  if(order.fulfillment_status==="cancelled")fail("İptal edilmiş sipariş için yeni fatura oluşturulamaz; mevcut tahsilat ve faturayı muhasebeden kontrol edin.");
   if(!paidStatus(order))fail("Yalnız ödemesi doğrulanmış, stok kontrolü tamamlanmış siparişler faturalanabilir.");
   return order;
 }

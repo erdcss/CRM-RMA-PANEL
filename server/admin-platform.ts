@@ -1,3 +1,4 @@
+import {ensureB2BFulfillmentSchema} from "./b2b-order-fulfillment";
 import {assertNewProductImageSize} from "./dukkan-image-meta";
 import {groupedCategoryKey,groupedCategoryName} from "../shared/category-grouping";
 import type { Express, RequestHandler } from "express";
@@ -723,6 +724,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
   await ensurePlatformTables().catch((error) => {
     console.error("Platform tables could not be prepared:", error);
   });
+  await ensureB2BFulfillmentSchema().catch(error=>console.error("B2B fulfillment schema",error instanceof Error?error.message:"unknown"));
   // Explicit owner-requested new mobile splash: apply once, never overwrite later Admin edits.
   if(pool)try{
     const marker="b2b_thermos_splash_20261208_applied";
@@ -2172,6 +2174,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
   app.get("/api/admin/orders", requireAdmin, async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     if (!pool) return res.json([]);
+    try{await ensureB2BFulfillmentSchema();}catch{return res.status(503).json({error:"Sipariş durumu geçici olarak alınamıyor."});}
     // Separate queues are filtered before LIMIT so bank reviews cannot hide paid orders.
     const predicate = req.query.payment === "paid" ? ADMIN_PAID_B2B_ORDER_SQL
       : req.query.payment === "bank_review" ? ADMIN_BANK_REVIEW_B2B_ORDER_SQL
@@ -2182,7 +2185,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
         SELECT id, order_number, customer_email, status, item_count, total_amount,
                payment_method, payment_provider, payment_status, card_last4,
                card_association, shipping_method, shipping_details, billing_details,
-               shipping_address, items, cancel_requested_at, created_at
+               shipping_address, items, cancel_requested_at, created_at, fulfillment_status, fulfillment_updated_at
         FROM b2b_orders
         WHERE (${predicate})
         ORDER BY created_at DESC

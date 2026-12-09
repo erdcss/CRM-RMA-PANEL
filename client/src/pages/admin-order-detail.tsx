@@ -1,11 +1,12 @@
+import {OrderFulfillmentPanel} from "@/components/order-fulfillment-panel";
+import {FULFILLMENT_LABELS,fulfillmentStatus} from "@shared/b2b-order-fulfillment";
 import {DukkanB2BInvoicePanel} from "@/components/dukkan-b2b-order-accounting";
 import {PreviousPageLink} from "@/components/previous-page-link";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useRoute, Link } from "wouter";
+import { useRoute } from "wouter";
 import { ArrowLeft, CreditCard, FileDown, MapPin, PackageSearch, Route } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useBranding } from "@/hooks/use-branding";
@@ -82,9 +83,6 @@ function DeliveryDetails({ order }: { order: DeliveryOrder }) {
 export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCreated}:{orderId?:string;backHref?:string;storeId?:string;onInvoiceCreated?:(id:string)=>void}={}) {
   const [, params] = useRoute("/siparisler/:id");
   const selectedId = orderId || params?.id || "";
-  const [invoiceNumber, setInvoiceNumber] = useState("");
-  const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
-  const [invoiceUploading, setInvoiceUploading] = useState(false);
   const [bankStatementChecked, setBankStatementChecked] = useState(false);
   const [bankApprovalBusy, setBankApprovalBusy] = useState(false);
   const { toast } = useToast();
@@ -94,14 +92,6 @@ export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCrea
     queryFn: () => loadJson(`/api/admin/orders/${encodeURIComponent(selectedId)}`),
     enabled: Boolean(selectedId),
   });
-  const { data: invoice } = useQuery<{
-    id:number; invoice_number:string; order_number:string; total_amount:number; file_name:string;
-  } | null>({
-    queryKey: ["/api/admin/orders/invoice", selectedId],
-    queryFn: () => loadJson(`/api/admin/orders/${encodeURIComponent(selectedId)}/invoice`),
-    enabled: Boolean(selectedId),
-  });
-  useEffect(() => { setInvoiceNumber(""); setInvoiceFile(null); }, [selectedId]);
   useEffect(() => { setBankStatementChecked(false); }, [selectedId]);
   async function approveBankPayment() {
     if (!current || !bankStatementChecked || bankApprovalBusy) return;
@@ -134,37 +124,7 @@ export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCrea
     }
   }
 
-  async function uploadInvoice(orderId: string) {
-    if (!invoiceFile) { toast({title:"PDF fatura dosyası seçin",variant:"destructive"});return; }
-    const reference = invoiceNumber.trim();
-    if (!reference) { toast({title:"Fatura numarası gerekli",variant:"destructive"});return; }
-    if (invoiceFile.type !== "application/pdf" && !/\.pdf$/i.test(invoiceFile.name)) {
-      toast({title:"Yalnızca PDF dosyası yükleyin",variant:"destructive"});return;
-    }
-    if (invoiceFile.size > 5*1024*1024) {
-      toast({title:"PDF en fazla 5 MB olabilir",variant:"destructive"});return;
-    }
-    setInvoiceUploading(true);
-    try {
-      const dataUrl = await new Promise<string>((resolve,reject)=>{
-        const reader=new FileReader();
-        reader.onload=()=>resolve(String(reader.result||""));
-        reader.onerror=()=>reject(new Error("PDF okunamadı"));
-        reader.readAsDataURL(invoiceFile);
-      });
-      const response=await apiRequest("POST", `/api/admin/orders/${encodeURIComponent(orderId)}/invoice`,
-        {invoiceNumber:reference,dataUrl});
-      const result=await response.json();
-      if(!response.ok||!result.ok)throw new Error(result.error||"PDF yüklenemedi");
-      await queryClient.invalidateQueries({queryKey:["/api/admin/orders/invoice",orderId]});
-      setInvoiceFile(null);
-      toast({title:"Fatura eklendi",description:"Müşterinin Faturalarım bölümüne kaydedildi ve bildirim oluşturuldu."});
-    }catch(error) {
-      toast({title:"Fatura eklenemedi",description:error instanceof Error?error.message:"Tekrar deneyin",variant:"destructive"});
-    }finally{setInvoiceUploading(false);}
-  }
 
-  const order = { id: selectedId };
   return <div className={storeId?"min-w-0 text-[#18385b]":"h-full overflow-y-auto bg-muted/20"}>
     <div className={storeId?"space-y-5":"mx-auto max-w-6xl space-y-5 p-5 sm:p-8"}>
       <PreviousPageLink href={backHref||"/siparisler"} className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground">
@@ -244,39 +204,7 @@ export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCrea
                             </div>
 
                             {storeId&&<DukkanB2BInvoicePanel key={storeId+":"+selectedId} storeId={storeId} orderId={selectedId} onCreated={onInvoiceCreated}/>}
-                            <div className="rounded-xl border bg-background p-4">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div>
-                                  <h3 className="font-bold">Sipariş Faturası · PDF</h3>
-                                  <p className="mt-1 text-xs text-muted-foreground">
-                                    Fatura PDF'si müşterinin Hesabım → Faturalarım alanına kaydedilir.
-                                    Müşteriye tarih ve toplam tutar içeren bildirim oluşturulur.
-                                  </p>
-                                </div>
-                                {invoice ? <a className="rounded-lg border px-3 py-2 text-sm font-semibold"
-                                  href={`/api/admin/orders/${encodeURIComponent(selectedId)}/invoice/file`} target="_blank" rel="noreferrer">
-                                  <FileDown className="mr-1 inline h-4 w-4" /> Mevcut faturayı aç
-                                </a> : null}
-                              </div>
-                              {invoice ? <div className="mt-2 text-sm text-emerald-700">
-                                Kayıtlı fatura: {invoice.invoice_number} · {money(Number(invoice.total_amount||0))}
-                              </div> : null}
-                              <div className="mt-3 flex flex-wrap items-center gap-3">
-                                <Input className="max-w-xs" placeholder="Fatura numarası"
-                                  value={invoiceNumber || invoice?.invoice_number || ""}
-                                  onChange={(e) => setInvoiceNumber(e.target.value)}
-                                  maxLength={100} />
-                                <label className="cursor-pointer rounded-lg border px-3 py-2 text-sm">
-                                  <input type="file" accept="application/pdf,.pdf" className="hidden"
-                                    onChange={(e) => setInvoiceFile(e.target.files?.[0] || null)} />
-                                  {invoiceFile ? invoiceFile.name : "PDF Dosyası Seç"}
-                                </label>
-                                <Button disabled={invoiceUploading || !invoiceFile}
-                                  onClick={() => void uploadInvoice(String(order.id))}>
-                                  {invoiceUploading ? "Fatura yükleniyor…" : invoice ? "Faturayı Güncelle" : "Fatura PDF Yükle"}
-                                </Button>
-                              </div>
-                            </div>
+                            <OrderFulfillmentPanel key={selectedId} orderId={selectedId}/>
 
                             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                               <InfoCard
@@ -303,8 +231,8 @@ export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCrea
                               />
                               <InfoCard
                                 icon={<Route className="h-4 w-4" />}
-                                label="Durum"
-                                value={statusLabel(current.status)}
+                                label="Sevk durumu"
+                                value={fulfillmentStatus(current)?FULFILLMENT_LABELS[fulfillmentStatus(current)!]:"Sevk durumu seçilmedi"}
                                 detail={paymentStatusLabel(current.payment_status)}
                               />
                             </div>

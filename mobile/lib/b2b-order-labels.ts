@@ -8,7 +8,7 @@ const orderStatus: Record<string, string> = {
   paid_stock_review: 'Ödeme alındı · stok kontrolü',
   processing: 'Hazırlanıyor',
   preparing: 'Hazırlanıyor',
-  shipped: 'Kargoya verildi',
+  shipped: 'Sevk edildi',
   delivered: 'Teslim edildi',
   completed: 'Tamamlandı',
   cancelled: 'İptal edildi',
