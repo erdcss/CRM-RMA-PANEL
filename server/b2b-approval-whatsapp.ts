@@ -40,6 +40,7 @@ export async function ensureApprovalWhatsAppSchema(){
     "user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,",
     "opted_in BOOLEAN NOT NULL DEFAULT FALSE,source TEXT NOT NULL,notice TEXT NOT NULL,",
     "agreed_at TIMESTAMPTZ,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());",
+    "CREATE TABLE IF NOT EXISTS b2b_wa_approval_preference_events(id BIGSERIAL PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,opted_in BOOLEAN NOT NULL,source TEXT NOT NULL,notice TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());",
     "CREATE TABLE IF NOT EXISTS b2b_wa_approval_deliveries(",
     "id BIGSERIAL PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,",
     "approved_at TIMESTAMPTZ NOT NULL,phone TEXT NOT NULL,",
@@ -67,6 +68,31 @@ export async function saveApprovalWhatsAppConsent(
     "source=EXCLUDED.source,notice=EXCLUDED.notice,",
     "agreed_at=EXCLUDED.agreed_at,updated_at=NOW()"
   ].join(" "),[userId,optedIn,source,APPROVAL_WA_NOTICE]);
+}
+
+export async function readApprovalWhatsAppPreference(userId:number){
+  await ensureApprovalWhatsAppSchema();
+  const result=await pool!.query("SELECT opted_in,updated_at FROM b2b_wa_approval_consent WHERE user_id=$1",[userId]);
+  return {optedIn:result.rows[0]?.opted_in===true,updatedAt:result.rows[0]?.updated_at??null};
+}
+export async function updateApprovalWhatsAppPreference(userId:number,optedIn:boolean,source:"web_settings"|"mobile_settings"){
+  await ensureApprovalWhatsAppSchema();
+  const c=await pool!.connect();
+  try{
+    await c.query("BEGIN");
+    const account=(await c.query("SELECT id,phone FROM users WHERE id=$1 AND role='b2b_customer' AND is_active=1 AND application_status='approved' FOR UPDATE",[userId])).rows[0];
+    if(!account){await c.query("ROLLBACK");return null;}
+    if(optedIn&&!approvalPhone(account.phone)){await c.query("ROLLBACK");return {invalidPhone:true} as const;}
+    const current=(await c.query("SELECT opted_in,updated_at FROM b2b_wa_approval_consent WHERE user_id=$1 FOR UPDATE",[userId])).rows[0];
+    let row=current;
+    if(!current||current.opted_in!==optedIn){
+      row=(await c.query("INSERT INTO b2b_wa_approval_consent(user_id,opted_in,source,notice,agreed_at) VALUES($1,$2,$3,$4,CASE WHEN $2 THEN NOW() ELSE NULL END) ON CONFLICT(user_id) DO UPDATE SET opted_in=EXCLUDED.opted_in,source=EXCLUDED.source,notice=EXCLUDED.notice,agreed_at=EXCLUDED.agreed_at,updated_at=NOW() RETURNING opted_in,updated_at",[userId,optedIn,source,APPROVAL_WA_NOTICE])).rows[0];
+      await c.query("INSERT INTO b2b_wa_approval_preference_events(user_id,opted_in,source,notice) VALUES($1,$2,$3,$4)",[userId,optedIn,source,APPROVAL_WA_NOTICE]);
+    }
+    if(!optedIn)await c.query("UPDATE b2b_wa_approval_deliveries SET status='skipped',error_code='consent_revoked',updated_at=NOW() WHERE user_id=$1 AND status='pending'",[userId]);
+    await c.query("COMMIT");
+    return {optedIn:row.opted_in===true,updatedAt:row.updated_at};
+  }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
 }
 
 export async function queueApprovalWhatsApp(userId:number):Promise<boolean>{
@@ -205,7 +231,7 @@ export async function processApprovalWhatsAppQueue(){
         const user=result.rows[0];
         const to=approvalPhone(user?.phone);
         const eligible=user?.opted_in===true&&user?.application_status==="approved"
-          &&Number(user?.is_active)===1&&user?.credentials_sent_at
+          &&Number(user?.is_active)===1&&user?.credentials_sent_at&&Number(user?.must_change_password)===1
           &&(Number(row.attempt_no)===1||Number(user?.must_change_password)===1)
           &&user?.approved_at&&new Date(user.approved_at).getTime()===new Date(row.approved_at).getTime()
           &&to&&user?.email&&user?.company_name;
@@ -308,7 +334,7 @@ export function registerApprovalWhatsAppRoutes(app:Express,requireAdmin:RequestH
       await ensureApprovalWhatsAppSchema();
       const data=await pool!.query([
         "SELECT u.id,u.application_status,u.is_active,u.phone,u.email,u.company_name,",
-        "COALESCE(c.opted_in,FALSE) AS opted_in,d.status,d.error_code,d.updated_at,d.wamid,d.queued_at,d.attempt_no,u.approved_at,u.must_change_password,u.credentials_sent_at,",
+        "COALESCE(c.opted_in,FALSE) AS opted_in,c.source AS consent_source,c.updated_at AS consent_updated_at,d.status,d.error_code,d.updated_at,d.wamid,d.queued_at,d.attempt_no,u.approved_at,u.must_change_password,u.credentials_sent_at,",
         "(SELECT COUNT(*) FROM b2b_wa_approval_deliveries r WHERE r.user_id=u.id AND r.queued_at>=NOW()-interval '24 hours') AS recent_attempts",
         "FROM users u LEFT JOIN b2b_wa_approval_consent c ON c.user_id=u.id",
         "LEFT JOIN LATERAL (SELECT status,error_code,updated_at,wamid,queued_at,attempt_no",
@@ -321,7 +347,7 @@ export function registerApprovalWhatsAppRoutes(app:Express,requireAdmin:RequestH
       const missing=["WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMBER_ID","WHATSAPP_APPROVAL_TEMPLATE_NAME","WHATSAPP_BUSINESS_ACCOUNT_ID"]
         .filter(name=>!process.env[name]?.trim());
       return res.json({
-        optedIn:item.opted_in===true,
+        optedIn:item.opted_in===true,consentSource:item.consent_source??null,consentUpdatedAt:item.consent_updated_at??null,
         status:item.status||"not_queued",
         errorCode:item.error_code||null,
         updatedAt:item.updated_at||null,

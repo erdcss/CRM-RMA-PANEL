@@ -37,7 +37,7 @@ type Item={id:string;order_number?:string;invoice_number?:string;total_amount?:s
 type MarketingWhatsAppPreference={optedIn:boolean;source:string|null;agreedAt:string|null;updatedAt:string|null;sendable:boolean};
 const marketingSourceLabel=(source:string|null)=>({web_settings:"Web · Ayarlar",mobile_settings:"Mobil uygulama · Ayarlar",web_signup:"Web · Üyelik başvurusu",mobile_signup:"Mobil · Üyelik başvurusu"} as Record<string,string>)[source||""]||"Belirtilmedi";
 type ApprovalWhatsAppStatus={
-  optedIn:boolean;status:string;errorCode:string|null;updatedAt:string|null;
+  optedIn:boolean;status:string;errorCode:string|null;updatedAt:string|null;consentSource?:string|null;consentUpdatedAt?:string|null;
   connected:boolean;missing:string[];templateName?:string|null;templateLanguage?:string;canRetry?:boolean;retryReason?:string|null;attemptCount?:number;
 };
 type Overview={customer:B2BProfile;stats:{
@@ -213,7 +213,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
     queryKey:["/api/admin/b2b-approval-whatsapp",id],
     queryFn:()=>get<ApprovalWhatsAppStatus>(`/api/admin/b2b-approval-whatsapp/${encodeURIComponent(id)}`),
     enabled:data?.customer.applicationStatus==="approved",
-    refetchInterval:15000,
+    staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,refetchInterval:5000,
     retry:1,
   });
   const marketingWhatsApp=useQuery<MarketingWhatsAppPreference>({
@@ -417,6 +417,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
               skipped:"Hesap veya izin bilgisi geçersiz olduğu için mesaj gönderilmedi."
             } as Record<string,string>)[approvalWhatsApp.status]||"WhatsApp durumu: "+approvalWhatsApp.status}
         </div>
+        {approvalWhatsApp&&!approvalWhatsAppError&&<div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"><span className={approvalWhatsApp.optedIn?"font-bold text-emerald-700":""}>Firma onay izni: {approvalWhatsApp.optedIn?"Açık":"Kapalı"}</span><span>İzin kaynağı: {marketingSourceLabel(approvalWhatsApp.consentSource??null)}</span><span>İzin güncelleme: {trDate(approvalWhatsApp.consentUpdatedAt)}</span></div>}
         {approvalWhatsApp?.optedIn&&approvalWhatsApp.missing.length>0?
           <p className="mt-2 text-xs text-amber-700">Eksik sunucu ayarları: {approvalWhatsApp.missing.join(", ")}</p>:null}
         {approvalWhatsApp?.templateName&&<p className="mt-2 text-xs text-muted-foreground">Utility şablonu: {approvalWhatsApp.templateName} ({approvalWhatsApp.templateLanguage||"tr"})</p>}
