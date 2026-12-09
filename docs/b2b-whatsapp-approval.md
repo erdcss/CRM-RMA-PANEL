@@ -40,7 +40,8 @@ Yalnızca token ve Phone Number ID eklenmesi yeterli değildir; gerçek göndere
 - Yönetici: Firma detayı → **Otomatik WhatsApp Onay Bildirimi** alanı.
 - Durum API: `GET /api/admin/b2b-approval-whatsapp/:id` (yalnızca yönetici erişir).
 - Postgres tabloları: `b2b_wa_approval_consent`, `b2b_wa_approval_deliveries`.
-- Aynı `user_id + approved_at` için tek kayıt: yeniden isteme veya sayfa yenilemede çift mesaj gönderilmez.
+- İlk otomatik gönderim `user_id + approved_at + attempt_no=1` ile tekilleştirilir. Yönetici onaylı yeniden gönderimler ayrı deneme kaydı ve ayrı Meta mesaj kimliği ile izlenir.
+- Yeniden gönderim için ayrı müşteri izni, aktif onaylı hesap, ilk giriş şifresinin henüz değiştirilmemiş olması ve kesin gönderim sonucu gerekir. Son 24 saatte en fazla üç deneme yapılabilir. Teslim edilmiş mesajı yeniden gönderme için beş dakika beklenir.
 - 24 saati geçen bekleyen bildirimler gönderilmez. Ağa gönderimin kesinleşmediği durumlar otomatik tekrar denenmez.
 - Telefonu  `+90 5xx xxx xx xx` formatında doğrulayın.
 

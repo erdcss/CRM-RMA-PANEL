@@ -45,7 +45,11 @@ export async function ensureApprovalWhatsAppSchema(){
     "approved_at TIMESTAMPTZ NOT NULL,phone TEXT NOT NULL,",
     "status TEXT NOT NULL DEFAULT 'pending',wamid TEXT UNIQUE,error_code TEXT,",
     "queued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),",
-    "UNIQUE(user_id,approved_at));",
+    "attempt_no INTEGER NOT NULL DEFAULT 1,",
+    "UNIQUE(user_id,approved_at,attempt_no));",
+    "ALTER TABLE b2b_wa_approval_deliveries ADD COLUMN IF NOT EXISTS attempt_no INTEGER NOT NULL DEFAULT 1;",
+    "CREATE UNIQUE INDEX IF NOT EXISTS b2b_wa_approval_attempt_unique ON b2b_wa_approval_deliveries(user_id,approved_at,attempt_no);",
+    "ALTER TABLE b2b_wa_approval_deliveries DROP CONSTRAINT IF EXISTS b2b_wa_approval_deliveries_user_id_approved_at_key;",
     "CREATE INDEX IF NOT EXISTS b2b_wa_approval_delivery_queue",
     "ON b2b_wa_approval_deliveries(status,queued_at);"
   ].join(" ")).then(()=>undefined).catch(error=>{schemaPromise=null;throw error});
@@ -76,7 +80,7 @@ export async function queueApprovalWhatsApp(userId:number):Promise<boolean>{
     "AND u.is_active=1 AND u.approved_at IS NOT NULL AND u.credentials_sent_at IS NOT NULL",
     "AND c.opted_in=TRUE AND u.phone IS NOT NULL",
     "AND u.company_name NOT IN ('Çalışkan B2B - Apple İnceleme','Çalışkan B2B - Google Play İnceleme')",
-    "ON CONFLICT(user_id,approved_at) DO NOTHING RETURNING id"
+    "ON CONFLICT(user_id,approved_at,attempt_no) DO NOTHING RETURNING id"
   ].join(" "),[userId]);
   if(result.rowCount)void processApprovalWhatsAppQueue()
     .catch(error=>console.error("Approval WhatsApp immediate worker",error));
@@ -85,6 +89,21 @@ export async function queueApprovalWhatsApp(userId:number):Promise<boolean>{
 
 // Only explicit Graph 400 rejections without a message ID can be manually retried.
 const retryableErrors=["meta_http_400_error_131037","meta_http_400_error_141010","meta_http_400_error_132001","meta_http_400_error_132000","meta_http_400_error_132012"];
+// Manual resend preserves consent and every delivery's message ID.
+export function approvalRetryBlock(item:any,now=Date.now()):string|null{
+  if(item.opted_in!==true)return "Müşterinin WhatsApp onay bildirimi izni bulunmuyor.";
+  if(item.application_status!=="approved"||Number(item.is_active)!==1)return "Firma hesabı aktif ve onaylı olmalıdır.";
+  if(!item.approved_at||!item.credentials_sent_at||Number(item.must_change_password)!==1)return "İlk giriş tamamlanmış veya geçici şifre e-postası kayıtlı değil. İlk giriş şablonu tekrar gönderilemez.";
+  if(!approvalPhone(item.phone)||!item.email||!item.company_name)return "Geçerli telefon, e-posta ve firma adı gerekli.";
+  if(["Çalışkan B2B - Apple İnceleme","Çalışkan B2B - Google Play İnceleme"].includes(item.company_name))return "Mağaza inceleme hesabına bildirim gönderilmez.";
+  if(Number(item.recent_attempts||0)>=3)return "Son 24 saat içinde en fazla üç gönderim denemesi yapılabilir.";
+  if(!item.status)return null;
+  if(["pending","sending","accepted","sent","unknown"].includes(item.status))return "Önce mevcut gönderimin kesin sonucunu bekleyin.";
+  if(item.status==="failed"&&!(item.wamid&&item.error_code==="meta_delivery_failed")&&!(!item.wamid&&retryableErrors.includes(item.error_code)))return "Gönderim sonucu güvenli biçimde doğrulanamadı.";
+  if(!["failed","expired","skipped","delivered","read"].includes(item.status))return "Bu durum yeniden gönderime uygun değil.";
+  if(["delivered","read"].includes(item.status)&&now-new Date(item.queued_at).getTime()<300000)return "Teslim edilen bildirimi yeniden göndermek için 5 dakika geçmelidir.";
+  return null;
+}
 let templateCache:{key:string;until:number;issue:string|null}|undefined;
 function validApprovalTemplate(t:any){
   if(t?.status!=="APPROVED"||t?.category!=="UTILITY"||(t.parameter_format&&t.parameter_format!=="POSITIONAL")||!Array.isArray(t.components))return false;
@@ -172,14 +191,14 @@ export async function processApprovalWhatsAppQueue(){
       "WITH claim AS (SELECT id FROM b2b_wa_approval_deliveries",
       "WHERE status='pending' ORDER BY queued_at LIMIT 10 FOR UPDATE SKIP LOCKED)",
       "UPDATE b2b_wa_approval_deliveries d SET status='sending',updated_at=NOW()",
-      "FROM claim WHERE d.id=claim.id RETURNING d.id,d.user_id,d.approved_at"
+      "FROM claim WHERE d.id=claim.id RETURNING d.id,d.user_id,d.approved_at,d.attempt_no"
     ].join(" "));
     for(const row of claimed.rows){
       try{
         if(!await automationEnabled("approval_whatsapp")){await pool.query("UPDATE b2b_wa_approval_deliveries SET status='pending',updated_at=now() WHERE id=$1",[row.id]);continue;}
         const result=await pool.query([
           "SELECT u.phone,u.company_name,u.email,u.application_status,u.is_active,",
-          "u.approved_at,u.credentials_sent_at,c.opted_in",
+          "u.approved_at,u.credentials_sent_at,u.must_change_password,c.opted_in",
           "FROM users u JOIN b2b_wa_approval_consent c ON c.user_id=u.id",
           "WHERE u.id=$1"
         ].join(" "),[row.user_id]);
@@ -187,6 +206,7 @@ export async function processApprovalWhatsAppQueue(){
         const to=approvalPhone(user?.phone);
         const eligible=user?.opted_in===true&&user?.application_status==="approved"
           &&Number(user?.is_active)===1&&user?.credentials_sent_at
+          &&(Number(row.attempt_no)===1||Number(user?.must_change_password)===1)
           &&user?.approved_at&&new Date(user.approved_at).getTime()===new Date(row.approved_at).getTime()
           &&to&&user?.email&&user?.company_name;
         if(!eligible){
@@ -262,16 +282,20 @@ export function registerApprovalWhatsAppRoutes(app:Express,requireAdmin:RequestH
       await ensureApprovalWhatsAppSchema();
       const issue=await approvalTemplateIssue(true);
       if(issue)return res.status(409).json({error:"Onaylı Utility şablonu doğrulanamadı: "+issue});
-      const result=await pool!.query(`UPDATE b2b_wa_approval_deliveries d SET status='pending',error_code=NULL,updated_at=NOW()
-        FROM users u JOIN b2b_wa_approval_consent c ON c.user_id=u.id
-        WHERE u.id=$1 AND d.user_id=u.id AND d.approved_at=u.approved_at
-          AND d.status='failed' AND d.wamid IS NULL AND d.error_code=ANY($2::text[])
-          AND d.queued_at>=NOW()-interval '24 hours' AND c.opted_in=TRUE
-          AND u.role='b2b_customer' AND u.application_status='approved' AND u.is_active=1
-          AND u.credentials_sent_at IS NOT NULL AND u.must_change_password=1
-          AND u.company_name NOT IN ('Çalışkan B2B - Apple İnceleme','Çalışkan B2B - Google Play İnceleme')
-        RETURNING d.id`,[id,retryableErrors]);
-      if(!result.rowCount)return res.status(409).json({error:"Bu bildirim güvenli yeniden gönderim koşullarını karşılamıyor."});
+      const c=await pool!.connect();
+      try{
+        await c.query("BEGIN");
+        const user=(await c.query("SELECT id,phone,email,company_name,application_status,is_active,approved_at,must_change_password,credentials_sent_at FROM users WHERE id=$1 AND role='b2b_customer' FOR UPDATE",[id])).rows[0];
+        if(!user){await c.query("ROLLBACK");return res.status(404).json({error:"Firma bulunamadı"});}
+        const consent=(await c.query("SELECT opted_in FROM b2b_wa_approval_consent WHERE user_id=$1 FOR UPDATE",[id])).rows[0];
+        const latest=(await c.query("SELECT status,error_code,wamid,queued_at,attempt_no FROM b2b_wa_approval_deliveries WHERE user_id=$1 AND approved_at=$2 ORDER BY attempt_no DESC LIMIT 1 FOR UPDATE",[id,user.approved_at])).rows[0];
+        const recent=(await c.query("SELECT COUNT(*) AS n FROM b2b_wa_approval_deliveries WHERE user_id=$1 AND queued_at>=NOW()-interval '24 hours'",[id])).rows[0];
+        const reason=approvalRetryBlock({...user,...latest,opted_in:consent?.opted_in===true,recent_attempts:recent.n});
+        if(reason){await c.query("ROLLBACK");return res.status(409).json({error:reason});}
+        const inserted=await c.query("INSERT INTO b2b_wa_approval_deliveries(user_id,approved_at,phone,attempt_no) VALUES($1,$2,$3,$4) ON CONFLICT(user_id,approved_at,attempt_no) DO NOTHING RETURNING id",[id,user.approved_at,approvalPhone(user.phone),Number(latest?.attempt_no||0)+1]);
+        if(!inserted.rowCount){await c.query("ROLLBACK");return res.status(409).json({error:"Bildirim zaten kuyruğa alınmış. Durumu yenileyin."});}
+        await c.query("COMMIT");
+      }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
       void processApprovalWhatsAppQueue().catch(e=>console.error("Approval WhatsApp retry",e));
       return res.json({ok:true});
     }catch(error){console.error("Approval WhatsApp retry request",error);return res.status(503).json({error:"Bildirim tekrar kuyruğa alınamadı"});}
@@ -283,12 +307,13 @@ export function registerApprovalWhatsAppRoutes(app:Express,requireAdmin:RequestH
     try{
       await ensureApprovalWhatsAppSchema();
       const data=await pool!.query([
-        "SELECT u.id,u.application_status,u.is_active,",
-        "COALESCE(c.opted_in,FALSE) AS opted_in,d.status,d.error_code,d.updated_at,d.wamid,d.queued_at,d.approved_at AS delivery_approved_at,u.approved_at,u.must_change_password,u.credentials_sent_at",
+        "SELECT u.id,u.application_status,u.is_active,u.phone,u.email,u.company_name,",
+        "COALESCE(c.opted_in,FALSE) AS opted_in,d.status,d.error_code,d.updated_at,d.wamid,d.queued_at,d.attempt_no,u.approved_at,u.must_change_password,u.credentials_sent_at,",
+        "(SELECT COUNT(*) FROM b2b_wa_approval_deliveries r WHERE r.user_id=u.id AND r.queued_at>=NOW()-interval '24 hours') AS recent_attempts",
         "FROM users u LEFT JOIN b2b_wa_approval_consent c ON c.user_id=u.id",
-        "LEFT JOIN LATERAL (SELECT status,error_code,updated_at,wamid,queued_at,approved_at",
-        "FROM b2b_wa_approval_deliveries WHERE user_id=u.id",
-        "ORDER BY approved_at DESC,id DESC LIMIT 1) d ON TRUE",
+        "LEFT JOIN LATERAL (SELECT status,error_code,updated_at,wamid,queued_at,attempt_no",
+        "FROM b2b_wa_approval_deliveries WHERE user_id=u.id AND approved_at=u.approved_at",
+        "ORDER BY attempt_no DESC LIMIT 1) d ON TRUE",
         "WHERE u.id=$1 AND u.role='b2b_customer'"
       ].join(" "),[id]);
       if(!data.rowCount)return res.status(404).json({error:"Firma bulunamadı"});
@@ -302,7 +327,9 @@ export function registerApprovalWhatsAppRoutes(app:Express,requireAdmin:RequestH
         updatedAt:item.updated_at||null,
         connected:Boolean(templateConfig()),
         templateName:templateConfig()?.template||null,templateLanguage:templateConfig()?.language||"tr",
-        canRetry:item.opted_in===true&&item.status==="failed"&&!item.wamid&&retryableErrors.includes(item.error_code)&&Date.now()-new Date(item.queued_at).getTime()<=86400000&&Number(item.is_active)===1&&item.application_status==="approved"&&Number(item.must_change_password)===1&&!!item.credentials_sent_at&&new Date(item.approved_at).getTime()===new Date(item.delivery_approved_at).getTime(),
+        canRetry:!approvalRetryBlock(item)&&missing.length===0&&Boolean(templateConfig()),
+        retryReason:approvalRetryBlock(item)||(missing.length||!templateConfig()?"WhatsApp Cloud API ayarları eksik.":null),
+        attemptCount:Number(item.attempt_no||0),
         missing,
       });
     }catch(error){
