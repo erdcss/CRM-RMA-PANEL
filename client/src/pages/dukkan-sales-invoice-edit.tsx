@@ -74,8 +74,11 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const archivePath=base+"/invoices/archived/"+encodeURIComponent(numericId);
   const standardPath=base+"/invoices/"+encodeURIComponent(numericId);
   const pdfPath=(archived?archivePath:standardPath)+"/pdf-data";
-  const back=()=>backOr(()=>navigate("/dukkan?tab="+(purchaseContext?"purchases":"sales")+"&storeId="+encodeURIComponent(storeId),{replace:true}));
-  const urlFor=(value:Mode)=>"/dukkan/faturalar/"+encodeURIComponent(id)+"?storeId="+encodeURIComponent(storeId)+"&mode="+value+"&from="+(purchaseContext?"purchases":"sales");
+  const sourceCariId=params.get("cariId")||"";
+  const sourceCariFrom=params.get("cariFrom")==="suppliers"?"suppliers":"parties";
+  const cariBack=/^[1-9][0-9]*$/.test(sourceCariId)?"/dukkan/cariler/"+encodeURIComponent(sourceCariId)+"?"+new URLSearchParams({storeId,from:sourceCariFrom}).toString():null;
+  const back=()=>backOr(()=>navigate(cariBack||"/dukkan?tab="+(purchaseContext?"purchases":"sales")+"&storeId="+encodeURIComponent(storeId),{replace:true}));
+  const urlFor=(value:Mode)=>"/dukkan/faturalar/"+encodeURIComponent(id)+"?storeId="+encodeURIComponent(storeId)+"&mode="+value+"&from="+(purchaseContext?"purchases":"sales")+(cariBack?"&cariId="+encodeURIComponent(sourceCariId)+"&cariFrom="+sourceCariFrom:"");
   const switchMode=(value:Mode)=>{
     setMode(value);setError("");setNotice("");setTaxReviewed(false);
     if(details)fromDoc(details,products,value);

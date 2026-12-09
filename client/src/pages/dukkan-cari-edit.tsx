@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import {backOr} from "@/lib/navigation-history";
-import { ArrowLeft, Building2, CheckCircle2, ClipboardList, CreditCard, Save, ShieldCheck, Truck, Users } from "lucide-react";
+import { ArrowLeft, Building2, CheckCircle2, ClipboardList, CreditCard, FileText, Save, ShieldCheck, Truck, Users } from "lucide-react";
 
 type CariType = "customer" | "supplier" | "both";
 type Cari = {
@@ -35,6 +35,9 @@ type Cari = {
     credit: string | number;
     description: string | null;
     created_at: string;
+    invoice_ref?:string|null;
+    invoice_kind?:string|null;
+    invoice_no?:string|null;
   }>;
 };
 type CariForm = {
@@ -314,15 +317,16 @@ export default function DukkanCariEdit({id}:{id:string}){
             </div>
             <p className="mb-4 text-xs text-slate-500">Son 20 hareket · Kaydedilmiş finansal kayıtlar salt okunur.</p>
             {cari.recent_movements?.length?<div className="overflow-x-auto">
-              <table className="w-full min-w-[620px] text-left text-sm">
+              <table className="w-full min-w-[740px] text-left text-sm">
                 <thead className="bg-[#f0f5fc] text-xs font-bold text-[#58708d]">
-                  <tr><th className="px-4 py-3">Tarih</th><th className="px-4 py-3">Açıklama</th><th className="px-4 py-3 text-right">Borç</th><th className="px-4 py-3 text-right">Alacak</th></tr>
+                  <tr><th className="px-4 py-3">Tarih</th><th className="px-4 py-3">Açıklama</th><th className="px-4 py-3 text-right">Borç</th><th className="px-4 py-3 text-right">Alacak</th><th className="px-4 py-3 text-right">İşlem</th></tr>
                 </thead>
                 <tbody>{cari.recent_movements.map(item=><tr key={item.id} className="border-t border-[#edf1f7]">
                   <td className="whitespace-nowrap px-4 py-3">{new Date(item.created_at).toLocaleDateString("tr-TR")}</td>
                   <td className="px-4 py-3">{item.description||"Cari hareket"}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{currency(item.debit)}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{currency(item.credit)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right">{item.invoice_ref?<button type="button" className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-[#174b83] transition hover:bg-sky-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500" aria-label={"Faturayı Gör"+(item.invoice_no?" · "+item.invoice_no:"")} onClick={()=>navigate("/dukkan/faturalar/"+encodeURIComponent(item.invoice_ref!)+ "?"+new URLSearchParams({storeId,mode:"view",from:String(item.invoice_kind||"").startsWith("purchase")?"purchases":"sales",cariId:id,cariFrom:origin}).toString())}><FileText size={15}/> Faturayı Gör</button>:<span className="text-slate-400">—</span>}</td>
                 </tr>)}</tbody>
               </table>
             </div>:<p className="rounded-xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">Bu cari hesap için henüz hareket yok.</p>}

@@ -1112,8 +1112,16 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     );
     if(!party.rowCount)return res.status(404).json({error:"Cari hesap bulunamadı veya bu mağazaya ait değil."});
     const movements=await db.query(
-      "SELECT id,debit,credit,description,created_at FROM dukkan_cari_entries "+
-      "WHERE store_id=$1 AND party_id=$2 ORDER BY created_at DESC,id DESC LIMIT 20",
+      "SELECT e.id,e.debit,e.credit,e.description,e.created_at,"+
+      "CASE WHEN i.id IS NOT NULL THEN i.id::text WHEN legacy.id IS NOT NULL THEN 'archive-'||legacy.id::text END AS invoice_ref,"+
+      "COALESCE(i.kind,legacy.kind) AS invoice_kind,COALESCE(i.invoice_no,legacy.document_no) AS invoice_no "+
+      "FROM dukkan_cari_entries e "+
+      "LEFT JOIN dukkan_invoices i ON i.id=e.invoice_id AND i.store_id=e.store_id AND i.party_id=e.party_id AND i.status='posted' "+
+      "AND i.kind IN ('sale','sale_return','purchase','purchase_return') "+
+      "LEFT JOIN LATERAL (SELECT a.id,a.kind,a.document_no FROM dukkan_cari_import_entries a "+
+      "WHERE a.entry_id=e.id AND a.store_id=e.store_id AND a.party_id=e.party_id AND a.voided_at IS NULL "+
+      "AND a.kind IN ('sale','purchase') ORDER BY a.id LIMIT 1) legacy ON e.invoice_id IS NULL AND e.payment_id IS NULL "+
+      "WHERE e.store_id=$1 AND e.party_id=$2 ORDER BY e.created_at DESC,e.id DESC LIMIT 20",
       [sid,partyId]
     );
     res.setHeader("Cache-Control","private, no-store");
