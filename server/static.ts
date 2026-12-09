@@ -20,6 +20,13 @@ export function serveStatic(app: Express) {
     if(path.basename(filePath)==="index.html"||path.basename(filePath)==="service-worker.js")res.setHeader("Cache-Control","no-store, max-age=0");
   } }));
 
+  // A stale hashed Vite asset is not an SPA route. Returning index.html
+  // here causes a JavaScript MIME error and obscures the actual missing file.
+  app.use("/assets", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    res.status(404).type("text/plain").send("Asset not found. Reload the application for the current version.");
+  });
+
   app.use("*", async (req, res, next) => {
     if (!isB2BPreviewRequest(req)) {
       res.setHeader("Cache-Control","no-store, max-age=0");

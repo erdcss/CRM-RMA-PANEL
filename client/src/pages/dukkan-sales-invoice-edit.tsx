@@ -1,3 +1,4 @@
+import {exportDukkanInvoicePdf,renderDukkanInvoicePdf,showDukkanInvoicePrint} from "@/lib/dukkan-invoice-pdf";
 import "@/styles/dukkan-invoice-lines.css";
 import {backOr} from "@/lib/navigation-history";
 import {invoiceStockWarnings} from "@/lib/dukkan-invoice-stock-warnings";
@@ -254,10 +255,9 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
     if(!details)return;
     const win=print?window.open("","_blank"):null;
     try{
-      const module=await import("@/lib/dukkan-invoice-pdf");
       const fresh=await api(pdfPath);
-      if(print)module.showDukkanInvoicePrint(module.renderDukkanInvoicePdf(fresh),win);
-      else await module.exportDukkanInvoicePdf(fresh);
+      if(print)showDukkanInvoicePrint(renderDukkanInvoicePdf(fresh),win);
+      else await exportDukkanInvoicePdf(fresh);
     }catch(e){win?.close();setError("PDF oluşturulamadı: "+(e as Error).message);}
   };
   const viewLine=(l:InvoiceLine,i:number)=>(

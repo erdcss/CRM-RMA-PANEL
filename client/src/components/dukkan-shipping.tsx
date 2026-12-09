@@ -1,3 +1,5 @@
+import {jsPDF} from "jspdf";
+import {exportFreightReceipt} from "@/lib/dukkan-freight-receipt";
 import {useEffect,useMemo,useState} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {useBranding} from "@/hooks/use-branding";
@@ -186,7 +188,6 @@ function labelCanvas(label:Label,logo:ThermalLogo|null){
 }
 async function downloadLabel(label:Label,logo:ThermalLogo|null){
   const canvas=labelCanvas(label,logo),width=PAPER_WIDTH,height=PAPER_HEIGHT;
-  const {jsPDF}=await import("jspdf");
   const pdf=new jsPDF({orientation:"portrait",unit:"mm",format:[width,height],compress:true});
   pdf.addImage(canvas.toDataURL("image/png"),"PNG",3,4.5,94,141);
   if(pdf.getNumberOfPages()!==1)throw Error("Etiket tek sayfa oluşturulamadı.");
@@ -247,7 +248,7 @@ export function DukkanShippingLabelDialog({base,invoiceId,onClose,mode="label"}:
     if(!label||documentBusy)return;
     if(!label.packageCount||!Number.isInteger(label.packageCount)||label.packageCount>999999||label.packageCount<1||!label.receiver.address.trim()||!label.freightName?.trim()||!dispatchDate){setPrintError("Ambar adı, sevk adresi, sevk tarihi ve toplam koli miktarını tamamlayın.");return;}
     const win=print?window.open("","_blank"):null;setDocumentBusy(true);setPrintError("");
-    try{const m=await import("@/lib/dukkan-freight-receipt");await m.exportFreightReceipt(label,dispatchDate,print,win);}catch(e){win?.close();setPrintError((e as Error).message);}finally{setDocumentBusy(false);}
+    try{await exportFreightReceipt(label,dispatchDate,print,win);}catch(e){win?.close();setPrintError((e as Error).message);}finally{setDocumentBusy(false);}
   };
   const barcode=useMemo(()=>{try{return label?shippingBarcode(label.invoiceNo):null;}catch{return null;}},[label?.invoiceNo]);
   const preview=useMemo(()=>{

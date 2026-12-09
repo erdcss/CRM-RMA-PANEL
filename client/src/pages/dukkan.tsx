@@ -1,3 +1,4 @@
+import {exportDukkanInvoicePdf,renderDukkanInvoicePdf,showDukkanInvoicePrint} from "@/lib/dukkan-invoice-pdf";
 import "@/styles/dukkan-invoice-lines.css";
 import AdminOrders from "@/pages/admin-orders";
 import {DukkanB2BInvoiceCreate} from "@/components/dukkan-b2b-order-accounting";
@@ -786,9 +787,8 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
         ?base+"/invoices/archived/"+encodeURIComponent(String(invoice.id).replace(/^archive-/,""))+"/pdf-data"
         :base+"/invoices/"+encodeURIComponent(String(invoice.id))+"/pdf-data";
       const detail=await api(path);
-      const pdf=await import("@/lib/dukkan-invoice-pdf");
-      if(print)pdf.showDukkanInvoicePrint(pdf.renderDukkanInvoicePdf(detail),viewer);
-      else await pdf.exportDukkanInvoicePdf(detail);
+      if(print)showDukkanInvoicePrint(renderDukkanInvoicePdf(detail),viewer);
+      else await exportDukkanInvoicePdf(detail);
       const kind=String(invoice.kind).startsWith("purchase")?"Alış":"Satış";
       setNotice(kind+" belgesi "+(print?"yazdırılmak üzere açıldı":"PDF olarak indirildi")+": "+invoice.invoice_no);
     }catch(e){
