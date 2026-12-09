@@ -85,7 +85,7 @@ function labelCanvas(label:Label){
   if(module<2)throw Error("Barkod etikete sığmıyor.");
   for(const bar of barcode.bars)ctx.fillRect(left+bar.x*module,530,bar.w*module,132);
   ctx.restore();
-  ctx.textAlign="center";text(label.invoiceNo,900,1100,44,true);text("Çalışkan Dükkan · Dahili fatura barkodu",900,1155,32,true);
+  ctx.textAlign="center";text(label.invoiceNo,900,1100,44,true);
   // Threshold anti-aliased artwork before printing: no gray pixels to dither.
   const data=ctx.getImageData(0,0,canvas.width,canvas.height);
   for(let i=0;i<data.data.length;i+=4){const black=data.data[i]<190?0:255;data.data[i]=data.data[i+1]=data.data[i+2]=black;data.data[i+3]=255;}
@@ -152,7 +152,7 @@ export function DukkanShippingLabelDialog({base,invoiceId,onClose}:{base:string;
         <div className="grid gap-3 sm:grid-cols-2">{(["sender","receiver"] as const).map(side=><section key={side} className="space-y-2 rounded-xl border p-3"><h3 className="font-bold">{side==="sender"?"Gönderen firma":"Alıcı firma"}</h3>{(["name","contact","address","phone"] as const).map(key=><label key={key} className="block text-xs font-semibold">{{name:"Firma adı",contact:"Yetkili kişi",address:"Adres",phone:"Telefon"}[key]}{key==="address"?<textarea className={field} rows={3} maxLength={250} value={label[side][key]||""} onChange={e=>update(side,key,e.target.value)}/>:<input className={field} maxLength={key==="name"?140:key==="phone"?45:80} value={label[side][key]||""} onChange={e=>update(side,key,e.target.value)}/>}</label>)}</section>)}</div>
         {barcode&&<div className="mt-4 rounded-xl border bg-white p-3 text-center"><svg viewBox={"0 0 "+barcode.width+" 70"} className="mx-auto h-20 w-full max-w-[350px]" preserveAspectRatio="none" aria-label="Fatura barkodu">{barcode.bars.map(b=><rect key={b.x} x={b.x} y={0} width={b.w} height={70} fill="#000"/>)}</svg><p className="font-mono text-sm">{label.invoiceNo}</p></div>}
         {(!label.sender.address||!label.receiver.address||!label.sender.phone||!label.receiver.phone)&&<p className="mt-3 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">Eksik adres veya telefon bilgilerini yazdırmadan önce tamamlayın.</p>}
-        <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700"><strong>Zebra GC420t baskı ayarları</strong><p className="mt-1">Kağıt: 100 × 150 mm, dikey. Ölçek: %100 (gerçek boyut). Etiket aralığı: Gap/Web. Baskı hızını 2 ips ile deneyin; ribon kullanıyorsanız Thermal Transfer seçin. Yazıcı uyarı veriyorsa etiket/ribon ve sensör kalibrasyonunu kontrol edin.</p></div>
+        <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700"><strong>Zebra GC420t baskı ayarları</strong><p className="mt-1">Kağıt: 100 × 150 mm, dikey. Ölçek: %100 (gerçek boyut). Etiket aralığı: Gap/Web. Ribonsuz etiketlerde Doğrudan Termal; ribonlu etiketlerde Termal Aktarım seçin. Yazıcı uyarı veriyorsa etiket/ribon ve sensör kalibrasyonunu kontrol edin.</p></div>
         {printError&&<p role="alert" className="mt-3 text-sm text-red-700">{printError}</p>}
         <p className="mt-3 text-xs text-slate-500">Bu ekrandaki düzeltmeler sadece etikete yansır. Barkod kargo firması takip numarası değildir.</p>
       </>}</div>

@@ -15,6 +15,7 @@ import type { PoolClient } from "pg";
 import { backfillExistingDukkanProducts, ensureDukkanB2BBridge, importAllB2BToDukkan, syncDukkanToB2B, unpublishDukkanProduct, validateDukkanImages } from "./dukkan-b2b-sync";
 import { notifyMetaCatalogChange } from "./meta-catalog-sync";
 import { dukkanStockTotalsSql, dukkanStockHistorySql } from "./dukkan-stock-ledger";
+import {resolveShippingParty,hasShippingStreet} from "./dukkan-shipping-address";
 import {dukkanDailyCariSql,isDailyReportDate} from "./dukkan-daily-reports";
 import {dukkanTodaySql} from "./dukkan-today-activity";
 import {createManualStockMovement,changeManualStockMovement} from "./dukkan-stock-adjustments";
@@ -2201,7 +2202,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   }));
   app.get("/api/dukkan/stores/:storeId/invoices/:invoiceId/shipping-label",safe(async(req,res)=>{
     const sid=store(req),invoiceId=id.parse(req.params.invoiceId),db=await ready();
-    const result=await db.query("SELECT i.invoice_no,i.kind,i.shipping_type,s.name AS store_name,p.name AS party_name,p.address,p.district,p.city,p.phone,p.mobile_number,p.phone_secondary,p.contact_primary FROM dukkan_invoices i JOIN dukkan_stores s ON s.id=i.store_id JOIN dukkan_parties p ON p.store_id=i.store_id AND p.id=i.party_id WHERE i.store_id=$1 AND i.id=$2 AND i.status='posted'",[sid,invoiceId]);
+    const result=await db.query("SELECT i.invoice_no,i.kind,i.shipping_type,i.party_id,s.name AS store_name,p.name AS party_name,p.address,p.district,p.city,p.phone,p.mobile_number,p.phone_secondary,p.contact_primary,o.user_id AS order_user_id,o.shipping_method,o.shipping_address,o.billing_details FROM dukkan_invoices i JOIN dukkan_stores s ON s.id=i.store_id JOIN dukkan_parties p ON p.store_id=i.store_id AND p.id=i.party_id LEFT JOIN b2b_orders o ON o.id::text=i.b2b_order_id WHERE i.store_id=$1 AND i.id=$2 AND i.status='posted'",[sid,invoiceId]);
     if(!result.rowCount)return res.status(404).json({error:"Fatura bulunamadı."});
     const doc=result.rows[0];
     if(["purchase","purchase_return"].includes(doc.kind))accountant(res);
@@ -2212,7 +2213,27 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const isPurchase=doc.kind==="purchase"||doc.kind==="purchase_return";
     const config=isPurchase?purchase:sale;
     const company={name:config.companyName||sale.companyName||doc.store_name,address:config.companyAddress||sale.companyAddress,phone:config.companyPhone||sale.companyPhone,contact:config.warehouseContact||""};
-    const party={name:doc.party_name,address:[doc.address,doc.district,doc.city].filter(Boolean).join(" / "),phone:doc.phone||doc.mobile_number||doc.phone_secondary||"",contact:doc.contact_primary||""};
+    // The order's delivery snapshot is authoritative for a B2B shipment.
+    // Older orders and ordinary linked caris may fall back to a unique saved address.
+    let party=resolveShippingParty(doc);
+    if(!hasShippingStreet(doc)&&doc.kind==="sale"&&!party.address){
+      const available=await db.query("SELECT to_regclass('public.b2b_addresses') IS NOT NULL AS available");
+      if(available.rows[0]?.available){
+        const address=await db.query(`WITH candidates AS (
+          SELECT $3::integer AS user_id WHERE $3::integer IS NOT NULL
+          UNION
+          SELECT l.user_id FROM dukkan_b2b_party_links l WHERE $3::integer IS NULL AND l.store_id=$1 AND l.party_id=$2
+        ), chosen_user AS (SELECT MIN(user_id) AS user_id FROM candidates HAVING COUNT(*)=1),
+        addresses AS (
+          SELECT a.*,COUNT(*) OVER() AS address_count,COUNT(*) FILTER(WHERE is_default) OVER() AS default_count
+          FROM b2b_addresses a JOIN chosen_user u ON u.user_id=a.user_id
+          WHERE NULLIF(BTRIM(a.address_line),'') IS NOT NULL
+        )
+        SELECT recipient,phone,address_line,district,city,postal_code FROM addresses
+        WHERE address_count=1 OR (is_default AND default_count=1) LIMIT 1`,[sid,doc.party_id,doc.order_user_id||null]);
+        party=resolveShippingParty(doc,address.rows[0]);
+      }
+    }
     const outbound=doc.kind==="sale"||doc.kind==="purchase_return";
     res.setHeader("Cache-Control","private, no-store");
     res.json({invoiceNo:String(doc.invoice_no),shippingType:doc.shipping_type,sender:outbound?company:party,receiver:outbound?party:company});
