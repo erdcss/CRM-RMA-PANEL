@@ -1,0 +1,22 @@
+/* Shared invoice-line layout: size to the workspace, not the browser viewport. */
+.dukkan-invoice-lines{container:dukkan-invoice-lines / inline-size;min-width:0}
+.dukkan-invoice-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px;padding:12px;border:1px solid #e6edf6;border-radius:12px;background:#f7faff;min-width:0}
+.dukkan-line-product{grid-column:1/-1;min-width:0}
+.dukkan-line-field,.dukkan-line-total,.dukkan-line-action{min-width:0}
+.dukkan-line-label{display:block;margin:0 0 5px;color:#18385b;font-size:11px;font-weight:650;line-height:16px}
+.dukkan-line-field>input,.dukkan-line-field>select,.dukkan-line-product>input,.dukkan-line-picker{height:52px;min-height:52px;margin-top:0!important;box-sizing:border-box}
+.dukkan-line-field>input,.dukkan-line-field>select{width:100%;min-width:0;padding:8px 10px;font-variant-numeric:tabular-nums}
+.dukkan-line-picker{padding:5px 8px!important;overflow:hidden}
+.dukkan-line-picker>span:first-child:has(img),.dukkan-line-picker>span:first-child:has(svg){width:36px;height:36px}
+.dukkan-line-picker>span[title]>span:first-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:14px}
+.dukkan-line-total-value{display:flex;align-items:center;justify-content:flex-end;min-height:52px;padding:0 9px;border:1px solid #e3ebf5;border-radius:10px;background:white;font-size:13px;font-weight:750;color:#122b4f;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;text-align:right}
+.dukkan-line-action{display:flex;flex-direction:column;align-items:flex-end}
+.dukkan-line-action>button{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:52px;min-width:44px;padding:0 10px;white-space:nowrap;border:1px solid #f1d8d8;border-radius:10px;background:white;color:#b91c1c;font-size:12px;font-weight:650}
+.dukkan-line-action>button:hover:not(:disabled){background:#fef2f2}
+.dukkan-line-action>button:disabled{opacity:.4}
+.dukkan-line-action>.dukkan-line-label{width:100%;text-align:right}
+@container dukkan-invoice-lines (min-width:760px){
+ .dukkan-invoice-row{grid-template-columns:minmax(220px,3.2fr) minmax(76px,.75fr) minmax(105px,1fr) minmax(74px,.65fr) minmax(104px,1fr) max-content;gap:10px}
+ .dukkan-invoice-row[data-archive="true"]{grid-template-columns:minmax(220px,3.2fr) minmax(76px,.75fr) minmax(105px,1fr) minmax(104px,1fr) max-content}
+ .dukkan-line-product{grid-column:auto}
+}

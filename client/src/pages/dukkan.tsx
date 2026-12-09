@@ -1,3 +1,4 @@
+import "@/styles/dukkan-invoice-lines.css";
 import AdminOrders from "@/pages/admin-orders";
 import {DukkanB2BInvoiceCreate} from "@/components/dukkan-b2b-order-accounting";
 import {DukkanSalesDrafts} from "@/components/dukkan-sales-drafts";
@@ -1270,34 +1271,32 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                     {["0","10","20"].map(rate=><button key={rate} type="button" disabled={busy} aria-pressed={lines.every(l=>Number(l.taxRate)===Number(rate))} onClick={()=>setLines(old=>old.map(l=>({...l,taxRate:rate})))} className={"rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-40 "+(lines.every(l=>Number(l.taxRate)===Number(rate))?"border-[#122a51] bg-[#122a51] text-white":"border-slate-200 bg-white text-[#174777] hover:bg-sky-50")}>%{rate}</button>)}
                   </div>}
                 </div>
-                <div className="mb-1 hidden grid-cols-12 gap-2 px-3 text-xs font-bold text-slate-500 md:grid">
-                  <span className="col-span-4">Ürün</span><span className="col-span-2">Miktar</span><span className="col-span-2">Birim Fiyatı (TL)</span>
-                  <span className="col-span-1">KDV (%)</span><span className="col-span-2 text-right">Tutar (TL)</span><span className="col-span-1 text-center">Sil</span>
-                </div>
-                {lines.map((l,i)=><div className="mb-2 grid grid-cols-2 items-center gap-2 rounded-xl bg-white p-3 md:grid-cols-12" key={i}>
-                  <div className="col-span-2 min-w-0 md:col-span-4"><span className="mb-1 block text-xs font-semibold md:hidden">Ürün</span>
-                    {["sales","purchases"].includes(section)?<DukkanInvoicePicker kind="product" items={products} value={l.productId} onChange={v=>updateLine(i,"productId",v)} onSelectMany={ids=>applyInvoiceProductSelection(i,ids)} maxSelection={201-lines.length} disabled={busy} storeId={storeId} partyId={draft.partyId||""} priceKind={section==="purchases"?"purchase":"sale"} onRefreshProducts={canManage&&isWriter?refreshInvoiceProducts:undefined}/>:<select aria-label="Ürün" className={inputClass} value={l.productId} required onChange={e=>updateLine(i,"productId",e.target.value)}>
+                <div className="dukkan-invoice-lines space-y-2">
+                {lines.map((l,i)=><div className="dukkan-invoice-row" key={i}>
+                  <div className="dukkan-line-product"><span className="dukkan-line-label">Stoktan ürün seçimi</span>
+                    {["sales","purchases"].includes(section)?<DukkanInvoicePicker kind="product" items={products} value={l.productId} onChange={v=>updateLine(i,"productId",v)} onSelectMany={ids=>applyInvoiceProductSelection(i,ids)} maxSelection={201-lines.length} disabled={busy} className="dukkan-line-picker" storeId={storeId} partyId={draft.partyId||""} priceKind={section==="purchases"?"purchase":"sale"} onRefreshProducts={canManage&&isWriter?refreshInvoiceProducts:undefined}/>:<select aria-label="Ürün" className={inputClass} value={l.productId} required onChange={e=>updateLine(i,"productId",e.target.value)}>
                       <option value="">Ürün seç</option>{productOpts.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
                     </select>}
                     <DukkanInvoiceStockWarning warning={stockWarnings.get(l.productId)}/>
                   </div>
-                  <label className="md:col-span-2"><span className="mb-1 block text-xs font-semibold md:hidden">Miktar</span>
+                  <label className="dukkan-line-field"><span className="dukkan-line-label">Miktar</span>
                     <input aria-label="Miktar" className={inputClass} required min={wholePieceQuantity(l)?"1":"0.001"} step={wholePieceQuantity(l)?"1":"0.001"} inputMode={wholePieceQuantity(l)?"numeric":"decimal"} type="number" value={l.quantity} onChange={e=>updateLine(i,"quantity",e.target.value)} onBlur={e=>updateLine(i,"quantity",normalizeInvoiceQuantity(e.currentTarget.value))}/>
                   </label>
-                  <label className="md:col-span-2"><span className="mb-1 block text-xs font-semibold md:hidden">Birim Fiyatı (TL)</span>
+                  <label className="dukkan-line-field"><span className="dukkan-line-label">Birim Fiyatı (TL)</span>
                     <input aria-label="Birim Fiyatı (TL)" className={inputClass} required min="0" step="0.01" type="number" value={l.unitPrice} onChange={e=>updateLine(i,"unitPrice",e.target.value)}/>
                   </label>
-                  <label className="md:col-span-1"><span className="mb-1 block text-xs font-semibold md:hidden">KDV (%)</span>
+                  <label className="dukkan-line-field"><span className="dukkan-line-label">KDV (%)</span>
                     {section!=="orders"?<select aria-label="KDV (%)" className={inputClass} value={["0","10","20"].includes(String(Number(l.taxRate)))?String(Number(l.taxRate)):l.taxRate} onChange={e=>updateLine(i,"taxRate",e.target.value)}>
                       {["0","10","20"].map(rate=><option key={rate} value={rate}>%{rate}</option>)}
                       {!["0","10","20"].includes(String(Number(l.taxRate)))&&<option value={l.taxRate}>%{l.taxRate} (mevcut)</option>}
                     </select>:<span className="text-xs text-slate-500">—</span>}
                   </label>
-                  <div className="text-right md:col-span-2"><span className="mb-1 block text-xs font-semibold md:hidden">Tutar (TL)</span>
-                    <strong className="text-xs tabular-nums sm:text-sm">{currency(Number(l.quantity||0)*Number(l.unitPrice||0)*(1+Number(section==="orders"?0:l.taxRate||0)/100))}</strong>
+                  <div className="dukkan-line-total"><span className="dukkan-line-label">Tutar (TL)</span>
+                    <output className="dukkan-line-total-value">{currency(Number(l.quantity||0)*Number(l.unitPrice||0)*(1+Number(section==="orders"?0:l.taxRate||0)/100))}</output>
                   </div>
-                  <button type="button" className="justify-self-end rounded-lg p-2 text-red-500 md:col-span-1" disabled={lines.length===1} onClick={()=>setLines(old=>old.filter((_,n)=>n!==i))} aria-label="Kalemi sil"><Trash2 size={18}/></button>
+                  <div className="dukkan-line-action"><span className="dukkan-line-label">İşlem</span><button type="button" disabled={busy||lines.length===1} onClick={()=>setLines(old=>old.filter((_,n)=>n!==i))} aria-label="Kalemi sil" title="Kalemi kaldır"><Trash2 size={15}/> Kaldır</button></div>
                 </div>)}
+                </div>
                 <div className="mt-2 flex items-center justify-between gap-3"><button type="button" className="rounded-lg border bg-white px-3 py-2 text-xs font-semibold" disabled={busy||lines.length>=200} onClick={()=>setLines(old=>old.length<200?[...old,{...NEW_LINE}]:old)}>+ Ürün satırı</button><div className="flex flex-wrap items-center justify-end gap-3">{section!=="orders"&&<span className="text-xs font-semibold text-slate-600">Toplam miktar: {invoiceQuantityLabel}</span>}<strong className="text-sm">Toplam: {currency(total)}</strong></div></div>
               </div>}
               <div className="mt-4 flex flex-wrap justify-end gap-2">{section==="sales"&&!editingInvoiceId&&(!draft.kind||draft.kind==="sale")&&<button type="button" disabled={busy} onClick={()=>void saveDraftInvoice()} className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Taslağa Kaydet</button>}{["sales","purchases"].includes(section)&&draft.shippingType&&<button type="submit" data-shipping-print="yes" disabled={busy} className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Kaydet ve Barkod Etiketi Yazdır</button>}<button type="submit" disabled={busy||(section==="products"&&processingProductImages)} className={buttonClass}>{busy?"Kaydediliyor...":editingInvoiceId?"Değişiklikleri Kaydet":"Kaydet ve İşle"}</button></div>

@@ -1,3 +1,4 @@
+import "@/styles/dukkan-invoice-lines.css";
 import {backOr} from "@/lib/navigation-history";
 import {invoiceStockWarnings} from "@/lib/dukkan-invoice-stock-warnings";
 import {DukkanInvoiceStockWarning} from "@/components/dukkan-invoice-stock-warning";
@@ -372,31 +373,32 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
             <div className="flex flex-wrap items-center gap-2"><span className="rounded-lg bg-sky-50 px-3 py-2 text-xs font-bold text-[#174777]">Toplam miktar: {quantityLabel}</span>{!isArchiveEdit&&<><span className="text-xs font-semibold text-slate-600">Tüm satırlara KDV:</span>{["0","10","20"].map(rate=><button type="button" key={rate} disabled={busy} aria-pressed={lines.length>0&&lines.every(l=>Number(l.taxRate)===Number(rate))} onClick={()=>setLines(old=>old.map(l=>({...l,taxRate:rate})))} className={"rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-40 "+(lines.length>0&&lines.every(l=>Number(l.taxRate)===Number(rate))?"border-[#122a51] bg-[#122a51] text-white":"border-slate-200 bg-white text-[#174777] hover:bg-sky-50")}>%{rate}</button>)}</>}</div>
             <button type="button" className={btn} onClick={()=>setLines(v=>v.length<200?[...v,blank()]:v)} disabled={busy||lines.length>=200}><Plus size={15}/> Satır Ekle</button>
           </div>
-          <div className="space-y-3">{lines.map((line,index)=><div className="grid gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3 md:grid-cols-12" key={index}>
+          <div className="dukkan-invoice-lines space-y-2">{lines.map((line,index)=><div className="dukkan-invoice-row" data-archive={isArchiveEdit} key={index}>
             {isArchiveEdit?
-              <label className="text-xs font-semibold md:col-span-4">Ürün adı
+              <label className="dukkan-line-product"><span className="dukkan-line-label">Ürün adı</span>
                 <input className={field+" mt-1"} value={line.productName} required onChange={e=>changeLine(index,"productName",e.target.value)}/>
               </label>:
-              <div className="min-w-0 text-xs font-semibold md:col-span-4">Stoktan ürün seçimi
-                <DukkanInvoicePicker kind="product" items={products} value={line.productId} onChange={v=>changeLine(index,"productId",v)} onSelectMany={ids=>applyInvoiceProductSelection(index,ids)} maxSelection={201-lines.length} disabled={busy} className="mt-1" storeId={storeId} partyId={partyId} priceKind={String(current.kind).startsWith("purchase")?"purchase":"sale"} onRefreshProducts={["owner","manager"].includes(role)?refreshInvoiceProducts:undefined}/>
+              <div className="dukkan-line-product"><span className="dukkan-line-label">Stoktan ürün seçimi</span>
+                <DukkanInvoicePicker kind="product" items={products} value={line.productId} onChange={v=>changeLine(index,"productId",v)} onSelectMany={ids=>applyInvoiceProductSelection(index,ids)} maxSelection={201-lines.length} disabled={busy} className="dukkan-line-picker" storeId={storeId} partyId={partyId} priceKind={String(current.kind).startsWith("purchase")?"purchase":"sale"} onRefreshProducts={["owner","manager"].includes(role)?refreshInvoiceProducts:undefined}/>
                 {archived&&line.productName&&<span className="mt-1 block text-[11px] text-amber-800">Kaynak: {line.productName}</span>}
                 <DukkanInvoiceStockWarning warning={stockWarnings.get(line.productId)}/>
               </div>}
-            <label className="text-xs font-semibold md:col-span-2">Miktar
+            <label className="dukkan-line-field"><span className="dukkan-line-label">Miktar</span>
               <input className={field+" mt-1"} type="number" min={wholePieceQuantity(line)?"1":"0.001"} step={wholePieceQuantity(line)?"1":"0.001"} inputMode={wholePieceQuantity(line)?"numeric":"decimal"} required value={line.quantity} onChange={e=>changeLine(index,"quantity",e.target.value)} onBlur={e=>changeLine(index,"quantity",normalizeInvoiceQuantity(e.currentTarget.value))}/>
             </label>
-            <label className="text-xs font-semibold md:col-span-2">Birim fiyat (TL)
+            <label className="dukkan-line-field"><span className="dukkan-line-label">Birim fiyat (TL)</span>
               <input className={field+" mt-1"} type="number" min="0" step="0.01" required value={line.unitPrice} onChange={e=>changeLine(index,"unitPrice",e.target.value)}/>
             </label>
             {isArchiveEdit?
-              <label className="text-xs font-semibold md:col-span-2">Tutar (TL)
+              <label className="dukkan-line-field"><span className="dukkan-line-label">Tutar (TL)</span>
                 <input className={field+" mt-1"} type="number" min="0" step="0.01" required value={line.lineTotal} onChange={e=>changeLine(index,"lineTotal",e.target.value)}/>
               </label>:
-              <label className="text-xs font-semibold md:col-span-2">KDV (%)
+              <label className="dukkan-line-field"><span className="dukkan-line-label">KDV (%)</span>
                 <select className={field+" mt-1"} aria-label="KDV (%)" value={["0","10","20"].includes(String(Number(line.taxRate)))?String(Number(line.taxRate)):line.taxRate} onChange={e=>changeLine(index,"taxRate",e.target.value)}>{["0","10","20"].map(rate=><option key={rate} value={rate}>%{rate}</option>)}{!["0","10","20"].includes(String(Number(line.taxRate)))&&<option value={line.taxRate}>%{line.taxRate} (mevcut)</option>}</select>
               </label>}
-            <div className="flex items-end justify-end md:col-span-2">
-              <button className={btn+" text-red-700"} type="button" disabled={lines.length<=1&&!isArchiveEdit} onClick={()=>setLines(old=>old.filter((_,i)=>i!==index))}><Trash2 size={15}/> Kaldır</button>
+            {!isArchiveEdit&&<div className="dukkan-line-total"><span className="dukkan-line-label">Tutar (TL)</span><output className="dukkan-line-total-value">{money(itemTotal(line))}</output></div>}
+            <div className="dukkan-line-action"><span className="dukkan-line-label">İşlem</span>
+              <button type="button" title="Kalemi kaldır" aria-label="Kalemi kaldır" disabled={busy||(lines.length<=1&&!isArchiveEdit)} onClick={()=>setLines(old=>old.filter((_,i)=>i!==index))}><Trash2 size={15}/> Kaldır</button>
             </div>
           </div>)}</div>
           {!isArchiveEdit&&<div className="mt-4 flex flex-wrap items-center justify-end gap-4"><span className="text-sm font-semibold text-slate-600">Toplam miktar: {quantityLabel}</span><p className="text-right text-lg font-black">Toplam: {money(total)}</p></div>}
