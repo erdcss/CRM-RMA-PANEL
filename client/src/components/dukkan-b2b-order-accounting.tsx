@@ -2,6 +2,7 @@ import {useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {Button} from "@/components/ui/button";
 import {Link} from "wouter";
+import {DukkanShippingType,DukkanShippingLabelDialog} from "@/components/dukkan-shipping";
 import {DukkanInvoicePicker} from "@/components/dukkan-invoice-picker";
 import {DukkanInvoiceStockWarning} from "@/components/dukkan-invoice-stock-warning";
 import {invoiceStockWarnings} from "@/lib/dukkan-invoice-stock-warnings";
@@ -15,12 +16,14 @@ async function api(path:string,body?:unknown){
   if(!r.ok)throw Error(data.error||"İşlem tamamlanamadı.");
   return data;
 }
-type Preview={existing?:{id:string;invoice_no:string};orderNumber:string;total:number;paymentMethod:string;customer:string;taxNumber:string;suggestedPartyId:string;linkedPartyId?:string;parties:{id:string;name:string;tax_number?:string;is_b2b_customer?:boolean}[];lines:{name:string;quantity:number;gross:number;stock:number;productId:string}[]};
+type Preview={existing?:{id:string;invoice_no:string;status?:string};orderNumber:string;total:number;paymentMethod:string;customer:string;taxNumber:string;suggestedPartyId:string;linkedPartyId?:string;parties:{id:string;name:string;tax_number?:string;is_b2b_customer?:boolean}[];lines:{name:string;quantity:number;gross:number;stock:number;productId:string}[]};
 export function DukkanB2BInvoicePanel({storeId,orderId}:{storeId:string;orderId:string;onCreated?:(id:string)=>void}){
   const href="/dukkan?"+new URLSearchParams({tab:"sales",storeId,create:"sale",b2bOrderId:orderId}).toString();
   return <section className={box}><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-bold text-[#18385b]">Dükkan Satış Faturası</h3><p className="text-xs text-slate-500">Sipariş kalemlerini Yeni Satış Faturası ekranında açın.</p></div><Button asChild><Link href={href}>Faturasını oluştur</Link></Button></div></section>;
 }
 export function DukkanB2BInvoiceCreate({storeId,orderId,onCreated}:{storeId:string;orderId:string;onCreated:(id:string)=>void}){
+  const [printId,setPrintId]=useState("");
+  const base="/api/dukkan/stores/"+encodeURIComponent(storeId);
   const key=["dukkan-b2b-invoice",storeId,orderId];
   const path="/api/dukkan/stores/"+encodeURIComponent(storeId)+"/b2b-orders/"+encodeURIComponent(orderId)+"/invoice";
   const q=useQuery<Preview>({queryKey:key,queryFn:()=>api(path),retry:false,staleTime:0});
@@ -28,30 +31,36 @@ export function DukkanB2BInvoiceCreate({storeId,orderId,onCreated}:{storeId:stri
     <div className="flex items-center justify-between gap-2"><h3 className="font-black text-[#122b4f]">B2B siparişinden yeni satış faturası</h3><Link className="text-xs font-bold text-sky-700 hover:underline" href={"/dukkan?"+new URLSearchParams({tab:"orders",storeId,orderId}).toString()}>Siparişe dön</Link></div>
     {q.isLoading&&<p className="text-sm">Sipariş kontrol ediliyor…</p>}
     {q.isError&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{(q.error as Error).message}</p>}
-    {q.data?.existing&&<div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Fatura daha önce oluşturuldu: <Link className="font-bold underline" href={"/dukkan/faturalar/"+encodeURIComponent(q.data.existing.id)+"?storeId="+encodeURIComponent(storeId)+"&mode=view&from=sales"}>{q.data.existing.invoice_no}</Link></div>}
-    {q.data&&!q.data.existing&&<InvoiceForm key={storeId+":"+orderId} preview={q.data} path={path} onSaved={id=>{void q.refetch();onCreated(id);}}/>}
+    {q.data?.existing?.status==="voided"?<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Bu siparişin faturası iptal edilmiş. Tahsilat ve stok kontrolü için muhasebeye başvurun.</p>:q.data?.existing&&<div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Fatura daha önce oluşturuldu: <Link className="font-bold underline" href={"/dukkan/faturalar/"+encodeURIComponent(q.data.existing.id)+"?storeId="+encodeURIComponent(storeId)+"&mode=view&from=sales"}>{q.data.existing.invoice_no}</Link></div>}
+    {q.data&&!q.data.existing&&<InvoiceForm key={storeId+":"+orderId} preview={q.data} path={path} base={base} onSaved={(id,print)=>{if(print)setPrintId(id);else{void q.refetch();onCreated(id);}}}/>}
+    {printId&&<DukkanShippingLabelDialog base={base} invoiceId={printId} onClose={()=>{const id=printId;setPrintId("");onCreated(id);}}/>}
   </section>;
 }
-function InvoiceForm({preview,path,onSaved}:{preview:Preview;path:string;onSaved:(id:string)=>void}){
+function InvoiceForm({preview,path,base,onSaved}:{preview:Preview;path:string;base:string;onSaved:(id:string,print:boolean)=>void}){
   const [party,setParty]=useState(preview.suggestedPartyId);
+  const [date,setDate]=useState(()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Istanbul",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()));
+  const [shippingType,setShippingType]=useState("");
+  const [savedId,setSavedId]=useState("");
   const [rates,setRates]=useState<string[]>(preview.lines.map(()=>""));
   const [stock,setStock]=useState<"already_applied"|"deduct">(preview.paymentMethod==="card"?"already_applied":"deduct");
   const [confirmed,setConfirmed]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const warnings=stock==="deduct"?invoiceStockWarnings(preview.lines.map(l=>({productId:l.productId,quantity:String(l.quantity)})),preview.lines.map(l=>({id:l.productId,name:l.name,stock:l.stock}))):new Map();
-  const save=async()=>{if(busy)return;setBusy(true);setError("");try{const saved=await api(path,{partyId:Number(party),taxRates:rates.map(Number),stockMode:stock,confirmed});onSaved(String(saved.id));}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
+  const save=async(print=false)=>{if(busy||savedId)return;setBusy(true);setError("");try{const saved=await api(path,{partyId:Number(party),taxRates:rates.map(Number),stockMode:stock,confirmed,date,shippingType});setSavedId(String(saved.id));onSaved(String(saved.id),print);}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
   return <div className="space-y-3">
     <div className="rounded-lg bg-[#f0f5fb] p-3 text-sm"><strong>{preview.customer}</strong> · {preview.taxNumber||"VKN belirtilmemiş"}<div className="mt-1 text-xs text-slate-500">Sipariş: {preview.orderNumber}</div><div className="mt-1 font-bold">Tahsil edilen toplam: {currency(preview.total)}</div></div>
+    <label className="block text-xs font-bold">Fatura Tarihi<input type="date" className={field+" mt-1"} value={date} onChange={e=>setDate(e.target.value)} disabled={busy||Boolean(savedId)}/></label>
     <label className="block text-xs font-bold">Cari Hesap</label><DukkanInvoicePicker kind="party" items={preview.parties} value={party} onChange={v=>{setParty(v);setConfirmed(false);}} disabled={busy||Boolean(preview.linkedPartyId)}/>
     {preview.linkedPartyId&&<span className="inline-flex rounded-md bg-yellow-200 px-2 py-1 text-xs font-bold text-yellow-950">B2B müşterisi</span>}
     {!preview.parties.length&&<p className="text-xs text-amber-700">Önce Cari Hesaplar bölümünden müşteri carisi oluşturun.</p>}
     <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-xs"><thead className="bg-[#f0f5fb] text-slate-600"><tr>{["Ürün","Adet","KDV dahil tutar","KDV"].map(h=><th key={h} className="p-2 text-left">{h}</th>)}</tr></thead><tbody>{preview.lines.map((l,i)=><tr key={i} className="border-b"><td className="p-2 font-semibold">{l.name}<DukkanInvoiceStockWarning warning={warnings.get(l.productId)}/></td><td className="p-2">{l.quantity}</td><td className="p-2">{currency(l.gross)}</td><td className="p-2"><select aria-label={l.name+" KDV"} className={field} value={rates[i]} onChange={e=>{setRates(old=>old.map((v,j)=>i===j?e.target.value:v));setConfirmed(false);}}><option value="">Seçin</option>{[0,1,10,20].map(v=><option key={v} value={v}>%{v}</option>)}</select></td></tr>)}</tbody></table></div>
     <label className="block text-xs font-bold">Stok işlemi</label><select className={field} value={stock} disabled={preview.paymentMethod==="card"} onChange={e=>{setStock(e.target.value as typeof stock);setConfirmed(false);}}><option value="already_applied">Stok daha önce düşüldü · yalnız hareket kaydı</option><option value="deduct">Stok henüz düşülmedi · faturayla stoktan çıkar</option></select>
+    <DukkanShippingType base={base} value={shippingType} onChange={setShippingType} disabled={busy||Boolean(savedId)}/>
     <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/><span>Ürünleri, cariyi, KDV oranlarını ve stok durumunu kontrol ettim. Bu siparişin faturası ve tahsilatı Dükkan'a önceden kaydedilmedi.</span></label>
     <p className="text-xs text-slate-500">Bu işlem dahili satış faturası ve doğrulanmış tahsilat kaydı oluşturur; GİB e-Fatura/e-Arşiv göndermez.</p>
     {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}
-    <Button disabled={busy||!party||rates.some(v=>v==="")||!confirmed} onClick={()=>void save()}>{busy?"Fatura oluşturuluyor…":"Faturayı oluştur ve kaydet"}</Button>
+    <div className="flex flex-wrap justify-end gap-2">{shippingType&&<Button variant="outline" disabled={busy||!!savedId||!date||!party||rates.some(v=>v==="")||!confirmed} onClick={()=>void save(true)}>Kaydet ve Barkod Etiketi Yazdır</Button>}<Button disabled={busy||!!savedId||!date||!party||rates.some(v=>v==="")||!confirmed} onClick={()=>void save()}>{busy?"Fatura oluşturuluyor…":"Kaydet ve İşle"}</Button></div>
   </div>;
 }
 type ReturnRow={id:string;order_id:string;order_number:string;customer:string;reason:string;status:string;invoice_id?:string;received_id?:string;created_at:string};

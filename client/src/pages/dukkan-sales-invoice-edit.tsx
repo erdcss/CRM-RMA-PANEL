@@ -235,7 +235,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   };
   const remove=async()=>{
     if(!canDelete||!details||busy)return;
-    if(!window.confirm("Belge "+current.invoice_no+" silinsin mi? "+(archived?"Cari etkisi geri alınacak; stok değişmeyecek.":"Stok, bağlantılı B2B stok ve cari etkisi geri alınacak.")+" İşlemin denetim kaydı korunacaktır."))return;
+    if(!window.confirm("Belge "+current.invoice_no+" silinsin mi? "+(current.b2b_order_id?"B2B siparişi iptal edilmez ve doğrulanmış tahsilat korunur. Stok ve satış borcu geri alınır. ":archived?"Cari etkisi geri alınacak; stok değişmeyecek.":"Stok, bağlantılı B2B stok ve cari etkisi geri alınacak.")+" İşlemin denetim kaydı korunacaktır."))return;
     setBusy(true);setError("");
     try{
       await api(archived?archivePath:standardPath,{
@@ -271,7 +271,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
       {details&&<div className="flex flex-wrap gap-2">
         <button type="button" className={btn} onClick={()=>void exportPdf(false)}><Download size={16}/> PDF İndir</button>
         <button type="button" className={btn} onClick={()=>void exportPdf(true)}><FileText size={16}/> Yazdır</button>
-        {!archived&&current.shipping_type&&<button type="button" className={btn} onClick={()=>setShippingLabel(true)}><FileText size={16}/> Barkod Etiketi Yazdır</button>}
+        {!archived&&(current.shipping_type||(current.b2b_order_id&&canEdit))&&<button type="button" className={btn} onClick={()=>current.shipping_type?setShippingLabel(true):switchMode("edit")}><FileText size={16}/> Barkod Etiketi Yazdır</button>}
       </div>}
     </div>
     {shippingLabel&&<DukkanShippingLabelDialog base={base} invoiceId={numericId} onClose={()=>setShippingLabel(false)}/>}
@@ -287,6 +287,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
           <AlertTriangle size={18} className="shrink-0"/>
           <span>Bu kayıt cari ekstresinden aktarılmış bir arşiv belgesidir. Ürün stoklarına işlememiştir. Düzenleme ve silme mevcut cari kaydı etkiler; kaynak dosya geçmişi denetim için korunur. KDV bilgileri kaynaktan doğrulanamayabilir.</span>
         </div>}
+        {current.b2b_order_id&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">B2B siparişi: {current.source_document_no||current.b2b_order_id}. Doğrulanmış tahsilat korunur. Düzenleme yalnızca Dükkan faturasını değiştirir; kopya bağımsız satış olarak kaydedilir.</p>}
         {current.shipping_type&&<p className="mt-3 text-sm font-semibold">Gönderim: {current.shipping_type}</p>}
         <p className="mt-3 text-xs text-slate-500">{details.disclaimer||"Dahili ön muhasebe belgesidir, resmî e-Fatura değildir."}</p>
       </div>
@@ -300,7 +301,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
       {notice&&<p role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={17}/>{notice}</p>}
       {mode==="delete"?<section className="max-w-2xl rounded-2xl border border-red-200 bg-white p-6">
         <h2 className="text-xl font-black text-red-800">Faturayı sil</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">Bu işlem faturayı aktif listeden kaldırır ve cari etkisini geri alır. {archived?"Arşiv belgesi olduğundan stok değişmez.":"Stok ve bağlantılı B2B stok etkisi de geri alınır. Yetersiz stok varsa işlem tamamen iptal edilir."} Bağımsız tahsilat ve ödemeler korunur. Denetim geçmişi saklanır.</p>
+        <p className="mt-2 text-sm leading-6 text-slate-600">Bu işlem faturayı aktif listeden kaldırır ve cari etkisini geri alır. {archived?"Arşiv belgesi olduğundan stok değişmez.":"Stok ve bağlantılı B2B stok etkisi de geri alınır. Yetersiz stok varsa işlem tamamen iptal edilir."} Bağımsız tahsilat ve ödemeler korunur. Denetim geçmişi saklanır.</p>{current.b2b_order_id&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">B2B siparişi otomatik iptal edilmez veya iade edilmez. Tahsilat cari alacak olarak korunur. Sevk edilmiş veya fiziksel iadesi işlenmiş siparişlerde silme engellenir. Yeniden faturalama için muhasebe kontrolü gerekir.</p>}
         <div className="mt-5 flex flex-wrap gap-3">
           <button className={btn} onClick={()=>switchMode("view")}>Vazgeç</button>
           {canDelete&&<button className={primary+" bg-red-700 hover:bg-red-800"} disabled={busy} onClick={()=>void remove()}><Trash2 size={16}/>{busy?"İşleniyor":"Silmeyi Onayla"}</button>}
@@ -349,7 +350,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
           <h2 className="mb-4 text-base font-black">{mode==="copy"?"Yeni fatura taslağı":"Faturayı düzenle"}</h2>
           <div className="grid gap-4 md:grid-cols-3">
             <div className="min-w-0 text-xs font-semibold">Cari hesap
-              <DukkanInvoicePicker kind="party" items={parties} value={partyId} onChange={setPartyId} disabled={isArchiveEdit||busy} className="mt-1"/>
+              <DukkanInvoicePicker kind="party" items={parties} value={partyId} onChange={setPartyId} disabled={isArchiveEdit||busy||(mode==="edit"&&Boolean(current.b2b_order_id))} className="mt-1"/>
             </div>
             <label className="text-xs font-semibold">Fatura tarihi
               <input className={field+" mt-1"} type="date" required value={date} onChange={e=>setDate(e.target.value)}/>

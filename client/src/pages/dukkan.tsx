@@ -1560,23 +1560,23 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                   {(section==="sales"||section==="purchases")&&<td className="px-3 py-3">
                     <div className="flex flex-wrap gap-2">
                       {["sales","purchases"].includes(section)&&<>
-                        {canReviseInvoice&&!r.b2b_order_id&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"edit"))}
+                        {canReviseInvoice&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"edit"))}
                           aria-label={"Düzenle: "+r.invoice_no}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100">
                           <Pencil size={14}/> Düzenle
                         </button>}
-                        {section==="sales"&&isWriter&&!r.b2b_order_id&&(!cashier||r.kind==="sale")&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"copy"))}
+                        {section==="sales"&&isWriter&&(!cashier||r.kind==="sale")&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"copy"))}
                           aria-label={"Kopyala: "+r.invoice_no}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100">
                           <Copy size={14}/> Kopyala
                         </button>}
                       </>}
-                      {canReviseInvoice&&!r.b2b_order_id&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"delete"))} data-testid="invoice-delete-action"
+                      {canReviseInvoice&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"delete"))} data-testid="invoice-delete-action"
                         aria-label={"Sil: "+r.invoice_no} title="Faturayı sil (stok ve cari etkisini geri al)"
                         className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-100">
                         <Trash2 size={14}/> Sil
                       </button>}
-                      {!r.imported_archive&&r.shipping_type&&<button type="button" onClick={()=>setShippingLabel({id:String(r.id),base})} className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><FileText size={15}/> Barkod Etiketi Yazdır</button>}
+                      {!r.imported_archive&&(r.shipping_type||(r.b2b_order_id&&canReviseInvoice))&&<button type="button" onClick={()=>r.shipping_type?setShippingLabel({id:String(r.id),base}):navigate(invoiceRoute(r,"edit"))} className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><FileText size={15}/> Barkod Etiketi Yazdır</button>}
                       <button type="button" disabled={pdfBusyId!==null} onClick={()=>void exportPdf(r)}
                         title="Belgenin kaydedilmiş şablonla PDF çıktısını indir" aria-label={"PDF indir: "+r.invoice_no}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800 hover:bg-sky-100 disabled:opacity-40">

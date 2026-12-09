@@ -20,13 +20,22 @@ const milli=(n:number)=>Number(n.toFixed(3));
  */
 export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRevision){
   const {storeId,invoiceId,actorId,action,expectedRevision}=input;
+  const source=await c.query("SELECT b2b_order_id FROM dukkan_invoices WHERE store_id=$1 AND id=$2",[storeId,invoiceId]);
+  const orderId=source.rows[0]?.b2b_order_id;
+  let order:any=null;
+  if(orderId){
+    const locked=await c.query("SELECT id,fulfillment_status,status FROM b2b_orders WHERE id::text=$1 FOR UPDATE",[orderId]);
+    order=locked.rows[0];
+    if(!order)fail("Bağlantılı B2B siparişi bulunamadı.");
+  }
   const original=await c.query(
     "SELECT * FROM dukkan_invoices WHERE store_id=$1 AND id=$2 FOR UPDATE",
     [storeId,invoiceId]
   );
   if(!original.rowCount)fail("Bu mağazada fatura bulunamadı",404);
   const doc=original.rows[0];
-  if(doc.b2b_order_id)fail("B2B kaynaklı fatura, ödeme ve stok eşleştirmesini korumak için bu ekrandan değiştirilemez veya silinemez.");
+  const b2b=Boolean(doc.b2b_order_id);
+  if(b2b&&String(doc.b2b_order_id)!==String(orderId))fail("Sipariş bağlantısı değişti; faturayı yenileyin.");
   if(!["sale","sale_return","purchase","purchase_return"].includes(doc.kind))fail("Desteklenmeyen fatura türü",403);
   if(doc.status!=="posted")fail("Bu fatura daha önce silinmiş veya iptal edilmiş");
   if(Number(doc.revision)!==expectedRevision)
@@ -40,6 +49,8 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
   );
   const oldState={invoice:doc,lines:previous.rows};
   const data=input.payload;
+  if(b2b&&action==="edit"&&String(data!.partyId)!==String(doc.party_id))fail("Doğrulanmış B2B tahsilatı bağlı müşteri carisinde korunmalıdır.");
+  if(b2b&&action==="delete"&&[order?.fulfillment_status,order?.status].some(v=>["shipped","delivered","completed"].includes(String(v).toLowerCase())))fail("Sevk edilmiş B2B siparişinin faturası silinemez. İade sürecini kullanın.");
   if(action==="edit"){
     const party=await c.query("SELECT id FROM dukkan_parties WHERE store_id=$1 AND id=$2",[storeId,data!.partyId]);
     if(!party.rowCount)fail("Seçilen cari hesap bu mağazada bulunamadı",404);
@@ -59,6 +70,10 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
   const before=quantities(previous.rows.map(row=>({productId:Number(row.product_id),quantity:Number(row.quantity)})));
   const after=quantities(calculated);
   const productIds=[...new Set([...before.keys(),...after.keys()])].sort((a,b)=>a-b);
+  if(b2b&&(action==="delete"||productIds.some(p=>(before.get(p)||0)!==(after.get(p)||0)))){
+    const received=await c.query("SELECT 1 FROM dukkan_b2b_return_receipts WHERE store_id=$1 AND order_id=$2 LIMIT 1",[storeId,orderId]);
+    if(received.rowCount)fail("Fiziksel iade kaydı bulunan B2B faturasında ürün miktarı değiştirilemez veya fatura silinemez.");
+  }
   for(const productId of productIds){
     const delta=milli(sign*((after.get(productId)||0)-(before.get(productId)||0)));
     if(after.has(productId)){
@@ -76,7 +91,10 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
   // Existing ledger postings are replaced, not double-booked. Other payments
   // and unrelated manual stock/cari movements are never modified.
   await c.query("DELETE FROM dukkan_stock_movements WHERE store_id=$1 AND invoice_id=$2",[storeId,invoiceId]);
-  await c.query("DELETE FROM dukkan_cari_entries WHERE store_id=$1 AND invoice_id=$2",[storeId,invoiceId]);
+  // B2B verified collection is real money: keep its credit on both edit and void.
+  // Only the invoice debit is replaced; unrelated payment records are never erased.
+  if(b2b)await c.query("DELETE FROM dukkan_cari_entries WHERE store_id=$1 AND invoice_id=$2 AND payment_id IS NULL AND debit>0 AND credit=0",[storeId,invoiceId]);
+  else await c.query("DELETE FROM dukkan_cari_entries WHERE store_id=$1 AND invoice_id=$2",[storeId,invoiceId]);
   let changed;
   if(action==="delete"){
     changed=await c.query(
@@ -102,7 +120,7 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
     const credit=doc.kind==="sale_return"||doc.kind==="purchase"?grandTotal:0;
     await c.query(
       "INSERT INTO dukkan_cari_entries(store_id,party_id,debit,credit,description,invoice_id) VALUES($1,$2,$3,$4,$5,$6)",
-      [storeId,data!.partyId,debit,credit,doc.kind+" "+doc.invoice_no,invoiceId]
+      [storeId,data!.partyId,debit,credit,(b2b?"Çalışkan B2B müşterisi · Satış ":doc.kind+" ")+doc.invoice_no,invoiceId]
     );
     changed=await c.query(
       "UPDATE dukkan_invoices SET party_id=$3,issued_at=COALESCE($4::date,issued_at),subtotal=$5,tax_total=$6,grand_total=$7,shipping_type=CASE WHEN $8::text IS NULL THEN shipping_type ELSE NULLIF($8::text,\'\') END,issued_time=CASE WHEN kind IN (\'purchase\',\'purchase_return\') THEN COALESCE($9::time,issued_time) ELSE issued_time END,revision=revision+1 WHERE store_id=$1 AND id=$2 RETURNING *",

@@ -75,7 +75,7 @@ async function linkedProducts(db:DB,storeId:number,items:any[]){
   return byId;
 }
 export async function previewB2BInvoice(db:DB,storeId:number,orderId:string){
-  const existing=(await db.query("SELECT id,invoice_no,store_id FROM dukkan_invoices WHERE b2b_order_id=$1",[orderId])).rows[0];
+  const existing=(await db.query("SELECT id,invoice_no,store_id,status,shipping_type FROM dukkan_invoices WHERE b2b_order_id=$1",[orderId])).rows[0];
   if(existing){
     if(String(existing.store_id)!==String(storeId))fail("Sipariş başka mağazada faturalanmış.");
     return {existing};
@@ -95,11 +95,11 @@ export async function previewB2BInvoice(db:DB,storeId:number,orderId:string){
     linkedPartyId:linkedParty?String(linkedParty):"",
     parties,lines:items.map((item:any,i:number)=>({name:products.get(clean(item.productId)).name,quantity:quantity(item),stock:Number(products.get(clean(item.productId)).stock),productId:String(products.get(clean(item.productId)).id),gross:money(allocated[i])}))};
 }
-export async function postB2BInvoice(c:PoolClient,storeId:number,orderId:string,actor:number,input:{partyId:number;taxRates:number[];stockMode:"already_applied"|"deduct";confirmed:boolean}){
+export async function postB2BInvoice(c:PoolClient,storeId:number,orderId:string,actor:number,input:{partyId:number;taxRates:number[];stockMode:"already_applied"|"deduct";confirmed:boolean;date?:string;shippingType?:string}){
   // The advisory lock also serializes retries before any financial/stock writes.
   await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",["dukkan-b2b-invoice:"+orderId]);
-  const previous=(await c.query("SELECT id,invoice_no,store_id FROM dukkan_invoices WHERE b2b_order_id=$1",[orderId])).rows[0];
-  if(previous){if(String(previous.store_id)!==String(storeId))fail("Sipariş başka mağazada faturalanmış.");return previous;}
+  const previous=(await c.query("SELECT id,invoice_no,store_id,status,shipping_type FROM dukkan_invoices WHERE b2b_order_id=$1",[orderId])).rows[0];
+  if(previous){if(String(previous.store_id)!==String(storeId))fail("Sipariş başka mağazada faturalanmış.");if(previous.status==="voided")fail("Bu siparişin faturası iptal edilmiş. Tahsilat ve stok kontrolü olmadan yeniden fatura oluşturulamaz.");return previous;}
   if(!input.confirmed)fail("Cari, KDV, stok ve tahsilat kontrolünü onaylayın.",400);
   const order=await loadOrder(c,orderId,true);
   const {items,allocated,total}=orderTotals(order);
@@ -117,7 +117,7 @@ export async function postB2BInvoice(c:PoolClient,storeId:number,orderId:string,
   const lines=items.flatMap((item:any,i:number)=>splitB2BInvoiceLine(quantity(item),allocated[i],input.taxRates[i]).map(line=>({...line,taxRate:input.taxRates[i],productId:products.get(clean(item.productId)).id})));
   const subtotal=lines.reduce((s,l)=>s+l.net,0),taxTotal=lines.reduce((s,l)=>s+l.tax,0);
   if(subtotal+taxTotal!==total)fail("Fatura toplamı ödenen tutarla eşleşmiyor.");
-  const inserted=await c.query("INSERT INTO dukkan_invoices(store_id,party_id,kind,invoice_no,issued_at,subtotal,tax_total,grand_total,request_key,created_by,source_document_no,b2b_order_id) VALUES($1,$2,'sale',nextval('dukkan_invoice_number_seq')::text,(NOW() AT TIME ZONE 'Europe/Istanbul')::date,$3,$4,$5,$6,$7,$8,$9) RETURNING id,invoice_no,store_id",[storeId,input.partyId,money(subtotal),money(taxTotal),money(total),randomUUID(),actor,order.order_number,orderId]);
+  const inserted=await c.query("INSERT INTO dukkan_invoices(store_id,party_id,kind,invoice_no,issued_at,subtotal,tax_total,grand_total,request_key,created_by,source_document_no,b2b_order_id,shipping_type) VALUES($1,$2,'sale',nextval('dukkan_invoice_number_seq')::text,COALESCE($10::date,(NOW() AT TIME ZONE 'Europe/Istanbul')::date),$3,$4,$5,$6,$7,$8,$9,NULLIF($11::text,'')) RETURNING id,invoice_no,store_id,shipping_type",[storeId,input.partyId,money(subtotal),money(taxTotal),money(total),randomUUID(),actor,order.order_number,orderId,input.date||null,input.shippingType||null]);
   const invoice=inserted.rows[0];
   // Update stock only when the verified payment path did not already do so.
   for(const line of lines){
