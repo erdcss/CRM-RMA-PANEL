@@ -1,4 +1,5 @@
 import { Switch, Route, useLocation } from "wouter";
+import { WorkspaceTabs } from "@/components/workspace-tabs";
 import {useDukkanTextScaleRuntime} from "@/lib/dukkan-text-scale";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { queryClient } from "./lib/queryClient";
@@ -173,13 +174,18 @@ function AppContent() {
   return (
     <>
       {isLoading ? null : user && dukkanPath.startsWith("/dukkan") && !["super_admin", "admin"].includes(user.role) ? (
-          /^\/dukkan\/urunler\/\d+$/.test(dukkanPath)
+          <div className="flex h-dvh max-h-dvh min-w-0 flex-col overflow-hidden">
+            <WorkspaceTabs key={user.id + ":dukkan"} userId={user.id} restricted />
+            <div className="flex-1 min-h-0 overflow-auto">
+          {/^\/dukkan\/urunler\/\d+$/.test(dukkanPath)
             ? <DukkanProductEdit id={dukkanPath.split("/").pop()||""}/>
             : /^\/dukkan\/faturalar\/(?:archive-)?\d+$/.test(dukkanPath)
               ? <DukkanSalesInvoiceEdit id={dukkanPath.split("/").pop()||""}/>
               : /^\/dukkan\/cariler\/(?:new|\d+)$/.test(dukkanPath)
                 ? <DukkanCariEdit id={dukkanPath.split("/").pop()||""}/>
-                : <Dukkan />
+                : <Dukkan />}
+            </div>
+          </div>
         ) : user && ["super_admin", "admin"].includes(user.role) ? (
           <SidebarProvider defaultOpen={typeof document === "undefined" || !document.cookie.split(";").some(item => item.trim() === "sidebar_state=false")} style={style as React.CSSProperties}>
             <div className="flex h-dvh max-h-dvh w-full overflow-hidden">
@@ -198,6 +204,7 @@ function AppContent() {
                     <ThemeToggle />
                   </div>
                 </header>
+                <WorkspaceTabs key={user.id + ":admin"} userId={user.id} />
                 <div className="flex-1 min-h-0 overflow-hidden">
                   <Router />
                 </div>
