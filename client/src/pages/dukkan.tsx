@@ -549,15 +549,15 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     setDraft(d=>applyDukkanNewProductMarkup(d,"custom",value));
   };
   const saveDraftInvoice=async()=>{
-    if(!storeId||busy||!isWriter||section!=="sales"||editingInvoiceId)return;
+    if(!storeId||busy||!isWriter||!["sales","purchases"].includes(section)||editingInvoiceId||(section==="purchases"&&!canAccount))return;
     setBusy(true);setError("");setNotice("");
     try{
-      const payload={partyId:draft.partyId?Number(draft.partyId):null,partyHint:"",date:draft.date||purchaseInvoiceNow().date,shippingType:draft.shippingType||"",packageCount:draft.shippingType&&draft.packageCount?Number(draft.packageCount):null,lines:lines.filter(l=>l.productId||Number(l.unitPrice||0)!==0||Number(l.quantity||1)!==1).map(l=>({productId:l.productId?Number(l.productId):null,sourceLabel:String(products.find(p=>String(p.id)===l.productId)?.name||""),quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),taxRate:Number(l.taxRate)}))};
-      if(draft.kind&&draft.kind!=="sale")throw Error("Taslak kaydı satış faturaları için kullanılabilir.");
+      const payload={kind:section==="purchases"?"purchase":"sale",partyId:draft.partyId?Number(draft.partyId):null,partyHint:"",date:draft.date||purchaseInvoiceNow().date,shippingType:draft.shippingType||"",packageCount:draft.shippingType&&draft.packageCount?Number(draft.packageCount):null,lines:lines.filter(l=>l.productId||Number(l.unitPrice||0)!==0||Number(l.quantity||1)!==1).map(l=>({productId:l.productId?Number(l.productId):null,sourceLabel:String(products.find(p=>String(p.id)===l.productId)?.name||""),quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),taxRate:Number(l.taxRate)}))};
+      if(draft.kind&&draft.kind!==payload.kind)throw Error("Taslak kaydı normal alış veya satış faturaları için kullanılabilir.");
       await api(base+"/sales-drafts",{method:"POST",body:JSON.stringify(payload)});
       setShowForm(false);setDraft({});setLines([{...NEW_LINE}]);
       setNotice("Taslak kaydedildi. Stok ve cari hareketleri oluşturulmadı.");
-      goModule("sales-drafts");
+      if(section==="purchases")navigate("/dukkan?tab=sales-drafts&storeId="+encodeURIComponent(storeId)+"&draftKind=purchase");else goModule("sales-drafts");
     }catch(error){setError((error as Error).message);}finally{setBusy(false);}
   };
   const onSubmit=async(e:FormEvent)=>{
@@ -1069,7 +1069,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
             </div>
           </div>}
           {section==="orders"&&isAdmin&&currentStore&&<div className={softCard+" mb-5"}><AdminOrders storeId={storeId} onInvoiceCreated={()=>{setRefresh(v=>v+1);goModule("sales");}}/></div>}
-          {section==="sales-drafts"?<DukkanSalesDrafts key={storeId} storeId={storeId} canWrite={isWriter} refresh={refresh} onNew={()=>navigate("/dukkan?tab=sales&storeId="+encodeURIComponent(storeId)+"&create=sale")} onPosted={()=>{setRefresh(v=>v+1);goModule("sales");}}/>:section==="products"&&showCategories&&!standaloneProductCreate?<DukkanProductCategories key={storeId} canPublishWeb={isAdmin} rows={categoryRows} loading={categoryDataStore!==storeId} onAll={()=>{goModule("products");setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}} onSelect={(key,name)=>{goModule("products",storeId,{key,name});setSelectedProductIds(new Set());setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}}/>:section!=="settings"&&section!=="reports"&&<div className={softCard}>
+          {section==="sales-drafts"?<DukkanSalesDrafts key={storeId+":"+window.location.search} kind={canAccount&&new URLSearchParams(window.location.search).get("draftKind")==="purchase"?"purchase":"sale"} storeId={storeId} canWrite={isWriter} refresh={refresh} onNew={()=>{if(new URLSearchParams(window.location.search).get("draftKind")==="purchase")goModule("purchases");else navigate("/dukkan?tab=sales&storeId="+encodeURIComponent(storeId)+"&create=sale");}} onPosted={()=>{setRefresh(v=>v+1);goModule(new URLSearchParams(window.location.search).get("draftKind")==="purchase"?"purchases":"sales");}}/>:section==="products"&&showCategories&&!standaloneProductCreate?<DukkanProductCategories key={storeId} canPublishWeb={isAdmin} rows={categoryRows} loading={categoryDataStore!==storeId} onAll={()=>{goModule("products");setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}} onSelect={(key,name)=>{goModule("products",storeId,{key,name});setSelectedProductIds(new Set());setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}}/>:section!=="settings"&&section!=="reports"&&<div className={softCard}>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#277ab5]">YÖNETİM MODÜLÜ</span>
@@ -1100,6 +1100,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                 aria-label="Yeni satış faturası oluşturma ekranını yeni sekmede aç">
                 <Plus size={15}/> Yeni Satış Faturası
               </a>}
+              {section==="purchases"&&canAccount&&<button type="button" className={buttonClass} onClick={()=>navigate("/dukkan?tab=sales-drafts&storeId="+encodeURIComponent(storeId)+"&draftKind=purchase")}><FileText size={15}/> Taslak Alış Faturaları</button>}
               {section==="products"&&isWriter&&canManage&&!standaloneProductCreate&&
                 <button type="button" className={buttonClass} onClick={()=>
                   navigate("/dukkan/urunler/yeni?storeId="+encodeURIComponent(storeId))}>
@@ -1328,7 +1329,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                 </div>
                 <div className="mt-2 flex items-center justify-between gap-3"><button type="button" className="rounded-lg border bg-white px-3 py-2 text-xs font-semibold" disabled={busy||lines.length>=200} onClick={()=>setLines(old=>old.length<200?[...old,{...NEW_LINE}]:old)}>+ Ürün satırı</button><div className="flex flex-wrap items-center justify-end gap-3">{section!=="orders"&&<span className="text-xs font-semibold text-slate-600">Toplam miktar: {invoiceQuantityLabel}</span>}<strong className="text-sm">Toplam: {currency(total)}</strong></div></div>
               </div>}
-              <div className="mt-4 flex flex-wrap justify-end gap-2">{section==="sales"&&!editingInvoiceId&&(!draft.kind||draft.kind==="sale")&&<button type="button" disabled={busy} onClick={()=>void saveDraftInvoice()} className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Taslağa Kaydet</button>}{["sales","purchases"].includes(section)&&draft.shippingType&&<button type="submit" data-shipping-print="yes" disabled={busy} className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Kaydet ve Barkod Etiketi Yazdır</button>}<button type="submit" disabled={busy||(section==="products"&&processingProductImages)} className={buttonClass}>{busy?"Kaydediliyor...":editingInvoiceId?"Değişiklikleri Kaydet":"Kaydet ve İşle"}</button></div>
+              <div className="mt-4 flex flex-wrap justify-end gap-2">{["sales","purchases"].includes(section)&&!editingInvoiceId&&(!draft.kind||draft.kind===(section==="purchases"?"purchase":"sale"))&&(section==="sales"||canAccount)&&<button type="button" disabled={busy} onClick={()=>void saveDraftInvoice()} className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Taslağa Kaydet</button>}{["sales","purchases"].includes(section)&&draft.shippingType&&<button type="submit" data-shipping-print="yes" disabled={busy} className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Kaydet ve Barkod Etiketi Yazdır</button>}<button type="submit" disabled={busy||(section==="products"&&processingProductImages)} className={buttonClass}>{busy?"Kaydediliyor...":editingInvoiceId?"Değişiklikleri Kaydet":"Kaydet ve İşle"}</button></div>
             </form>}
             {section==="banks"&&isWriter&&<div className="mb-4 grid gap-3 md:grid-cols-2">
               <form className="rounded-xl border p-3" onSubmit={e=>{e.preventDefault();void submitSpecial("banks",{name:draft.newBank,iban:draft.newIban});}}><h3 className="mb-2 text-sm font-bold">Yeni banka hesabı</h3><input className={inputClass+" mb-2"} placeholder="Banka adı" required value={draft.newBank||""} onChange={e=>put("newBank",e.target.value)}/><input className={inputClass+" mb-2"} placeholder="IBAN (opsiyonel)" value={draft.newIban||""} onChange={e=>put("newIban",e.target.value)}/><button disabled={busy} className={buttonClass}>Banka Ekle</button></form>

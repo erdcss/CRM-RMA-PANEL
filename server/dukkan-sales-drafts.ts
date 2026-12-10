@@ -15,6 +15,7 @@ export const SALES_DRAFT_SCHEMA_SQL=`
    created_by INTEGER REFERENCES users(id), updated_by INTEGER REFERENCES users(id),
    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
  );
+ ALTER TABLE dukkan_sales_drafts ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'sale' CHECK(kind IN ('sale','purchase'));
  ALTER TABLE dukkan_sales_drafts ADD COLUMN IF NOT EXISTS package_count INTEGER CHECK(package_count>0 AND package_count<=999999);
  CREATE INDEX IF NOT EXISTS dukkan_sales_drafts_store_idx ON dukkan_sales_drafts(store_id,status,updated_at DESC);
 `;
@@ -25,7 +26,7 @@ export const draftLineSchema=z.object({
  productId:recordId.nullable(),sourceLabel:z.string().trim().max(500).default(""),
  quantity:qty,unitPrice:price,taxRate:z.coerce.number().finite().min(0).max(100)
 });
-export const draftSchema=z.object({partyId:recordId.nullable(),partyHint:z.string().trim().max(200).default(""),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),shippingType:z.string().trim().max(80).default(""),packageCount:z.number().int().positive().max(999999).nullable().optional(),lines:z.array(draftLineSchema).max(200)});
+export const draftSchema=z.object({kind:z.enum(['sale','purchase']).default('sale'),partyId:recordId.nullable(),partyHint:z.string().trim().max(200).default(""),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),shippingType:z.string().trim().max(80).default(""),packageCount:z.number().int().positive().max(999999).nullable().optional(),lines:z.array(draftLineSchema).max(200)});
 export type DraftData=z.infer<typeof draftSchema>;
 export const draftIdSchema=z.string().uuid();
 const money=(n:number)=>Math.round((n+Number.EPSILON)*100)/100;
@@ -35,14 +36,14 @@ export const draftTotals=(lines:DraftData["lines"])=>{
  return {subtotal:money(subtotal),taxTotal:money(taxTotal),grandTotal:money(subtotal+taxTotal)};
 };
 const fail=(message:string,status=409):never=>{throw Object.assign(new Error(message),{status});};
-export async function listSalesDrafts(db:Pool|PoolClient,storeId:number){
- const result=await db.query("SELECT d.*,COALESCE(p.name,d.party_hint,'Cari seçilmedi') AS party_name,(SELECT COUNT(*) FROM jsonb_array_elements(d.lines) AS l(item) LEFT JOIN dukkan_products dp ON dp.id::text=l.item->>'productId' AND dp.store_id=d.store_id AND dp.deleted_at IS NULL AND dp.archived_at IS NULL WHERE dp.id IS NULL)::int AS unmatched_count FROM dukkan_sales_drafts d LEFT JOIN dukkan_parties p ON p.id=d.party_id AND p.store_id=d.store_id WHERE d.store_id=$1 AND d.status='draft' ORDER BY d.updated_at DESC,d.id LIMIT 500",[storeId]);
+export async function listSalesDrafts(db:Pool|PoolClient,storeId:number,kind:'sale'|'purchase'='sale'){
+ const result=await db.query("SELECT d.*,COALESCE(p.name,d.party_hint,'Cari seçilmedi') AS party_name,(SELECT COUNT(*) FROM jsonb_array_elements(d.lines) AS l(item) LEFT JOIN dukkan_products dp ON dp.id::text=l.item->>'productId' AND dp.store_id=d.store_id AND dp.deleted_at IS NULL AND dp.archived_at IS NULL WHERE dp.id IS NULL)::int AS unmatched_count FROM dukkan_sales_drafts d LEFT JOIN dukkan_parties p ON p.id=d.party_id AND p.store_id=d.store_id WHERE d.store_id=$1 AND d.status='draft' AND d.kind=$2 ORDER BY d.updated_at DESC,d.id LIMIT 500",[storeId,kind]);
  return result.rows;
 }
 export async function saveSalesDraft(c:PoolClient,storeId:number,actor:number,data:DraftData,draftId?:string,revision?:number){
  if(data.partyId!==null){
-  const found=await c.query("SELECT id FROM dukkan_parties WHERE store_id=$1 AND id=$2 AND type IN ('customer','both')",[storeId,data.partyId]);
-  if(!found.rowCount)fail("Müşteri carisi bu mağazada bulunamadı.");
+  const found=await c.query("SELECT id FROM dukkan_parties WHERE store_id=$1 AND id=$2 AND type IN ($3,'both')",[storeId,data.partyId,data.kind==='purchase'?'supplier':'customer']);
+  if(!found.rowCount)fail("Seçilen cari bu mağazada veya uygun cari türünde bulunamadı.");
  }
  const ids=[...new Set(data.lines.flatMap(l=>l.productId===null?[]:[l.productId]))];
  if(ids.length){
@@ -51,19 +52,20 @@ export async function saveSalesDraft(c:PoolClient,storeId:number,actor:number,da
  }
  const t=draftTotals(data.lines),args=[storeId,data.partyId,data.partyHint||null,data.date,data.shippingType||null,JSON.stringify(data.lines),t.subtotal,t.taxTotal,t.grandTotal,actor];
  if(draftId){
-  const r=await c.query("UPDATE dukkan_sales_drafts SET party_id=$2,party_hint=$3,document_date=$4,shipping_type=$5,lines=$6::jsonb,subtotal=$7,tax_total=$8,grand_total=$9,updated_by=$10,updated_at=NOW(),revision=revision+1,package_count=$13 WHERE store_id=$1 AND id=$11 AND revision=$12 AND status='draft' RETURNING *",[...args,draftId,revision,data.shippingType?data.packageCount??null:null]);
+  const r=await c.query("UPDATE dukkan_sales_drafts SET party_id=$2,party_hint=$3,document_date=$4,shipping_type=$5,lines=$6::jsonb,subtotal=$7,tax_total=$8,grand_total=$9,updated_by=$10,updated_at=NOW(),revision=revision+1,package_count=$13 WHERE store_id=$1 AND id=$11 AND revision=$12 AND status='draft' AND kind=$14 RETURNING *",[...args,draftId,revision,data.shippingType?data.packageCount??null:null,data.kind]);
   if(!r.rowCount)fail("Taslak değişmiş veya kapatılmış. Listeyi yenileyin.");return r.rows[0];
  }
- const r=await c.query("INSERT INTO dukkan_sales_drafts(store_id,party_id,party_hint,document_date,shipping_type,lines,subtotal,tax_total,grand_total,created_by,updated_by,id,package_count) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$10,$11,$12) RETURNING *",[...args,randomUUID(),data.shippingType?data.packageCount??null:null]);
+ const r=await c.query("INSERT INTO dukkan_sales_drafts(store_id,party_id,party_hint,document_date,shipping_type,lines,subtotal,tax_total,grand_total,created_by,updated_by,id,package_count,kind) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$10,$11,$12,$13) RETURNING *",[...args,randomUUID(),data.shippingType?data.packageCount??null:null,data.kind]);
  return r.rows[0];
 }
-export async function discardSalesDraft(c:PoolClient,storeId:number,actor:number,id:string,revision:number){
- const r=await c.query("UPDATE dukkan_sales_drafts SET status='discarded',revision=revision+1,updated_by=$3,updated_at=NOW() WHERE store_id=$1 AND id=$2 AND revision=$4 AND status='draft' RETURNING id",[storeId,id,actor,revision]);
+export async function discardSalesDraft(c:PoolClient,storeId:number,actor:number,id:string,revision:number,kind:'sale'|'purchase'='sale'){
+ const r=await c.query("UPDATE dukkan_sales_drafts SET status='discarded',revision=revision+1,updated_by=$3,updated_at=NOW() WHERE store_id=$1 AND id=$2 AND revision=$4 AND status='draft' AND kind=$5 RETURNING id",[storeId,id,actor,revision,kind]);
  if(!r.rowCount)fail("Taslak değişmiş veya kapatılmış. Listeyi yenileyin.");return {ok:true};
 }
 export async function lockDraftForPosting(c:PoolClient,storeId:number,id:string,revision:number,invoice:{partyId:number;kind:string;date?:string;shippingType?:string;packageCount?:number|null;lines:Array<{productId:number;quantity:number;unitPrice:number;taxRate:number}>}){
  const row=(await c.query("SELECT *,document_date::text AS date_text FROM dukkan_sales_drafts WHERE store_id=$1 AND id=$2 FOR UPDATE",[storeId,id])).rows[0];
  if(!row)fail("Taslak bulunamadı.",404);
+ if(row.kind!==invoice.kind)fail("Taslak fatura türü uyuşmuyor.");
  if(row.status==="posted"&&row.invoice_id){
   const existing=(await c.query("SELECT * FROM dukkan_invoices WHERE store_id=$1 AND id=$2",[storeId,row.invoice_id])).rows[0];
   if(existing)return {existing};
@@ -71,7 +73,7 @@ export async function lockDraftForPosting(c:PoolClient,storeId:number,id:string,
  }
  if(row.status!=="draft"||Number(row.revision)!==revision)fail("Taslak değişmiş veya kapatılmış. Listeyi yenileyin.");
  const canonical=(ls:any[])=>ls.map(l=>[Number(l.productId),Number(l.quantity),Number(l.unitPrice),Number(l.taxRate)]);
- if(invoice.kind!=="sale"||!row.party_id||Number(row.party_id)!==invoice.partyId||String(row.date_text||"")!==String(invoice.date||"")||String(row.shipping_type||"")!==String(invoice.shippingType||"")||Number(row.package_count||0)!==Number(invoice.packageCount||0)||!Array.isArray(row.lines)||row.lines.some((l:any)=>l.productId===null)||JSON.stringify(canonical(row.lines))!==JSON.stringify(canonical(invoice.lines)))fail("Taslak ile fatura kalemleri eşleşmiyor. Önce taslağı kaydedin.");
+ if(!["sale","purchase"].includes(invoice.kind)||!row.party_id||Number(row.party_id)!==invoice.partyId||String(row.date_text||"")!==String(invoice.date||"")||String(row.shipping_type||"")!==String(invoice.shippingType||"")||Number(row.package_count||0)!==Number(invoice.packageCount||0)||!Array.isArray(row.lines)||row.lines.some((l:any)=>l.productId===null)||JSON.stringify(canonical(row.lines))!==JSON.stringify(canonical(invoice.lines)))fail("Taslak ile fatura kalemleri eşleşmiyor. Önce taslağı kaydedin.");
  return {existing:null};
 }
 export async function markDraftPosted(c:PoolClient,storeId:number,id:string,invoiceId:string|number,actor:number){
@@ -141,4 +143,30 @@ export async function seedRequestedSalesDraft(db:Pool){
   await c.query("COMMIT");
   return {result:"saved",id:saved.id,partyMatched:partyId!==null,matched:lines.filter(l=>l.productId!==null).length,unmatched:lines.filter(l=>l.productId===null).length,lines:lines.length,total:totals.grandTotal};
  }catch(error){await c.query("ROLLBACK");throw error;}finally{c.release();}
+}
+
+const requestedPurchaseRows:Array<[string,number,number,string]>=[["DINGILG RD-6005 SAÇ SAKAL TRAŞ MAKİNESİ",71,375,"RD-6005"],["DINGILG RD-609X SAÇ SAKAL TRAŞ MAKİNESİ",72,260,"RD-609X"],["DINGILG RD-6050 SAÇ SAKAL TRAŞ MAKİNESİ",63,350,"RD-6050"],["MR-128 TRAŞ MAKİNASI",68,365,"MR-128"],["DINGILG RD-6050X SAÇ SAKAL TRAŞ MAKİNESİ",4,450,"RD-6050X"],["MR. TRIMMER MRS-720 EPİLASYON CİHAZI",3,650,"MRS-720"],["MR. TRIMMER MR-6700 SAÇ SAKAL TRAŞ MAKİNESİ",19,650,"MR-6700"],["MR. TRIMMER MR-7700 SAÇ SAKAL TRAŞ MAKİNASI",4,650,"MR-7700"],["MR. TRIMMER MR-6600 SAÇ SAKAL TRAŞ MAKİNESİ",2,650,"MR-6600"],["MR. TRIMMER MR-7800 SAÇ SAKAL TRAŞ MAKİNESİ",4,650,"MR-7800"],["MR. TRIMMER MR-6800 SAÇ SAKAL TRAŞ MAKİNESİ",6,650,"MR-6800"],["MR. TRIMMER MR-4800 SAÇ SAKAL TRAŞ MAKİNESİ",3,650,"MR-4800"],["MR. TRIMMER MR-6900 ROYAL TRAŞ MAKİNASI",33,650,"MR-6900"],["MR. TRIMMER MR-7900 SAÇ SAKAL TRAŞ MAKİNESİ",3,650,"MR-7900"],["RAKS NORDA SAÇ KURUTMA",14,500,""],["Baharat öğütücü (el yazısı)",72,230,""]];
+export async function seedRequestedPurchaseDraft(db:Pool){
+ const c=await db.connect();const source="requested-purchase-20261209-aslan-167625";
+ try{
+  await c.query("BEGIN");await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",[source]);
+  const prior=(await c.query("SELECT id,status,party_id,lines,grand_total FROM dukkan_sales_drafts WHERE source_key=$1",[source])).rows[0];
+  if(prior){await c.query("COMMIT");return {result:"already_saved",id:prior.id,status:prior.status,partyMatched:prior.party_id!==null,matched:prior.lines.filter((l:any)=>l.productId!==null).length,unmatched:prior.lines.filter((l:any)=>l.productId===null).length,total:prior.grand_total};}
+  const stores=(await c.query("SELECT id,name FROM dukkan_stores")).rows.filter(s=>normalize(s.name)==="caliskan group");
+  if(stores.length!==1){await c.query("COMMIT");return {result:"store_not_unique",matches:stores.length};}
+  const sid=stores[0].id;
+  const parties=(await c.query("SELECT id,name FROM dukkan_parties WHERE store_id=$1 AND type IN ('supplier','both')",[sid])).rows.filter(p=>(" "+normalize(p.name)+" ").includes(" imam aslan "));
+  if(parties.length!==1){await c.query("COMMIT");return {result:"supplier_not_unique",matches:parties.length};}
+  const partyId=Number(parties[0].id);
+  const products=(await c.query("SELECT id,name,sku FROM dukkan_products WHERE store_id=$1 AND deleted_at IS NULL AND archived_at IS NULL",[sid])).rows;
+  const lines=requestedPurchaseRows.map(([label,quantity,unitPrice,model])=>{
+   const token=normalize(model);
+   const candidates=products.filter(p=>model?normalize(p.sku)===token||(" "+normalize(p.name)+" ").includes(" "+token+" "):label.startsWith("RAKS")?(" "+normalize(p.name)+" ").includes(" raks norda "):normalize(p.name)==="baharat ogutucu");
+   return {productId:candidates.length===1?Number(candidates[0].id):null,sourceLabel:label,quantity,unitPrice,taxRate:0};
+  });
+  const t=draftTotals(lines);
+  if(lines.length!==16||lines.reduce((n,l)=>n+l.quantity,0)!==441||t.grandTotal!==167625)throw Error("Alış belgesi toplamı uyuşmuyor.");
+  const saved=(await c.query("INSERT INTO dukkan_sales_drafts(id,store_id,party_id,party_hint,document_date,kind,lines,subtotal,tax_total,grand_total,source_key) VALUES($1,$2,$3,$4,'2026-12-09','purchase',$5::jsonb,$6,$7,$8,$9) RETURNING id",[randomUUID(),sid,partyId,parties[0].name,JSON.stringify(lines),t.subtotal,t.taxTotal,t.grandTotal,source])).rows[0];
+  await c.query("COMMIT");return {result:"saved",id:saved.id,party:parties[0].name,matched:lines.filter(l=>l.productId!==null).length,unmatched:lines.filter(l=>l.productId===null).length,lines:lines.length,total:t.grandTotal};
+ }catch(e){await c.query("ROLLBACK");throw e;}finally{c.release();}
 }

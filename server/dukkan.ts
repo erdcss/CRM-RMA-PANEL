@@ -1,6 +1,6 @@
 import {previewB2BInvoice,postB2BInvoice,listB2BReturnReceipts,previewB2BReturn,receiveB2BReturn,unpostedB2BProductSales} from "./dukkan-b2b-orders";
 import {B2B_PARTY_SCHEMA,syncB2BCustomers,syncB2BCustomersIfDue} from "./dukkan-b2b-customers";
-import {SALES_DRAFT_SCHEMA_SQL,draftSchema,draftIdSchema,listSalesDrafts,saveSalesDraft,discardSalesDraft,lockDraftForPosting,markDraftPosted,seedRequestedSalesDraft} from "./dukkan-sales-drafts";
+import {SALES_DRAFT_SCHEMA_SQL,draftSchema,draftIdSchema,listSalesDrafts,saveSalesDraft,discardSalesDraft,lockDraftForPosting,markDraftPosted,seedRequestedSalesDraft,seedRequestedPurchaseDraft} from "./dukkan-sales-drafts";
 import {assertNewProductImageSize} from "./dukkan-image-meta";
 import {dukkanStockDocumentGapsSql,reconcileMissingInvoiceStock} from "./dukkan-stock-reconciliation";
 import {dukkanPartyProductHistorySql,dukkanPartyProductMovementsSql} from "./dukkan-party-product-history";
@@ -493,7 +493,7 @@ async function ready() {
         }
       }catch(error){console.error("Dukkan image recovery audit deferred:",error);}
     })
-    .then(async()=>{try{console.info("Dukkan requested sales draft:",await seedRequestedSalesDraft(pool!));}catch(error){console.error("Dukkan requested sales draft not saved:",error instanceof Error?error.message:"unknown");}})
+    .then(async()=>{try{console.info("Dukkan requested sales draft:",await seedRequestedSalesDraft(pool!));}catch(error){console.error("Dukkan requested sales draft not saved:",error instanceof Error?error.message:"unknown");}try{console.info("Dukkan requested purchase draft:",await seedRequestedPurchaseDraft(pool!));}catch(error){console.error("Dukkan requested purchase draft not saved:",error instanceof Error?error.message:"unknown");}})
     .then(async()=>{try{await clearApprovedCaliskanGroupOnce(pool!);}catch(error){console.error("Dukkan approved cari clear needs attention:",error);}})
     .then(async()=>{try{console.info("Dukkan B2B customer sync:",await syncB2BCustomers(pool!));}catch(error){console.error("Dukkan B2B customer sync failed:",error instanceof Error?error.message:"unknown");}})
     .catch((error) => { schemaPromise = undefined; throw error; });
@@ -2342,19 +2342,22 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
 
   app.get("/api/dukkan/stores/:storeId/sales-drafts",safe(async(req,res)=>{
     res.setHeader("Cache-Control","private,no-store");
-    return res.json(await listSalesDrafts(await ready(),store(req)));
+    const kind=z.enum(['sale','purchase']).default('sale').parse(req.query.kind);if(kind==='purchase')accountant(res);
+    return res.json(await listSalesDrafts(await ready(),store(req),kind));
   }));
   app.post("/api/dukkan/stores/:storeId/sales-drafts",safe(async(req,res)=>{
-    const data=draftSchema.parse(req.body);
+    const data=draftSchema.parse(req.body);if(data.kind==='purchase')accountant(res);
     return res.status(201).json(await transaction(c=>saveSalesDraft(c,store(req),user(res),data)));
   }));
   app.patch("/api/dukkan/stores/:storeId/sales-drafts/:draftId",safe(async(req,res)=>{
     const id=draftIdSchema.parse(req.params.draftId),data=draftSchema.extend({revision:z.number().int().nonnegative()}).parse(req.body);
+    if(data.kind==='purchase')accountant(res);
     return res.json(await transaction(c=>saveSalesDraft(c,store(req),user(res),data,id,data.revision)));
   }));
   app.delete("/api/dukkan/stores/:storeId/sales-drafts/:draftId",safe(async(req,res)=>{
-    const id=draftIdSchema.parse(req.params.draftId),data=z.object({revision:z.number().int().nonnegative()}).parse(req.body);
-    return res.json(await transaction(c=>discardSalesDraft(c,store(req),user(res),id,data.revision)));
+    const id=draftIdSchema.parse(req.params.draftId),data=z.object({revision:z.number().int().nonnegative(),kind:z.enum(['sale','purchase']).default('sale')}).parse(req.body);
+    if(data.kind==='purchase')accountant(res);
+    return res.json(await transaction(c=>discardSalesDraft(c,store(req),user(res),id,data.revision,data.kind)));
   }));
 
   app.post("/api/dukkan/stores/:storeId/invoices",safe(async(req,res)=>{
@@ -2362,7 +2365,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     if(p.kind!=="sale")accountant(res);const sid=store(req);
     const imported=Boolean(p.sourceDocumentSha256);
     const draftPosting=z.object({draftId:draftIdSchema.optional(),draftRevision:z.number().int().nonnegative().optional()}).parse(req.body);
-    if(draftPosting.draftId&&(imported||p.kind!=="sale"||draftPosting.draftRevision===undefined||p.requestKey!==draftPosting.draftId))throw Object.assign(new Error("Geçersiz taslak fatura işlemi."),{status:422});
+    if(draftPosting.draftId&&(imported||!["sale","purchase"].includes(p.kind)||draftPosting.draftRevision===undefined||p.requestKey!==draftPosting.draftId))throw Object.assign(new Error("Geçersiz taslak fatura işlemi."),{status:422});
     if(imported&&(p.kind!=="sale"||!p.date||!p.sourceDocumentNumber||p.expectedTotal===undefined))
       throw Object.assign(new Error("Belge tarihi, numarası ve onaylanan toplam ile satış kaydı gereklidir."),{status:422});
     const hash=p.sourceDocumentSha256;
