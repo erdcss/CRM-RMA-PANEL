@@ -49,11 +49,50 @@ export function workspaceTabTitle(href: string, restricted: boolean): string | n
   return null;
 }
 
+// A tab represents a page, not the literal URL (query order, default tab,
+// category display names and legacy purchase-draft links may differ).
+export function workspaceTabIdentity(href: string): {page:string;store:string} {
+  const [rawPath,search=""]=href.split("?");
+  const path=rawPath==="/urun-ekle"?"/urunler/ekle":rawPath.replace(/\/$/,"")||"/";
+  const params=new URLSearchParams(search);
+  const store=path==="/dukkan"||path.startsWith("/dukkan/")?params.get("storeId")||"":"";
+  if(path==="/dukkan"){
+    let tab=params.get("tab")||"overview";
+    if(tab==="sales-drafts"&&params.get("draftKind")==="purchase")tab="purchase-drafts";
+    if(params.get("create")==="sale")return {page:JSON.stringify([path,"new-sale",params.get("b2bOrderId")||""]),store};
+    if(tab==="products"&&params.get("view")==="categories")return {page:JSON.stringify([path,tab,"categories"]),store};
+    if(tab==="products"&&params.has("category"))return {page:JSON.stringify([path,tab,"category",params.get("category")]),store};
+    return {page:JSON.stringify([path,tab]),store};
+  }
+  // Copying an invoice creates a different document; viewing/editing it is
+  // one record tab. Different product/customer/invoice IDs stay separate.
+  return {page:JSON.stringify([path,path.startsWith("/dukkan/faturalar/")&&params.get("mode")==="copy"?"copy":""]),store};
+}
+export function findWorkspaceTab(tabs:string[],href:string):number{
+  const target=workspaceTabIdentity(href);
+  const candidates=tabs.map((item,index)=>({index,...workspaceTabIdentity(item)})).filter(item=>item.page===target.page);
+  const exact=candidates.find(item=>item.store===target.store);
+  if(exact)return exact.index;
+  // A URL without storeId is the default store route. Only reuse it if
+  // there is no ambiguity with another explicit store for this page.
+  if(candidates.length===1&&(!target.store||!candidates[0].store))return candidates[0].index;
+  return -1;
+}
+export function upsertWorkspaceTab(tabs:string[],href:string):string[]{
+  const index=findWorkspaceTab(tabs,href);
+  if(index<0)return [...tabs.slice(-39),href];
+  if(tabs[index]===href)return tabs;
+  const previous=tabs[index];
+  // Retain a known store in the stored link when a generic shortcut is used.
+  const next=workspaceTabIdentity(previous).store&&!workspaceTabIdentity(href).store?previous:href;
+  if(next===previous)return tabs;
+  return tabs.map((item,i)=>i===index?next:item);
+}
 function readTabs(key: string, restricted: boolean): string[] {
   try {
     const saved: unknown = JSON.parse(sessionStorage.getItem(key) || "[]");
-    if (Array.isArray(saved)) return [...new Set(saved.filter((item): item is string =>
-      typeof item === "string" && item.length < 2048 && !!workspaceTabTitle(item, restricted)))].slice(0, 40);
+    if (Array.isArray(saved)) return saved.filter((item): item is string =>
+      typeof item === "string" && item.length < 2048 && !!workspaceTabTitle(item, restricted)).reduce<string[]>((list,href)=>upsertWorkspaceTab(list,href),[]);
   } catch { /* storage unavailable */ }
   return [];
 }
@@ -79,7 +118,7 @@ export function WorkspaceTabs({ userId, restricted = false }: { userId: number; 
   }, [active]);
   useEffect(() => {
     if (!workspaceTabTitle(active, restricted)) return;
-    setTabs(previous => previous.includes(active) ? previous : [...previous.slice(-39), active]);
+    setTabs(previous => upsertWorkspaceTab(previous,active));
     setMenu(false);
   }, [active, restricted]);
   useEffect(() => {
@@ -88,19 +127,23 @@ export function WorkspaceTabs({ userId, restricted = false }: { userId: number; 
   useEffect(() => {
     scroller.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest",inline:"nearest"});
   }, [active, tabs]);
-  const visible = workspaceTabTitle(active, restricted) && !tabs.includes(active) ? [...tabs,active] : tabs;
+  const visible = workspaceTabTitle(active, restricted) ? upsertWorkspaceTab(tabs,active) : tabs;
+  const activeIndex=findWorkspaceTab(visible,active);
   const canLeave = () => !dirty.current || window.confirm("Kaydedilmemiş değişiklikler kaybolabilir. Sekme değiştirilsin mi?");
   const open = (href: string) => {
-    if (href === active) { setMenu(false); return; }
+    const existingIndex=findWorkspaceTab(visible,href);
+    const destination=existingIndex>=0?visible[existingIndex]:href;
+    if (destination === active || (existingIndex>=0&&existingIndex===activeIndex)) { setMenu(false); return; }
     if (!canLeave()) return;
     setMenu(false);
-    navigate(href);
+    navigate(destination);
   };
   const close = (href: string) => {
-    if (href === active && !canLeave()) return;
     const index = visible.indexOf(href);
+    const closingActive=index===activeIndex;
+    if (closingActive && !canLeave()) return;
     const remaining = visible.filter(item => item !== href);
-    if (href === active) {
+    if (closingActive) {
       const next = remaining[Math.max(0,index-1)] || remaining[0] || home;
       setTabs(remaining.length ? remaining : [next]);
       navigate(next);
@@ -113,8 +156,8 @@ export function WorkspaceTabs({ userId, restricted = false }: { userId: number; 
   return <div className="relative z-10 shrink-0 border-b border-border bg-muted/60 px-2 pt-1.5 min-w-0" data-testid="workspace-tabs">
     <div className="flex min-w-0 items-center gap-1">
       <div ref={scroller} role="tablist" aria-label="Açık çalışma sekmeleri" className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto">
-        {visible.map(href => <div key={href} className={"group flex h-9 min-w-[112px] max-w-[220px] shrink-0 items-center rounded-t-xl border border-b-0 transition-colors " + (active===href ? "border-border bg-background text-foreground" : "border-transparent text-muted-foreground hover:bg-background/70")}>
-          <button type="button" role="tab" aria-selected={active===href} title={workspaceTabTitle(href,restricted)||href}
+        {visible.map((href,index) => <div key={href} className={"group flex h-9 min-w-[112px] max-w-[220px] shrink-0 items-center rounded-t-xl border border-b-0 transition-colors " + (activeIndex===index ? "border-border bg-background text-foreground" : "border-transparent text-muted-foreground hover:bg-background/70")}>
+          <button type="button" role="tab" aria-selected={activeIndex===index} title={workspaceTabTitle(href,restricted)||href}
             onClick={()=>open(href)} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
             <LayoutDashboard className="h-3.5 w-3.5 shrink-0"/><span className="truncate">{workspaceTabTitle(href,restricted)}</span>
           </button>
