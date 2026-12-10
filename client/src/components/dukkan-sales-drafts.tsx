@@ -18,7 +18,7 @@ async function request(path:string,method="GET",body?:unknown){
  const r=await fetch(path,{method,credentials:"include",cache:"no-store",...(body===undefined?{}:{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})});const value=await r.json().catch(()=>({}));if(!r.ok)throw Error(value.error||"Taslak işlemi tamamlanamadı.");return value;
 }
 const fromLine=(line:Entry):Line=>({productId:String(line.productId??""),sourceLabel:String(line.sourceLabel??""),quantity:String(line.quantity??1),unitPrice:String(line.unitPrice??0),taxRate:String(line.taxRate??20)});
-export function DukkanSalesDrafts({storeId,canWrite,refresh,onNew,onPosted,kind='sale'}:{kind?:'sale'|'purchase';storeId:string;canWrite:boolean;refresh:number;onNew:()=>void;onPosted:()=>void}){
+export function DukkanSalesDrafts({storeId,canWrite,canManageProducts=false,refresh,onNew,onPosted,kind='sale'}:{kind?:'sale'|'purchase';storeId:string;canWrite:boolean;canManageProducts?:boolean;refresh:number;onNew:()=>void;onPosted:()=>void}){
  const base="/api/dukkan/stores/"+encodeURIComponent(storeId),path=base+"/sales-drafts";
  const qc=useQueryClient();
  const key=["dukkan-sales-drafts",storeId,kind];
@@ -29,7 +29,7 @@ export function DukkanSalesDrafts({storeId,canWrite,refresh,onNew,onPosted,kind=
  const discard=async(d:Draft)=>{if(busy||!canWrite||!window.confirm("Bu taslak silinsin mi? Stok ve cari hareketleri etkilenmez."))return;setBusy(true);setError("");try{await request(path+"/"+d.id,"DELETE",{revision:d.revision,kind});setSelected(null);await qc.invalidateQueries({queryKey:key});}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
  return <section className="rounded-[24px] border border-[#e6edf6] bg-white p-5 shadow-sm sm:p-6">
   <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><span className="text-[10px] font-extrabold uppercase tracking-widest text-[#277ab5]">{kind==="purchase"?"ALIŞ YÖNETİMİ":"SATIŞ YÖNETİMİ"}</span><h2 className="mt-1 text-xl font-black text-[#122b4f]">{kind==="purchase"?"Taslak Alış Faturaları":"Taslak Faturalar"}</h2><p className="mt-1 text-xs text-slate-500">Taslaklar stok, cari bakiye veya fatura numarası oluşturmaz.</p></div>{canWrite&&<button type="button" className={button} onClick={onNew}><Plus size={16}/> {kind==="purchase"?"Alış Faturalarına Dön":"Yeni Satış Faturası"}</button>}</div>
-  {selected?<DraftEditor key={selected.id} draft={selected} base={base} storeId={storeId} canWrite={canWrite} onBack={()=>{setSelected(null);void q.refetch();}} onSaved={d=>{setSelected(d);void q.refetch();}} onPosted={()=>{void qc.invalidateQueries({queryKey:key});onPosted();}}/>:<>
+  {selected?<DraftEditor key={selected.id} draft={selected} base={base} storeId={storeId} canWrite={canWrite} canManageProducts={canManageProducts} onBack={()=>{setSelected(null);void q.refetch();}} onSaved={d=>{setSelected(d);void q.refetch();}} onPosted={()=>{void qc.invalidateQueries({queryKey:key});onPosted();}}/>:<>
    <div className="mb-3 flex items-center gap-2 rounded-xl border border-[#dbe5f0] bg-white px-3"><Search size={16} className="text-slate-400"/><input className="min-w-0 flex-1 py-3 text-sm outline-none" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari adı ile taslak ara" aria-label="Taslak ara"/></div>
    {error&&<p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}
    {q.isLoading?<p className="p-6 text-sm text-slate-500">Taslaklar yükleniyor…</p>:q.isError?<p role="alert" className="p-3 text-sm text-red-700">{(q.error as Error).message}</p>:<div className="overflow-x-auto rounded-xl border border-[#e8eef7]">
@@ -40,13 +40,20 @@ export function DukkanSalesDrafts({storeId,canWrite,refresh,onNew,onPosted,kind=
   </>}
  </section>;
 }
-function DraftEditor({draft,base,storeId,canWrite,onBack,onSaved,onPosted}:{draft:Draft;base:string;storeId:string;canWrite:boolean;onBack:()=>void;onSaved:(d:Draft)=>void;onPosted:()=>void}){
+function DraftEditor({draft,base,storeId,canWrite,canManageProducts,onBack,onSaved,onPosted}:{draft:Draft;base:string;storeId:string;canWrite:boolean;canManageProducts:boolean;onBack:()=>void;onSaved:(d:Draft)=>void;onPosted:()=>void}){
  const kind=draft.kind==="purchase"?"purchase":"sale";
  const [party,setParty]=useState(String(draft.party_id??"")), [date,setDate]=useState(String(draft.document_date??"").slice(0,10)),[shipping,setShipping]=useState(String(draft.shipping_type??""));
  const [packageCount,setPackageCount]=useState(String(draft.package_count??""));
  const [lines,setLines]=useState<Line[]>((draft.lines||[]).map(fromLine)),[revision,setRevision]=useState(draft.revision),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const q=useQuery<{products:Entry[];parties:Entry[]}>({queryKey:["dukkan-sales-draft-catalog",storeId,kind],queryFn:async()=>{const [products,parties]=await Promise.all([request(base+"/data/products"),request(base+"/data/parties")]);return {products:Array.isArray(products)?products:[],parties:Array.isArray(parties)?parties.filter(p=>p.type===(kind==="purchase"?"supplier":"customer")||p.type==="both"):[]};}});
  const products=q.data?.products||[],parties=q.data?.parties||[];
+ const qc=useQueryClient();
+ const refreshProducts=async()=>{
+  const result=await request(base+"/data/products");
+  if(!Array.isArray(result))throw Error("Ürün listesi yenilenemedi.");
+  qc.setQueryData<{products:Entry[];parties:Entry[]}>(["dukkan-sales-draft-catalog",storeId,kind],previous=>({products:result,parties:previous?.parties||parties}));
+  void qc.invalidateQueries({queryKey:["dukkan-sales-draft-catalog",storeId],refetchType:"none"});
+ };
  const warnings=useMemo(()=>invoiceStockWarnings(lines,products),[lines,products]);
  const matched=(id:string)=>products.some(p=>String(p.id)===id);
  const validLines=lines.every(l=>Number.isFinite(Number(l.quantity))&&Number(l.quantity)>0&&Number.isFinite(Number(l.unitPrice))&&Number(l.unitPrice)>=0&&l.unitPrice!==""&&Number.isFinite(Number(l.taxRate))&&Number(l.taxRate)>=0&&Number(l.taxRate)<=100);
@@ -77,7 +84,7 @@ function DraftEditor({draft,base,storeId,canWrite,onBack,onSaved,onPosted}:{draf
   {lines.some(l=>!matched(l.productId))&&!q.isLoading&&<p className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><AlertTriangle size={17}/>Kaynak görüntüdeki bazı ürünler henüz stok kartına eşleşmedi. Taslak kaydedilebilir; kesin fatura için doğru ürünleri seçin.</p>}
   <div className="rounded-xl border border-[#e6edf6] p-3"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><strong>Ürün Kalemleri · {lines.length}</strong>{canWrite&&<button type="button" disabled={busy||lines.length>=200} className={outline} onClick={()=>setLines(v=>[...v,blank()])}><Plus size={15}/> Satır ekle</button>}</div>
    <div className="dukkan-invoice-lines space-y-2">{lines.map((l,i)=><div key={i} className="dukkan-invoice-row">
-    <div className="dukkan-line-product"><span className="dukkan-line-label">Stoktan ürün seçimi</span><DukkanInvoicePicker kind="product" items={products} value={l.productId} onChange={id=>change(i,{productId:id})} disabled={busy||!canWrite||q.isLoading} storeId={storeId} partyId={party} priceKind={kind} className="dukkan-line-picker"/>{l.sourceLabel&&<p className="mt-1 text-[11px] text-slate-500">Kaynak: {l.sourceLabel}</p>}{kind==="sale"&&<DukkanInvoiceStockWarning warning={warnings.get(l.productId)}/>}</div>
+    <div className="dukkan-line-product"><span className="dukkan-line-label">Stoktan ürün seçimi</span><DukkanInvoicePicker kind="product" items={products} value={l.productId} onChange={id=>change(i,{productId:id})} disabled={busy||!canWrite||q.isLoading} storeId={storeId} partyId={party} priceKind={kind} className="dukkan-line-picker" onRefreshProducts={canManageProducts&&canWrite?refreshProducts:undefined}/>{l.sourceLabel&&<p className="mt-1 text-[11px] text-slate-500">Kaynak: {l.sourceLabel}</p>}{kind==="sale"&&<DukkanInvoiceStockWarning warning={warnings.get(l.productId)}/>}</div>
     <label className="dukkan-line-field"><span className="dukkan-line-label">Miktar</span><input type="number" step="0.001" min="0.001" className={field+" mt-1"} value={l.quantity} onChange={e=>change(i,{quantity:e.target.value})} disabled={busy||!canWrite}/></label>
     <label className="dukkan-line-field"><span className="dukkan-line-label">Birim fiyat (TL)</span><input type="number" step="0.01" min="0" className={field+" mt-1"} value={l.unitPrice} onChange={e=>change(i,{unitPrice:e.target.value})} disabled={busy||!canWrite}/></label>
     <label className="dukkan-line-field"><span className="dukkan-line-label">KDV (%)</span><select className={field+" mt-1"} value={l.taxRate} onChange={e=>change(i,{taxRate:e.target.value})} disabled={busy||!canWrite}>{[...new Set(["0","1","10","20",l.taxRate])].map(v=><option key={v} value={v}>%{v}</option>)}</select></label>
