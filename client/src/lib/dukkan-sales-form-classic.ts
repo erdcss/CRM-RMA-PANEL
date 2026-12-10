@@ -76,7 +76,8 @@ export function paintClassicSalesPage(data:SalesInvoicePdfData,page:number,pages
 
  const cols=[X,218,718,820,914,1060,R],headY=223,headH=30,rowH=26;
  box(X,headY,R-X,headH,"#111");
- const headings=["STOK KODU",config.productHeader,config.quantityHeader,config.unitHeader,config.showUnitPrice?config.priceHeader:"",config.amountHeader];
+ const taxable=!data.importedArchive&&data.lines.some(item=>Number(item.tax_rate)>0);
+ const headings=["STOK KODU",config.productHeader,config.quantityHeader,config.unitHeader,config.showUnitPrice?(taxable?config.priceHeader+" (KDV hariç)":config.priceHeader):"",taxable?config.amountHeader+" (KDV dahil)":config.amountHeader];
  headings.forEach((v,i)=>text(v,(cols[i]+cols[i+1])/2,headY+21,15,true,cols[i+1]-cols[i]-10,"center","#fff"));
  cols.slice(1,-1).forEach(x=>{ctx.strokeStyle="#fff";ctx.beginPath();ctx.moveTo(x,headY);ctx.lineTo(x,headY+headH);ctx.stroke();});
  let y=headY+headH;
@@ -87,8 +88,9 @@ export function paintClassicSalesPage(data:SalesInvoicePdfData,page:number,pages
   text(item.product_name,cols[1]+8,y+18,15,false,cols[2]-cols[1]-16);
   text(qty(item.quantity),(cols[2]+cols[3])/2,y+18,15,false,cols[3]-cols[2]-8,"center");
   text(item.unit||"adet",(cols[3]+cols[4])/2,y+18,15,false,cols[4]-cols[3]-8,"center");
-  const count=Number(item.quantity),gross=Number(item.line_total);
-  if(config.showUnitPrice)text(num(count>0&&Number.isFinite(gross)?gross/count:item.unit_price),cols[5]-9,y+18,15,false,cols[5]-cols[4]-18,"right");
+  // The invoice editor stores a net unit price; print that exact snapshot.
+  // The posted line total already includes tax and must never be recalculated here.
+  if(config.showUnitPrice)text(num(item.unit_price),cols[5]-9,y+18,15,false,cols[5]-cols[4]-18,"right");
   text(num(item.line_total),R-9,y+18,15,true,cols[6]-cols[5]-18,"right");y+=rowH;
  });
  if(!items.length){box(X,y,R-X,rowH);text(data.importedArchive?"Kaynak ekstrede ürün kalemi bulunamadı.":"Ürün kalemi bulunamadı.",X+10,y+18,15);y+=rowH;}

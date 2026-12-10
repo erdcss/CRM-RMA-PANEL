@@ -109,7 +109,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
     });
     setLines(converted.length?converted:doc.importedArchive&&target==="edit"?[]:[blank()]);
   },[]);
-  const load=useCallback(async()=>{
+  const load=useCallback(async(target:Mode=validMode(params.get("mode")))=>{
     if(!storeId||!/^\d+$/.test(numericId)){setError("Geçerli mağaza ve fatura numarası gerekli.");setLoading(false);return;}
     setLoading(true);setError("");
     try{
@@ -121,7 +121,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
       setRole(str(store.role));setDetails(doc);
       setProducts(Array.isArray(productRows)?productRows:[]);
       setParties(Array.isArray(partyRows)?partyRows:[]);
-      fromDoc(doc,Array.isArray(productRows)?productRows:[],mode);
+      fromDoc(doc,Array.isArray(productRows)?productRows:[],target);
     }catch(e){setError((e as Error).message);}
     finally{setLoading(false);}
   },[storeId,numericId,pdfPath,base,fromDoc]);
@@ -130,7 +130,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const readOnly=mode==="view"||mode==="delete";
   const isArchiveEdit=archived&&mode==="edit";
   const stockWarnings=!isArchiveEdit&&String(current.kind)==="sale"?invoiceStockWarnings(lines,products,mode==="edit"&&!archived?(details?.lines||[]):[]):new Map();
-  const itemTotal=(line:InvoiceLine)=>Number(line.quantity||0)*Number(line.unitPrice||0)*(1+Number(line.taxRate||0)/100);
+  const itemTotal=(line:InvoiceLine)=>{const round=(v:number)=>Math.round((v+Number.EPSILON)*100)/100;const net=round(Number(line.quantity||0)*round(Number(line.unitPrice||0)));return round(net+round(net*Number(line.taxRate||0)/100));};
   const total=useMemo(()=>lines.reduce((sum,l)=>sum+itemTotal(l),0),[lines]);
   const wholePieceQuantity=(l:InvoiceLine)=>{
     const unit=String(products.find(p=>str(p.id)===l.productId)?.unit||l.unit||"adet").trim().toLocaleUpperCase("tr-TR");
@@ -215,7 +215,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
       }else{
         setMode("view");
         navigate(urlFor("view"),{replace:true});
-        await load();
+        await load("view");
         setNotice("Fatura değişiklikleri kaydedildi.");
       }
     }catch(e){setError((e as Error).message);}
@@ -252,7 +252,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
     finally{setBusy(false);}
   };
   const exportPdf=async(print:boolean)=>{
-    if(!details)return;
+    if(!details||busy||loading||mode!=="view")return;
     const win=print?window.open("","_blank"):null;
     try{
       const fresh=await api(pdfPath);
@@ -274,8 +274,8 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
       <button type="button" className={btn} onClick={back}><ArrowLeft size={17}/> {purchaseContext?"Alış Faturalarına Dön":"Satış Faturalarına Dön"}</button>
       {details&&<div className="flex flex-wrap gap-2">
-        <button type="button" className={btn} onClick={()=>void exportPdf(false)}><Download size={16}/> PDF İndir</button>
-        <button type="button" className={btn} onClick={()=>void exportPdf(true)}><FileText size={16}/> Yazdır</button>
+        <button type="button" className={btn} disabled={busy||loading||mode!=="view"} title={mode!=="view"?"Önce değişiklikleri kaydedin.":undefined} onClick={()=>void exportPdf(false)}><Download size={16}/> PDF İndir</button>
+        <button type="button" className={btn} disabled={busy||loading||mode!=="view"} title={mode!=="view"?"Önce değişiklikleri kaydedin.":undefined} onClick={()=>void exportPdf(true)}><FileText size={16}/> Yazdır</button>
         {!archived&&(current.shipping_type||(current.b2b_order_id&&canEdit))&&<button type="button" className={btn} onClick={()=>current.shipping_type?setShippingLabel(true):switchMode("edit")}><FileText size={16}/> Barkod Etiketi Yazdır</button>}
       </div>}
     </div>
@@ -392,7 +392,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
             <label className="dukkan-line-field"><span className="dukkan-line-label">Miktar</span>
               <input className={field+" mt-1"} type="number" min={wholePieceQuantity(line)?"1":"0.001"} step={wholePieceQuantity(line)?"1":"0.001"} inputMode={wholePieceQuantity(line)?"numeric":"decimal"} required value={line.quantity} onChange={e=>changeLine(index,"quantity",e.target.value)} onBlur={e=>changeLine(index,"quantity",normalizeInvoiceQuantity(e.currentTarget.value))}/>
             </label>
-            <label className="dukkan-line-field"><span className="dukkan-line-label">Birim fiyat (TL)</span>
+            <label className="dukkan-line-field"><span className="dukkan-line-label">{isArchiveEdit?"Birim fiyat (TL)":"Birim fiyat (KDV hariç)"}</span>
               <input className={field+" mt-1"} type="number" min="0" step="0.01" required value={line.unitPrice} onChange={e=>changeLine(index,"unitPrice",e.target.value)}/>
             </label>
             {isArchiveEdit?

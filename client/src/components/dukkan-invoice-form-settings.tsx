@@ -233,7 +233,7 @@ export function DukkanInvoiceFormSettings({base,storeId,storeName,canEdit}:Props
             </div>
             {kind==="sale"&&form.layout==="classic"&&<p className="mt-3 text-xs leading-5 text-slate-500">
               Sayfanın üstüne hizalanan kompakt siyah-beyaz, işaretleme kutulu form kullanılır. Ambar ve koli bilgileri yalnızca sevkiyat belgelerindedir.
-              KDV sütunu bulunmaz; satır tutarları ve birim fiyatlar KDV dahil gösterilir.
+              Birim fiyat kayıtlı haliyle (KDV hariç), satır tutarı KDV dahil gösterilir. KDV uygulanan belgelerde sütun başlıkları bunu belirtir.
             </p>}
           </div>
           {error&&<p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
