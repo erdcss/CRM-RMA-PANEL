@@ -971,8 +971,8 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const typeLabel:Record<string,string>={sale:"Satış",purchase:"Alış",sale_return:"Satış İadesi",purchase_return:"Alış İadesi",received:"Alınan",issued:"Verilen",pending:"Bekliyor",settled:"Tahsil/Ödendi",bounced:"Karşılıksız",cancelled:"İptal"};
 
   return (
-    <div data-dukkan-scroll={embeddedProductCreate?"product-create":"main"} className={embeddedProductCreate?"bg-[#f3f7fc] text-[#172945]":"h-full min-h-screen overflow-y-auto bg-[#f3f7fc] text-[#172945]"}>
-      <div className={embeddedProductCreate?"p-2 sm:p-3":"mx-auto max-w-[1700px] px-3 py-5 sm:px-7 sm:py-7"}>
+    <div data-dukkan-scroll={embeddedProductCreate?"product-create":"main"} className={embeddedProductCreate?"bg-[#f3f7fc] text-[#172945]":"h-full min-h-0 min-w-0 overflow-y-auto overscroll-y-contain bg-[#f3f7fc] text-[#172945]"}>
+      <div className={embeddedProductCreate?"p-2 sm:p-3":"mx-auto max-w-[1700px] px-3 pt-5 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:px-7 sm:pt-7"}>
         {!embeddedProductCreate&&<DukkanWorkspaceHeader logo={branding?.dukkan_logo} stores={stores.map(item=>({id:Number(item.id),name:String(item.name||"Mağaza")}))} storeId={storeId} onStoreChange={next=>{if(embeddedProductCreate)return;goModule(section,next);}}
           onRefresh={()=>setRefresh(n=>n+1)} isAdmin={isAdmin} isSuperAdmin={isSuperAdmin} onNewStore={()=>setShowNewStore(v=>!v)}/>}
         {error&&<div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
