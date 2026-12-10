@@ -61,9 +61,11 @@ export type CariMovement={
  debit:string|number;credit:string|number;running_balance:string|number;
  invoice_no?:string|null;invoice_kind?:string|null;document_no?:string|null;
  payment_method?:string|null;payment_direction?:string|null;archived_kind?:string|null;due_date?:string|null;
- invoice_lines?:Array<{product_name:string;quantity:string|number;unit:string;line_total:string|number;unit_price?:string|number|null;tax_rate?:string|number|null;sku?:string|null}>;
+ invoice_lines?:Array<{product_name:string;quantity:string|number;unit:string;line_total:string|number;unit_price?:string|number|null;discounted_unit_price?:string|number|null;tax_rate?:string|number|null;sku?:string|null}>;
 };
+export type StatementLetterhead={companyName:string;companyAddress:string;companyPhone:string;companyEmail:string;showCompanyDetails:boolean};
 export type CariStatement={
+ letterhead?:StatementLetterhead;
  party:{id:number|string;name:string;source_cari_no?:string|null;account_code?:string|null;phone?:string|null};
  storeName?:string;entries:CariMovement[];nextOffset:number|null;offset:number;sort:string;
 };

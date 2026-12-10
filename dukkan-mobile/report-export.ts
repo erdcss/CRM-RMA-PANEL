@@ -1,6 +1,7 @@
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
-import {getCariStatement,type CariMovement,type ReportDay} from "./remote-db";
+import {getCariStatement,b2bPrintLogoDataUri,type CariMovement,type ReportDay,type CariStatement} from "./remote-db";
+import {detailedStatementHtml} from "./detailed-statement-html";
 const e=(v:unknown)=>String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 export const formatMoney=(v:unknown)=>Number(v||0).toLocaleString("tr-TR",{style:"currency",currency:"TRY"});
 export const formatDate=(v:unknown)=>String(v??"").slice(0,10).split("-").reverse().join(".");
@@ -21,11 +22,11 @@ export async function exportPeriodReport(company:string,label:string,days:Report
  await share(label+" finans raporu",company,formatDate(days[0]?.day)+" – "+formatDate(days[days.length-1]?.day),body);
 }
 export async function exportCariStatement(id:number,mode:"standard"|"detailed"){
- let offset:number|null=0,company="",name="";
+ let offset:number|null=0,company="",name="";let party:CariStatement["party"]|undefined,letterhead:CariStatement["letterhead"];
  const records:CariMovement[]=[];const seen=new Set<string>();
  while(offset!==null){
   const page=await getCariStatement(id,offset,mode,"chronological");
-  company=page.storeName||company;name=page.party.name;
+  company=page.storeName||company;name=page.party.name;party=page.party;letterhead=page.letterhead;
   for(const entry of page.entries){if(seen.has(String(entry.id)))throw Error("Hareketler dışa aktarılırken değişti. Tekrar deneyiniz.");seen.add(String(entry.id));records.push(entry);}
   if(page.nextOffset!==null&&page.nextOffset<=offset)throw Error("Ekstre sayfalaması tamamlanamadı.");
   offset=page.nextOffset;
@@ -33,6 +34,15 @@ export async function exportCariStatement(id:number,mode:"standard"|"detailed"){
  const sum=(key:"debit"|"credit")=>records.reduce((a,r)=>a+Math.round(Number(r[key]||0)*100),0)/100;
  const debit=sum("debit"),credit=sum("credit"),balance=Number(records[records.length-1]?.running_balance||0);
  if(Math.abs(debit-credit-balance)>0.011)throw Error("Ekstre bakiyesi değişti; lütfen tekrar dışa aktarın.");
+ if(mode==="detailed"){
+  if(!party)throw Error("Cari hesabı bulunamadı.");
+  const group=company.normalize("NFKC").trim().toLocaleLowerCase("tr-TR")==="çalışkan group";
+  const logo=group?await b2bPrintLogoDataUri():null;
+  const html=detailedStatementHtml({company,party,letterhead,records,balance,logo});
+  const {uri}=await Print.printToFileAsync({html,width:595,height:842});
+  if(!await Sharing.isAvailableAsync())throw Error("PDF paylaşımı desteklenmiyor.");
+  await Sharing.shareAsync(uri,{mimeType:"application/pdf",UTI:".pdf",dialogTitle:"Detaylı Cari Ekstre"});return;
+ }
  const rows=records.map(r=>{
   const label=[r.invoice_no?"Fatura "+r.invoice_no:r.document_no?"Belge "+r.document_no:"",r.description,r.payment_method==="card"?"Kredi kartı":r.payment_method==="bank"?"Havale/EFT":r.payment_method==="cash"?"Nakit":""].filter(Boolean).join(" · ");
   let row="<tr>"+cell(formatDate(r.document_date||r.created_at))+cell(label)+cell(formatMoney(r.debit))+cell(formatMoney(r.credit))+cell(formatMoney(r.running_balance))+"</tr>";
