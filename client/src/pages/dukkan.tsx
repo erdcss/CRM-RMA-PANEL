@@ -160,9 +160,9 @@ export default function Dukkan() {
   const isManager=["owner","manager"].includes(String(currentStore?.role));
   const canAccessSettings=Boolean(currentStore)||isSuperAdmin;
   useEffect(()=>{
-    if(section==="settings"&&!canAccessSettings)setSection("overview");
+    if(section==="settings"&&stores.length>0&&!canAccessSettings)setSection("overview");
     if(settingsView==="forms"&&!canManage&&!isSuperAdmin)setSettingsView("general");
-  },[section,canAccessSettings,settingsView,canManage,isSuperAdmin]);
+  },[section,canAccessSettings,settingsView,canManage,isSuperAdmin,stores.length]);
   const identity=useMemo(()=>new URLSearchParams(window.location.search).get("tab"),[]);
   useEffect(()=>{
     if(!storeId||toolbarStore.current===storeId)return;
@@ -806,6 +806,12 @@ export default function Dukkan() {
   const matchingProducts=useMemo(()=>selectDukkanProducts(rows,productToolbar),[rows,productToolbar]);
   const pagedProducts=useMemo(()=>paginateDukkanProducts(matchingProducts,productToolbar.page,productToolbar.pageSize),[matchingProducts,productToolbar.page,productToolbar.pageSize]);
   const tableRows=section==="products"?pagedProducts.rows:displayed;
+  const openSection=(next:Section)=>{
+    if(next===section&&!standaloneProductCreate&&!standaloneSalesCreate)return;
+    if(busy)return;
+    if(showForm&&!window.confirm("Kaydedilmemiş değişiklikler kaybolabilir. Modül değiştirilsin mi?"))return;
+    navigate("/dukkan?tab="+next+"&storeId="+encodeURIComponent(storeId));
+  };
   const typeLabel:Record<string,string>={sale:"Satış",purchase:"Alış",sale_return:"Satış İadesi",purchase_return:"Alış İadesi",received:"Alınan",issued:"Verilen",pending:"Bekliyor",settled:"Tahsil/Ödendi",bounced:"Karşılıksız",cancelled:"İptal"};
 
   return (
@@ -818,17 +824,12 @@ export default function Dukkan() {
         {showNewStore&&<form onSubmit={createStore} className={softCard+" mb-4 flex flex-wrap gap-2"}><input className={inputClass+" flex-1"} placeholder="Yeni mağaza adı" required value={newStoreName} onChange={e=>setNewStoreName(e.target.value)}/><button className={buttonClass} disabled={busy}>Oluştur</button></form>}
         {!storeId?<div className={softCard+" text-center"}><Building2 className="mx-auto mb-3 text-slate-400" size={34}/><h2 className="font-bold">Henüz erişilebilir mağaza yok</h2><p className="mt-2 text-sm text-slate-500">Çalışkan Admin yöneticisi mağaza oluşturup kullanıcıları mağazaya atayabilir.</p></div>:<>
           <DukkanWorkspaceLayout selected={section}
-            onSelect={next=>{
-              if(standaloneProductCreate){
-                setSection(next);
-                navigate("/dukkan?tab="+next+"&storeId="+encodeURIComponent(storeId));
-              }else setSection(next);
-            }}
+            onSelect={openSection}
             cashier={cashier} showSettings={canAccessSettings}>
           {section==="overview"&&<div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
              {([{title:"Yeni Satış",subtitle:"Hızlı fatura oluştur",icon:ReceiptText,key:"sales"},{title:"Ürün Yönetimi",subtitle:"Stok kartlarına eriş",icon:Package,key:"products"},
                {title:"Cari Hesaplar",subtitle:"Tahsilat ve alacaklar",icon:Users,key:"parties"},{title:"Rapor Merkezi",subtitle:"İşletme performansı",icon:BarChart3,key:"reports"}] as const)
-              .filter(item=>!cashier||["sales","parties"].includes(item.key)).map(action=><button key={action.key} onClick={()=>{setSection(action.key);setShowForm(false);}}
+              .filter(item=>!cashier||["sales","parties"].includes(item.key)).map(action=><button key={action.key} onClick={()=>openSection(action.key)}
                className="group flex items-center gap-3 rounded-[22px] border border-[#e2eaf5] bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-sky-200 hover:shadow-md">
                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#e9f3ff] text-[#145595]"><action.icon size={20}/></span>
                <span className="min-w-0 flex-1"><strong className="block text-sm font-bold text-[#102a4a]">{action.title}</strong><span className="mt-0.5 block text-[11px] text-slate-500">{action.subtitle}</span></span>
