@@ -15,7 +15,7 @@ const adminPages: Record<string,string> = {
   "/kampanyalar/sureli":"Süreli Kampanyalar", "/destek":"Destek", "/yoneticiler":"Yöneticiler"
 };
 const shopPages: Record<string,string> = {
-  overview:"Genel Bakış", sales:"Satış Faturaları", "sales-drafts":"Taslak Faturalar", purchases:"Satın Alma Faturaları",
+  overview:"Genel Bakış", sales:"Satış Faturaları", "sales-drafts":"Taslak Faturalar", purchases:"Satın Alma Faturaları", "purchase-drafts":"Alış Taslakları",
   products:"Ürünler", stock:"Stok Hareketleri", orders:"Siparişler", instruments:"Çek ve Senetler",
   banks:"Bankalar", parties:"Cari Hesaplar", suppliers:"Tedarikçi Firmalar",
   reports:"Raporlar", settings:"Ayarlar"
