@@ -156,6 +156,9 @@ function statementPageHtml(statement:Statement,items:StatementEntry[],index:numb
 }
 async function saveStatementPdf(statement:Statement){
   if(statement.mode==="detailed"){const pdf=await renderDetailedStatementPdf(statement,entryLabel,dateText);pdf.save("detayli-cari-ekstre-"+String(statement.party.account_code||statement.party.id).replace(/[^a-z0-9_-]/gi,"-")+".pdf");return;}
+  return saveLegacyStatementPdf(statement);
+}
+async function saveLegacyStatementPdf(statement:Statement){
   const [{default:html2canvas},{jsPDF}]=await Promise.all([
     import("html2canvas"),import("jspdf")
   ]);
