@@ -1,3 +1,5 @@
+import {renderDetailedStatementPdf,type StatementLetterhead} from "@/lib/dukkan-detailed-statement-pdf";
+import {showDukkanInvoicePrint} from "@/lib/dukkan-invoice-pdf";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, BookOpen, CalendarDays, CheckCircle2, ChevronRight, Download, FileDown, FileText, Landmark, Loader2, Printer, ReceiptText, Trash2, Wallet, X } from "lucide-react";
 
@@ -22,7 +24,7 @@ type StatementEntry = {
   due_date?:string|null; archived_kind?:string|null; import_entry_id?:number|string|null;
   invoice_lines?: InvoiceLine[];
 };
-type Statement = { party: Party; storeName: string; mode: "standard" | "detailed"; entries: StatementEntry[] };
+export type Statement = { party: Party; storeName: string; mode: "standard" | "detailed"; entries: StatementEntry[]; letterhead?:StatementLetterhead };
 type View = "menu" | "statement-select" | "statement" | "collection" | "payment" | "opening" | "delete";
 type PaymentMethod = "cash" | "bank" | "card" | "cheque" | "promissory" | "other";
 const formatMoney = (v: unknown) => Number(v || 0).toLocaleString("tr-TR", {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -63,19 +65,20 @@ async function fetchWholeStatement(base: string,partyId:string,mode:"standard"|"
   let offset=0;
   const entries:StatementEntry[]=[];
   let party:Party|null=null;
-  let storeName="Çalışkan Dükkan";
+  let storeName="Çalışkan Dükkan";let letterhead:StatementLetterhead|undefined;const seen=new Set<string>();
   // Server returns an ordered 250-row page and computes running balances across
   // the full ledger before pagination, avoiding skipped balances or date gaps.
   for(;;) {
     const data=await jsonRequest(base+"/parties/"+encodeURIComponent(partyId)+
       "/statement?mode="+mode+"&offset="+offset) as Statement & {nextOffset:number|null};
     party=data.party;storeName=data.storeName;
-    entries.push(...data.entries);
+    letterhead=data.letterhead;
+    for(const entry of data.entries){if(seen.has(String(entry.id)))throw Error("Ekstre hareketleri değişti. Tekrar deneyin.");seen.add(String(entry.id));entries.push(entry);}
     if(data.nextOffset===null)break;
     if(data.nextOffset<=offset)throw new Error("Ekstre sayfalandırması tamamlanamadı.");
     offset=data.nextOffset;
   }
-  return {party:party!,storeName,mode,entries};
+  return {party:party!,storeName,mode,entries,letterhead};
 }
 function StatementTable({statement}:{statement:Statement}) {
   return <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
@@ -152,6 +155,7 @@ function statementPageHtml(statement:Statement,items:StatementEntry[],index:numb
     "<span>Sayfa "+(index+1)+" / "+pages+"</span></div></div>";
 }
 async function saveStatementPdf(statement:Statement){
+  if(statement.mode==="detailed"){const pdf=await renderDetailedStatementPdf(statement,entryLabel,dateText);pdf.save("detayli-cari-ekstre-"+String(statement.party.account_code||statement.party.id).replace(/[^a-z0-9_-]/gi,"-")+".pdf");return;}
   const [{default:html2canvas},{jsPDF}]=await Promise.all([
     import("html2canvas"),import("jspdf")
   ]);
@@ -317,6 +321,12 @@ export function DukkanCariActionsDrawer({party,storeId,banks,onClose,onUpdated,o
     finally{setPdfBusy(false);}
   };
   const print=()=>{
+    if(statement?.mode==="detailed"){
+      if(pdfBusy)return;
+      const win=window.open("","_blank");if(!win){setError("Yazdırma penceresi engellendi.");return;}
+      setPdfBusy(true);setError("");
+      void renderDetailedStatementPdf(statement,entryLabel,dateText).then(pdf=>showDukkanInvoicePrint(pdf,win)).catch(e=>{win.close();setError("Ekstre yazdırılamadı: "+e.message);}).finally(()=>setPdfBusy(false));return;
+    }
     if(!printArea.current)return;
     const printable=printArea.current.outerHTML;
     const win=window.open("","_blank");

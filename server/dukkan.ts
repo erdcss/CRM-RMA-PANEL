@@ -1243,8 +1243,11 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       );
       for(const row of imported.rows)(importedLines[String(row.entry_id)]??=[]).push(row);
     }
+    const letterhead=await db.query("SELECT settings FROM dukkan_invoice_form_templates WHERE store_id=$1 AND kind='sale'",[sid]);
+    const company=resolveInvoiceFormForStore("sale",letterhead.rows[0]?.settings,shop.rows[0]?.name||"Çalışkan Dükkan");
     res.setHeader("Cache-Control","private,no-store");
     res.json({
+      letterhead:{companyName:company.companyName,companyAddress:company.companyAddress,companyPhone:company.companyPhone,companyEmail:company.companyEmail,showCompanyDetails:company.showCompanyDetails},
       party:found.rows[0],storeName:shop.rows[0]?.name||"Çalışkan Dükkan",mode,sort,offset,
       nextOffset:records.length===batchSize?offset+batchSize:null,
       entries:records.map(row=>({
