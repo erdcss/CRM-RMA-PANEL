@@ -58,8 +58,10 @@ export function paintClassicSalesPage(data:SalesInvoicePdfData,page:number,pages
  if(config.showCompanyDetails){
   text("Adres",394,45,16,true);text(":",463,45,16,true);
   block(config.companyAddress,476,29,428,42,15);
-  text("Tel",394,84,16,true);text(":",463,84,16,true);text(config.companyPhone,476,84,15,false,428);
-  text("E-posta",394,109,16,true);text(":",463,109,16,true);text(config.companyEmail,476,109,15,false,428);
+  const telY=group?77:84,emailY=group?98:109;
+  text("Tel",394,telY,16,true);text(":",463,telY,16,true);text(config.companyPhone,476,telY,15,false,428);
+  text("E-posta",394,emailY,16,true);text(":",463,emailY,16,true);text(config.companyEmail,476,emailY,15,false,428);
+  if(group){text("Web",394,119,16,true);text(":",463,119,16,true);text("b2b.ecalisgan.com",476,119,15,true,428);}
  }
  const raw=str(data.invoice.issued_at),d=new Date(raw);
  const date=Number.isNaN(d.valueOf())?raw:d.toLocaleDateString("tr-TR",{timeZone:"Europe/Istanbul"});
