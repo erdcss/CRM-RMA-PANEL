@@ -9,10 +9,8 @@ const qty=(v:unknown)=>Number(v??0).toLocaleString("tr-TR",{maximumFractionDigit
 export const CLASSIC_SALES_LINES_PER_PAGE=30;
 
 /** Compact, top-aligned full-width monochrome sales form. */
-export function paintClassicSalesPage(data:SalesInvoicePdfData,page:number,pages:number,items:SalesInvoicePdfData["lines"],logo:HTMLCanvasElement|null=null):HTMLCanvasElement{
- const config=resolveInvoiceForm("sale",data.template),canvas=document.createElement("canvas");
- canvas.width=W;canvas.height=H;
- const ctx=canvas.getContext("2d");if(!ctx)throw Error("Satış şablonu çizimi başlatılamadı");
+export function drawClassicSalesPage(ctx:CanvasRenderingContext2D,data:SalesInvoicePdfData,page:number,pages:number,items:SalesInvoicePdfData["lines"],logo:HTMLCanvasElement|null=null){
+ const config=resolveInvoiceForm("sale",data.template);
  ctx.fillStyle="#fff";ctx.fillRect(0,0,W,H);ctx.strokeStyle=INK;ctx.lineWidth=1.5;
  const font=(size:number,bold=false)=>{ctx.font=(bold?"700 ":"400 ")+size+"px Arial,sans-serif";};
  const text=(v:unknown,x:number,y:number,size=16,bold=false,max?:number,align:CanvasTextAlign="left",color=INK)=>{
@@ -96,11 +94,13 @@ export function paintClassicSalesPage(data:SalesInvoicePdfData,page:number,pages
  if(!items.length){box(X,y,R-X,rowH);text(data.importedArchive?"Kaynak ekstrede ürün kalemi bulunamadı.":"Ürün kalemi bulunamadı.",X+10,y+18,15);y+=rowH;}
  y+=14;
  if(page===pages-1){
-  const sx=794,mid=1018,sh=36;
+  const sx=710,mid=1018,sh=36;
   const summary=(label:string,value:string,top:number)=>{box(sx,top,R-sx,sh);line(mid,top,mid,top+sh);text(label,sx+12,top+24,16,true,mid-sx-24);text(value,R-11,top+24,20,true,R-mid-22,"right");};
   summary(data.importedArchive?"Arşiv Ekstre Tutarı":data.invoice.kind==="sale_return"?"İade Tutarı":"Şimdi Alınan Mal",num(data.invoice.grand_total)+" ₺",y);
   y+=sh;
-  if(!data.importedArchive){const b=data.invoice.party_balance;summary("Toplam Bakiye",b==null?"—":num(b)+" ₺",y);y+=sh;}
+  const prior=data.invoice.party_previous_balance,after=data.invoice.party_invoice_balance;
+  summary("Bu Listeden Önceki Bakiye",prior==null?"—":num(prior)+" ₺",y);y+=sh;
+  summary("Toplam Bakiye",after==null?"—":num(after)+" ₺",y);y+=sh;
  }else{text("Belgenin devamı sonraki sayfadadır.",R,y+18,15,true,500,"right");y+=25;}
  // Keep optional notes and the mandatory internal-document warning close to the content,
  // leaving the remaining page blank. Never silently turn a return or archive into a sale.
@@ -111,5 +111,12 @@ export function paintClassicSalesPage(data:SalesInvoicePdfData,page:number,pages
  const warning=(data.invoice.kind==="sale_return"?"SATIŞ İADESİ · ":"")+(data.importedArchive?"Arşiv / cari ekstre kaydı · Resmî fatura değildir.":"Dahili ön muhasebe belgesi · GİB e-Fatura / e-Arşiv yerine geçmez.");
  if(y+25>H-25)throw Error("Fatura açıklamaları sayfaya sığmıyor.");
  text(warning,X+4,y+15,12,false,R-X-12);
- return canvas;
+}
+
+// A raster preview is only used in Settings; downloaded PDFs use the same
+// drawing commands through the native vector PDF surface.
+export function paintClassicSalesPage(data:SalesInvoicePdfData,page:number,pages:number,items:SalesInvoicePdfData["lines"],logo:HTMLCanvasElement|null=null):HTMLCanvasElement{
+ const canvas=document.createElement("canvas");canvas.width=W;canvas.height=H;
+ const ctx=canvas.getContext("2d");if(!ctx)throw Error("Satış önizlemesi başlatılamadı");
+ drawClassicSalesPage(ctx,data,page,pages,items,logo);return canvas;
 }

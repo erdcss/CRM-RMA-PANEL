@@ -3,6 +3,12 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --include=dev
 COPY . .
+# Embed licensed Unicode fonts at build time for searchable, vector invoice PDFs.
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core \
+  && mkdir -p public/print-fonts \
+  && cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf public/print-fonts/ \
+  && cp /usr/share/doc/fonts-dejavu-core/copyright public/print-fonts/LICENSE.txt \
+  && rm -rf /var/lib/apt/lists/*
 RUN ./node_modules/.bin/tsx --test server/b2b-order-reference-schema.test.ts server/b2b-approved-order-filter.test.ts
 RUN ./node_modules/.bin/tsx --test shared/b2b-slider-banner.test.ts
 RUN npm run build

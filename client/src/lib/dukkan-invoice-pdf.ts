@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf";
 import {isCaliskanGroup,loadB2BPrintLogo} from "./dukkan-b2b-print-logo";
-import {paintClassicSalesPage,CLASSIC_SALES_LINES_PER_PAGE} from "./dukkan-sales-form-classic";
+import {drawClassicSalesPage,CLASSIC_SALES_LINES_PER_PAGE} from "./dukkan-sales-form-classic";
+import {registerInvoiceFonts,vectorInvoiceContext} from "./dukkan-vector-pdf";
 import {invoiceColors,resolveInvoiceForm,type DukkanInvoiceForm,type InvoiceFormKind} from "@shared/dukkan-invoice-forms";
 
 export type SalesInvoicePdfData={
@@ -8,7 +9,7 @@ export type SalesInvoicePdfData={
     id:number;invoice_no:string;kind:"sale"|"sale_return"|"purchase"|"purchase_return";issued_at:string;
     party_name:string;party_tax_number?:string|null;party_phone?:string|null;
     store_name:string;subtotal:string|number|null;tax_total:string|number|null;grand_total:string|number;
-    party_balance?:string|number|null;
+    party_balance?:string|number|null;party_previous_balance?:string|number|null;party_invoice_balance?:string|number|null;
   };
   lines:Array<{id:number;quantity:string|number;unit_price:string|number;tax_rate:string|number|null;line_total:string|number;
     sku:string;product_name:string;unit:string}>;
@@ -22,14 +23,11 @@ const money=(value:unknown)=>number(value)+" TL";
 const date=(value:string)=>{const d=new Date(value);return Number.isNaN(d.valueOf())?value:d.toLocaleDateString("tr-TR");};
 const norm=(value:unknown)=>String(value??"").trim();
 
-function paintPage(data:SalesInvoicePdfData,page:number,pages:number,items:SalesInvoicePdfData["lines"]){
+function drawModernSalesPage(ctx:CanvasRenderingContext2D,data:SalesInvoicePdfData,page:number,pages:number,items:SalesInvoicePdfData["lines"]){
   const kind:InvoiceFormKind=data.invoice.kind.startsWith("purchase")?"purchase":"sale";
   const archived=Boolean(data.importedArchive);
   const config=resolveInvoiceForm(kind,data.template);
   const palette=invoiceColors[config.color];
-  const canvas=document.createElement("canvas");canvas.width=1240;canvas.height=1754;
-  const ctx=canvas.getContext("2d");
-  if(!ctx)throw Error("PDF çizim alanı açılamadı");
   const rect=(x:number,y:number,w:number,h:number,color:string)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h);};
   const text=(value:string,x:number,y:number,size:number,color=ink,weight=400,maxWidth?:number)=>{
     ctx.fillStyle=color;ctx.font=`${weight} ${size}px Arial, sans-serif`;
@@ -79,7 +77,7 @@ function paintPage(data:SalesInvoicePdfData,page:number,pages:number,items:Sales
     right(money(item.line_total),1152,y,17,ink,700);
   });
   if(archived&&!items.length)text("Kaynak cari ekstresinde ürün kalemleri bulunamadı.",90,610,18,subtle);
-  const footY=1535;
+  const footY=1430;
   rect(74,footY,1092,2,line);
   if(page===pages-1){
     if(archived){
@@ -95,12 +93,15 @@ function paintPage(data:SalesInvoicePdfData,page:number,pages:number,items:Sales
       text("GENEL TOPLAM",719,footY+138,21,"#ffffff",700);
     }
     right(money(data.invoice.grand_total),1151,footY+138,23,"#ffffff",800);
+    text("Bu Listeden Önceki Bakiye",695,footY+193,18,ink,700);
+    right(data.invoice.party_previous_balance==null?"—":money(data.invoice.party_previous_balance),1152,footY+193,20,ink,700);
+    text("Toplam Bakiye",695,footY+225,18,ink,700);
+    right(data.invoice.party_invoice_balance==null?"—":money(data.invoice.party_invoice_balance),1152,footY+225,20,ink,700);
   }else text("Kalemler sonraki sayfada devam ediyor.",78,footY+44,19,subtle);
   if(config.footerNote)text(config.footerNote,75,1683,15,subtle,400,1070);
   rect(74,1706,1092,2,line);
   text(archived?"Arşiv kaydı — cari ekstre kaynaklıdır; resmî fatura yerine geçmez.":"Dahili ön muhasebe belgesi — GİB e-Fatura / e-Arşiv yerine geçmez.",75,1734,15,subtle);
   right(`${page+1} / ${pages}`,1152,1734,15,subtle);
-  return canvas;
 }
 
 
@@ -215,16 +216,21 @@ export async function renderDukkanInvoicePdf(data:SalesInvoicePdfData){
   const pageSize=config.paperSize==="a5"?[148,210] as const:[210,297] as const;
   const classic=kind==="sale"&&config.layout==="classic";
   const logo=classic&&isCaliskanGroup(data.invoice.store_name)?await loadB2BPrintLogo():null;
-  const perPage=classic?CLASSIC_SALES_LINES_PER_PAGE:16;
+  const perPage=classic?CLASSIC_SALES_LINES_PER_PAGE:kind==="sale"?14:16;
   const pages=Math.max(1,Math.ceil(data.lines.length/perPage));
-  const pdf=new jsPDF({orientation:"portrait",unit:"mm",format:config.paperSize,compress:true});
+  const pdf=new jsPDF({orientation:"portrait",unit:"mm",format:config.paperSize,compress:true,putOnlyUsedFonts:true});
+  if(kind==="sale")await registerInvoiceFonts(pdf);
   for(let page=0;page<pages;page++){
     if(page)pdf.addPage();
     const items=data.lines.slice(page*perPage,(page+1)*perPage);
-    const canvas=kind==="purchase"?paintPlainPurchasePage(data,page,pages,items):
-      classic?paintClassicSalesPage(data,page,pages,items,logo):paintPage(data,page,pages,items);
-    if(classic)pdf.addImage(canvas.toDataURL("image/png"),"PNG",0,0,pageSize[0],pageSize[1],undefined,"FAST");
-    else pdf.addImage(canvas.toDataURL("image/jpeg",0.9),"JPEG",0,0,pageSize[0],pageSize[1],undefined,"FAST");
+    if(kind==="sale"){
+      const ctx=vectorInvoiceContext(pdf);
+      if(classic)drawClassicSalesPage(ctx,data,page,pages,items,logo);
+      else drawModernSalesPage(ctx,data,page,pages,items);
+    }else{
+      const canvas=paintPlainPurchasePage(data,page,pages,items);
+      pdf.addImage(canvas.toDataURL("image/jpeg",0.9),"JPEG",0,0,pageSize[0],pageSize[1],undefined,"FAST");
+    }
   }
   return pdf;
 }

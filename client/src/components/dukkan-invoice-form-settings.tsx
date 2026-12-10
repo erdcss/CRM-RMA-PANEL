@@ -94,7 +94,7 @@ export function DukkanInvoiceFormSettings({base,storeId,storeName,canEdit}:Props
         party_name:kind==="sale"?"ÖRNEK MÜŞTERİ":"ÖRNEK TEDARİKÇİ",
         party_tax_number:"1111111111",party_phone:"0500 000 00 00",
         store_name:storeName||"ÖRNEK MAĞAZA",
-        subtotal,tax_total:tax,grand_total:subtotal+tax,party_balance:subtotal+tax,
+        subtotal,tax_total:tax,grand_total:subtotal+tax,party_balance:subtotal+tax+780,party_previous_balance:780,party_invoice_balance:subtotal+tax+780,
       },
       lines:[
         {id:1,sku:"ORNEK-001",product_name:"Örnek Ürün",unit:"adet",

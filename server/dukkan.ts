@@ -403,6 +403,36 @@ async function seedRequestedGintThermos(db: NonNullable<typeof pool>) {
 }
 
 let schemaPromise: Promise<void> | undefined;
+// Invoice-time balances, not today's balance minus the invoice. The document
+// date controls chronology; a posted invoice retains its original timestamp
+// even when a revision recreates its accounting entry. Payment entries retain
+// their own timestamps. All rows are restricted to the same store and party.
+async function invoicePrintBalances(db:Awaited<ReturnType<typeof ready>>,sid:number,partyId:number|string,invoiceId:number|null,archiveId:number|null){
+ const result=await db.query([
+  "WITH movements AS (",
+  "SELECT e.id,e.debit-e.credit AS delta,e.invoice_id,e.payment_id,legacy.id AS archive_id,",
+  "COALESCE(legacy.document_date,i.issued_at,p.paid_on,o.opened_on,e.created_at::date) AS document_date,",
+  "CASE WHEN i.id IS NOT NULL AND e.payment_id IS NULL AND (",
+  "(i.kind IN ('sale','purchase_return') AND e.credit=0) OR (i.kind IN ('purchase','sale_return') AND e.debit=0))",
+  "THEN i.created_at ELSE e.created_at END AS event_at,",
+  "CASE WHEN i.id IS NOT NULL AND e.payment_id IS NULL AND (",
+  "(i.kind IN ('sale','purchase_return') AND e.credit=0 AND e.debit=i.grand_total) OR",
+  "(i.kind IN ('purchase','sale_return') AND e.debit=0 AND e.credit=i.grand_total)) THEN TRUE ELSE FALSE END AS posting",
+  "FROM dukkan_cari_entries e",
+  "LEFT JOIN dukkan_invoices i ON i.id=e.invoice_id AND i.store_id=e.store_id AND i.party_id=e.party_id",
+  "LEFT JOIN dukkan_payments p ON p.id=e.payment_id AND p.store_id=e.store_id AND p.party_id=e.party_id",
+  "LEFT JOIN dukkan_cari_openings o ON o.entry_id=e.id AND o.store_id=e.store_id AND o.party_id=e.party_id",
+  "LEFT JOIN dukkan_cari_import_entries legacy ON legacy.entry_id=e.id AND legacy.store_id=e.store_id AND legacy.party_id=e.party_id",
+  "WHERE e.store_id=$1 AND e.party_id=$2",
+  "), running AS (SELECT *,SUM(delta) OVER (ORDER BY document_date,event_at,id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS after_balance FROM movements)",
+  "SELECT after_balance-delta AS before_balance,after_balance FROM running",
+  "WHERE ($3::bigint IS NOT NULL AND invoice_id=$3 AND posting) OR ($4::bigint IS NOT NULL AND archive_id=$4)"
+ ].join(" "),[sid,partyId,invoiceId,archiveId]);
+ // A missing or ambiguous link must not expose an invented financial value.
+ const row=result.rows.length===1?result.rows[0]:null;
+ return {party_previous_balance:row?.before_balance??null,party_invoice_balance:row?.after_balance??null};
+}
+
 async function ready() {
   if (!pool) throw Object.assign(new Error("PostgreSQL bağlantısı gerekli"), { status: 503 });
   if (!schemaPromise) schemaPromise = pool.query(SCHEMA)
@@ -2082,8 +2112,9 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     ):null;
     res.setHeader("Cache-Control","private,no-store");
     res.setHeader("X-Content-Type-Options","nosniff");
+    const invoiceBalances=canSeeBalance&&type==="sale"?await invoicePrintBalances(db,sid,document.party_id,null,importId):{};
     res.json({
-      invoice:{...document,party_balance:balance?.rows[0]?.total??null},
+      invoice:{...document,party_balance:balance?.rows[0]?.total??null,...invoiceBalances},
       lines:archiveLines,
       template:resolveInvoiceFormForStore(type,template.rows[0]?.settings,document.store_name),
       importedArchive:true,officialInvoice:false,
@@ -2205,7 +2236,8 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       "WHERE store_id=$1 AND party_id=$2",
       [sid,doc.party_id],
     ):null;
-    res.json({invoice:{...doc,party_balance:balance?.rows[0]?.total??null},lines:lines.rows,
+    const invoiceBalances=canShowBalance&&!purchaseDocument?await invoicePrintBalances(db,sid,doc.party_id,invoiceId,null):{};
+    res.json({invoice:{...doc,party_balance:balance?.rows[0]?.total??null,...invoiceBalances},lines:lines.rows,
       template:resolveInvoiceFormForStore(templateKind,templateRows.rows[0]?.settings,doc.store_name),
       officialInvoice:false,
       disclaimer:"Dahili ön muhasebe belgesidir; GİB e-Fatura veya e-Arşiv yerine geçmez."});
