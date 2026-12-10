@@ -1,6 +1,7 @@
 import type {Pool,PoolClient} from "pg";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
+import {syncDukkanToB2B} from "./dukkan-b2b-sync";
 
 export const SALES_DRAFT_SCHEMA_SQL=`
  CREATE TABLE IF NOT EXISTS dukkan_sales_drafts(
@@ -146,12 +147,83 @@ export async function seedRequestedSalesDraft(db:Pool){
 }
 
 const requestedPurchaseRows:Array<[string,number,number,string]>=[["DINGILG RD-6005 SAÇ SAKAL TRAŞ MAKİNESİ",71,375,"RD-6005"],["DINGILG RD-609X SAÇ SAKAL TRAŞ MAKİNESİ",72,260,"RD-609X"],["DINGILG RD-6050 SAÇ SAKAL TRAŞ MAKİNESİ",63,350,"RD-6050"],["MR-128 TRAŞ MAKİNASI",68,365,"MR-128"],["DINGILG RD-6050X SAÇ SAKAL TRAŞ MAKİNESİ",4,450,"RD-6050X"],["MR. TRIMMER MRS-720 EPİLASYON CİHAZI",3,650,"MRS-720"],["MR. TRIMMER MR-6700 SAÇ SAKAL TRAŞ MAKİNESİ",19,650,"MR-6700"],["MR. TRIMMER MR-7700 SAÇ SAKAL TRAŞ MAKİNASI",4,650,"MR-7700"],["MR. TRIMMER MR-6600 SAÇ SAKAL TRAŞ MAKİNESİ",2,650,"MR-6600"],["MR. TRIMMER MR-7800 SAÇ SAKAL TRAŞ MAKİNESİ",4,650,"MR-7800"],["MR. TRIMMER MR-6800 SAÇ SAKAL TRAŞ MAKİNESİ",6,650,"MR-6800"],["MR. TRIMMER MR-4800 SAÇ SAKAL TRAŞ MAKİNESİ",3,650,"MR-4800"],["MR. TRIMMER MR-6900 ROYAL TRAŞ MAKİNASI",33,650,"MR-6900"],["MR. TRIMMER MR-7900 SAÇ SAKAL TRAŞ MAKİNESİ",3,650,"MR-7900"],["RAKS NORDA SAÇ KURUTMA",14,500,""],["Baharat öğütücü (el yazısı)",72,230,""]];
+
+/** Owner-requested one-time catalog repair for the existing Aslan purchase draft.
+ * Products and draft links commit together; no stock or ledger postings. */
+async function completeAslanPurchaseProducts(c:PoolClient,prior:any){
+ const batchKey="aslan-purchase-20261209-products-v1";
+ const sid=Number(prior.store_id);
+ if(prior.id!=="a465f127-329e-4cee-a865-9362ec99503d")throw Error("Aslan taslak kimliği doğrulanamadı.");
+ const store=(await c.query("SELECT name FROM dukkan_stores WHERE id=$1",[sid])).rows[0];
+ const party=(await c.query("SELECT name,type FROM dukkan_parties WHERE store_id=$1 AND id=$2",[sid,prior.party_id])).rows[0];
+ if(normalize(store?.name)!=="caliskan group"||!["supplier","both"].includes(party?.type)||!(" "+normalize(party?.name)+" ").includes(" imam aslan "))throw Error("Aslan mağaza veya cari doğrulanamadı.");
+ await c.query("CREATE TABLE IF NOT EXISTS dukkan_requested_product_batches(store_id BIGINT NOT NULL REFERENCES dukkan_stores(id),batch_key TEXT NOT NULL,inserted_count INT NOT NULL,updated_count INT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(store_id,batch_key))");
+ const done=(await c.query("SELECT inserted_count,updated_count FROM dukkan_requested_product_batches WHERE store_id=$1 AND batch_key=$2",[sid,batchKey])).rows[0];
+ if(done)return {result:"products_already_completed",id:prior.id,inserted:Number(done.inserted_count),updated:Number(done.updated_count),status:prior.status,total:prior.grand_total,matched:prior.lines.filter((l:any)=>l.productId!==null).length};
+ if(prior.status!=="draft"||prior.kind!=="purchase"||String(prior.date_text)!=="2026-12-09"||!Array.isArray(prior.lines)||prior.lines.length!==16||Number(prior.grand_total)!==167625)throw Error("Aslan taslağı değişmiş; ürün işlemi uygulanmadı.");
+ if(!requestedPurchaseRows.every(([label,quantity,unitPrice],i)=>normalize(prior.lines[i].sourceLabel)===normalize(label)&&Number(prior.lines[i].quantity)===quantity&&Number(prior.lines[i].unitPrice)===unitPrice&&Number(prior.lines[i].taxRate)===0))throw Error("Aslan taslak satırları kaynak belgeyle uyuşmuyor.");
+ const all=(await c.query("SELECT * FROM dukkan_products WHERE store_id=$1 ORDER BY id FOR UPDATE",[sid])).rows;
+ const compact=(v:unknown)=>normalize(v).replace(/ /g,"");
+ const occupied=new Set(all.flatMap(p=>[compact(p.sku),compact(p.b2b_source_sku)]).filter(Boolean));
+ const active=(p:any)=>!p.deleted_at&&!p.archived_at;
+ const models=(p:any,model:string)=>{
+  const token=compact(model), name=normalize(p.name), words=name.split(" ");
+  return [p.sku,p.b2b_source_sku].some(v=>compact(v)===token)||words.some((w:string,i:number)=>w===token||w+(words[i+1]||"")===token);
+ };
+ const matches=(p:any,label:string,model:string)=>{
+  if(model)return models(p,model)||normalize(p.name)===normalize(label);
+  if(label.startsWith("RAKS"))return /(^| )raks norda( |$)/.test(normalize(p.name))||compact(p.sku)==="raksnorda";
+  return ["baharat ogutucu","baharat ogutucusu","baharat ogutme makinesi"].includes(normalize(p.name));
+ };
+ let inserted=0,updated=0;
+ const used=new Set<string>(),linkedLines:any[]=[],report:any[]=[];
+ for(let i=0;i<requestedPurchaseRows.length;i++){
+  const [label,quantity,unitPrice,model]=requestedPurchaseRows[i], old=prior.lines[i];
+  const candidates=all.filter(p=>matches(p,label,model));
+  const live=candidates.filter(active);
+  const selected=live.find(p=>String(p.id)===String(old.productId));
+  const exact=live.filter(p=>normalize(p.name)===normalize(label));
+  const skuExact=model?live.filter(p=>[p.sku,p.b2b_source_sku].some(v=>compact(v)===compact(model))):[];
+  let product=selected||(live.length===1?live[0]:exact.length===1?exact[0]:skuExact.length===1?skuExact[0]:null);
+  if(!product&&candidates.length)throw Error("Ürün eşleşmesi belirsiz veya arşivde: "+label+" / "+candidates.map(p=>p.id+":"+p.name).join("; "));
+  if(old.productId!=null&&!product)throw Error("Mevcut taslak ürün bağlantısı doğrulanamadı: "+label);
+  const salePrice=money(unitPrice*1.30);
+  if(product){
+   if(used.has(String(product.id)))throw Error("Aynı ürün iki fatura kalemine bağlanamaz: "+label);
+   if(old.productId!=null&&String(old.productId)!==String(product.id))throw Error("Mevcut ürün bağlantısı değiştirilemez: "+label);
+   const saved=await c.query("UPDATE dukkan_products SET purchase_price=$3,sale_price=$4,unit='ADET',category='TRAŞ MAKİNESİ',units_per_box=6,min_order_qty=1,campaign_price=CASE WHEN campaign_price>=$4 THEN NULL ELSE campaign_price END WHERE store_id=$1 AND id=$2 AND deleted_at IS NULL AND archived_at IS NULL RETURNING *",[sid,product.id,unitPrice,salePrice]);
+   if(saved.rows.length!==1)throw Error("Ürün güncellenemedi: "+label);
+   product=await syncDukkanToB2B(c,saved.rows[0]);updated++;
+  }else{
+   const brand=label.startsWith("DINGILG")?"DINGILG":label.startsWith("MR. TRIMMER")?"MR. TRIMMER":label.startsWith("RAKS")?"RAKS":null;
+   const name=label==="Baharat öğütücü (el yazısı)"?"BAHARAT ÖĞÜTÜCÜ":label;
+   const baseSku=model|| (label.startsWith("RAKS")?"RAKS-NORDA":"ASLAN-BAHARAT-OGUTUCU");
+   let sku=baseSku, suffix=2;
+   while(occupied.has(compact(sku)))sku=baseSku+"-"+suffix++;
+   occupied.add(compact(sku));
+   const saved=await c.query("INSERT INTO dukkan_products(store_id,name,sku,unit,purchase_price,sale_price,brand,category,units_per_box,min_order_qty,publish_b2b,images) VALUES($1,$2,$3,'ADET',$4,$5,$6,'TRAŞ MAKİNESİ',6,1,FALSE,'[]'::jsonb) RETURNING *",[sid,name,sku,unitPrice,salePrice,brand]);
+   product=await syncDukkanToB2B(c,saved.rows[0]);inserted++;
+  }
+  used.add(String(product.id));
+  linkedLines.push({...old,productId:Number(product.id)});
+  report.push({id:String(product.id),sku:product.sku,model:model||label,price:salePrice});
+ }
+ const totals=draftTotals(linkedLines);
+ if(used.size!==16||totals.grandTotal!==167625||linkedLines.reduce((n,l)=>n+Number(l.quantity),0)!==441)throw Error("Aslan toplam doğrulaması başarısız.");
+ const verified=(await c.query("SELECT id,purchase_price,sale_price,unit,category,units_per_box,min_order_qty FROM dukkan_products WHERE store_id=$1 AND id=ANY($2::bigint[]) AND deleted_at IS NULL AND archived_at IS NULL",[sid,[...used]])).rows;
+ if(verified.length!==16||!linkedLines.every(l=>{const p=verified.find(v=>String(v.id)===String(l.productId));return p&&Number(p.purchase_price)===Number(l.unitPrice)&&Number(p.sale_price)===money(Number(l.unitPrice)*1.30)&&p.unit==="ADET"&&p.category==="TRAŞ MAKİNESİ"&&Number(p.units_per_box)===6&&Number(p.min_order_qty)===1;}))throw Error("Aslan ürün kartı doğrulaması başarısız.");
+ const changed=await c.query("UPDATE dukkan_sales_drafts SET lines=$2::jsonb,revision=revision+1,updated_at=NOW() WHERE id=$1 AND status='draft' AND revision=$3 RETURNING id",[prior.id,JSON.stringify(linkedLines),prior.revision]);
+ if(changed.rows.length!==1)throw Error("Aslan taslağı eşzamanlı değişti.");
+ await c.query("INSERT INTO dukkan_requested_product_batches(store_id,batch_key,inserted_count,updated_count) VALUES($1,$2,$3,$4)",[sid,batchKey,inserted,updated]);
+ return {result:"products_completed",id:prior.id,inserted,updated,matched:16,unmatched:0,total:totals.grandTotal,report};
+}
+
 export async function seedRequestedPurchaseDraft(db:Pool){
  const c=await db.connect();const source="requested-purchase-20261209-aslan-167625";
  try{
   await c.query("BEGIN");await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",[source]);
-  const prior=(await c.query("SELECT id,status,party_id,lines,grand_total FROM dukkan_sales_drafts WHERE source_key=$1",[source])).rows[0];
-  if(prior){await c.query("COMMIT");return {result:"already_saved",id:prior.id,status:prior.status,partyMatched:prior.party_id!==null,matched:prior.lines.filter((l:any)=>l.productId!==null).length,unmatched:prior.lines.filter((l:any)=>l.productId===null).length,total:prior.grand_total};}
+  const prior=(await c.query("SELECT *,document_date::text AS date_text FROM dukkan_sales_drafts WHERE source_key=$1 FOR UPDATE",[source])).rows[0];
+  if(prior){const result=await completeAslanPurchaseProducts(c,prior);await c.query("COMMIT");return result;}
   const stores=(await c.query("SELECT id,name FROM dukkan_stores")).rows.filter(s=>normalize(s.name)==="caliskan group");
   if(stores.length!==1){await c.query("COMMIT");return {result:"store_not_unique",matches:stores.length};}
   const sid=stores[0].id;
