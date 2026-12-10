@@ -46,9 +46,7 @@ export async function exportCariStatement(id:number,mode:"standard"|"detailed"){
  const rows=records.map(r=>{
   const label=[r.invoice_no?"Fatura "+r.invoice_no:r.document_no?"Belge "+r.document_no:"",r.description,r.payment_method==="card"?"Kredi kartı":r.payment_method==="bank"?"Havale/EFT":r.payment_method==="cash"?"Nakit":""].filter(Boolean).join(" · ");
   let row="<tr>"+cell(formatDate(r.document_date||r.created_at))+cell(label)+cell(formatMoney(r.debit))+cell(formatMoney(r.credit))+cell(formatMoney(r.running_balance))+"</tr>";
-  if(mode==="detailed"&&r.invoice_lines?.length)row+='<tr><td colspan="5" class="detail">'+table(["Ürün / Kod","Miktar","Birim fiyat","KDV","Tutar"],r.invoice_lines.map(l=>"<tr>"+cell(l.product_name+(l.sku?" / "+l.sku:""))+cell(String(l.quantity)+" "+l.unit)+cell(l.unit_price==null?"—":formatMoney(l.unit_price))+cell(l.tax_rate==null?"—":"%"+l.tax_rate)+cell(formatMoney(l.line_total))+"</tr>").join(""))+"</td></tr>";
-  else if(mode==="detailed"&&(r.invoice_no||r.invoice_kind))row+='<tr><td colspan="5" class="detail">Kaynak belgede ürün kalemi bulunamadı.</td></tr>';
   return row;
  }).join("");
- await share(mode==="detailed"?"Detaylı cari ekstre":"Standart cari ekstre",company||"Çalışkan Dükkan",name+" · "+records.length+" hareket","<h2>"+e(name)+"</h2><p>Toplam borç: "+e(formatMoney(debit))+" · Toplam alacak: "+e(formatMoney(credit))+" · Bakiye: <b>"+e(formatMoney(balance))+"</b></p>"+table(["Tarih","İşlem / belge","Borç","Alacak","Bakiye"],rows));
+ await share("Standart cari ekstre",company||"Çalışkan Dükkan",name+" · "+records.length+" hareket","<h2>"+e(name)+"</h2><p>Toplam borç: "+e(formatMoney(debit))+" · Toplam alacak: "+e(formatMoney(credit))+" · Bakiye: <b>"+e(formatMoney(balance))+"</b></p>"+table(["Tarih","İşlem / belge","Borç","Alacak","Bakiye"],rows));
 }
