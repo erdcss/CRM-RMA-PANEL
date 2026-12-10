@@ -1,4 +1,5 @@
-import { Switch, Route, useLocation } from "wouter";
+import { Switch, Route, useLocation, useSearch } from "wouter";
+import { WorkspaceTabs } from "@/components/workspace-tabs";
 import {useDukkanTextScaleRuntime} from "@/lib/dukkan-text-scale";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { queryClient } from "./lib/queryClient";
@@ -100,16 +101,22 @@ function isB2BHost() {
   );
 }
 
+function DukkanRoute() {
+  const [path] = useLocation();
+  const search = useSearch();
+  return <Dukkan key={path + "?" + search} />;
+}
+
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Dashboard} />
       <Route path="/pazaryeri" component={AdminMarketplace} />
-      <Route path="/dukkan/urunler/yeni" component={Dukkan} />
+      <Route path="/dukkan/urunler/yeni" component={DukkanRoute} />
       <Route path="/dukkan/urunler/:id">{(params)=><DukkanProductEdit id={params.id}/>}</Route>
       <Route path="/dukkan/cariler/:id">{(params)=><DukkanCariEdit id={params.id}/>}</Route>
       <Route path="/dukkan/faturalar/:id">{(params)=><DukkanSalesInvoiceEdit id={params.id}/>}</Route>
-      <Route path="/dukkan" component={Dukkan} />
+      <Route path="/dukkan" component={DukkanRoute} />
       <Route path="/kayitlar" component={Kayitlar} />
       <Route path="/kayit/:id" component={KayitDetay} />
       <Route path="/istatistikler" component={Istatistikler} />
@@ -173,11 +180,16 @@ function AppContent() {
   return (
     <>
       {isLoading ? null : user && dukkanPath.startsWith("/dukkan") && !["super_admin", "admin"].includes(user.role) ? (
-          /^\/dukkan\/urunler\/\d+$/.test(dukkanPath)
+          <div className="flex h-dvh max-h-dvh min-w-0 flex-col overflow-hidden">
+            <WorkspaceTabs key={user.id + ":dukkan"} userId={user.id} restricted />
+            <div className="flex-1 min-h-0 overflow-auto">
+          {/^\/dukkan\/urunler\/\d+$/.test(dukkanPath)
             ? <DukkanProductEdit id={dukkanPath.split("/").pop()||""}/>
             : /^\/dukkan\/faturalar\/(?:archive-)?\d+$/.test(dukkanPath)
               ? <DukkanSalesInvoiceEdit id={dukkanPath.split("/").pop()||""}/>
-              : <Dukkan />
+              : <DukkanRoute />}
+            </div>
+          </div>
         ) : user && ["super_admin", "admin"].includes(user.role) ? (
           <SidebarProvider defaultOpen={typeof document === "undefined" || !document.cookie.split(";").some(item => item.trim() === "sidebar_state=false")} style={style as React.CSSProperties}>
             <div className="flex h-dvh max-h-dvh w-full overflow-hidden">
@@ -195,6 +207,7 @@ function AppContent() {
                     <ThemeToggle />
                   </div>
                 </header>
+                <WorkspaceTabs key={user.id + ":admin"} userId={user.id} />
                 <div className="flex-1 min-h-0 overflow-hidden">
                   <Router />
                 </div>
