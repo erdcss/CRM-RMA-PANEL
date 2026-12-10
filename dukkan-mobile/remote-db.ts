@@ -140,7 +140,7 @@ export async function report(){
  return {monthly:Array.from(perMonth.values()).sort((a,b)=>b.month.localeCompare(a.month)).slice(0,24)};
 }
 export type SalesDocument={
- invoice:{id:number;invoice_no:string;kind:"sale"|"sale_return"|"purchase"|"purchase_return";party_balance?:string|number|null;issued_at:string;party_name:string;party_tax_number?:string|null;party_phone?:string|null;store_name:string;subtotal:string|number;tax_total:string|number;grand_total:string|number};
+ invoice:{id:number;invoice_no:string;kind:"sale"|"sale_return"|"purchase"|"purchase_return";party_balance?:string|number|null;party_previous_balance?:string|number|null;party_invoice_balance?:string|number|null;issued_at:string;party_name:string;party_tax_number?:string|null;party_phone?:string|null;store_name:string;subtotal:string|number;tax_total:string|number;grand_total:string|number};
  lines:Array<{id:number;quantity:string|number;unit_price:string|number;tax_rate:string|number;line_total:string|number;sku:string;product_name:string;unit:string}>;
  template?:{companyName:string;companyAddress:string;companyPhone:string;companyEmail:string;companyTaxOffice:string;companyTaxNumber:string;documentTitle:string;headerNote:string;footerNote:string;warehouseContact:string;deliveredPackages:string;productHeader:string;quantityHeader:string;unitHeader:string;priceHeader:string;taxHeader:string;amountHeader:string;color:"navy"|"blue"|"emerald"|"charcoal";layout:"classic"|"modern";paperSize:"a4"|"a5";showCompanyDetails:boolean;showPartyPhone:boolean;showPartyTaxNumber:boolean;showProductCode:boolean;showUnitPrice:boolean;showTaxRate:boolean};
  importedArchive?:boolean;
