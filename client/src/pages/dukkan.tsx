@@ -1,3 +1,4 @@
+import {DukkanMoneyInput} from "@/components/dukkan-money-input";
 import {exportDukkanInvoicePdf,renderDukkanInvoicePdf,showDukkanInvoicePrint} from "@/lib/dukkan-invoice-pdf";
 import "@/styles/dukkan-invoice-lines.css";
 import AdminOrders from "@/pages/admin-orders";
@@ -1247,7 +1248,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                   {["sales","purchases"].includes(section)&&f.key==="partyId"?<><span className="mb-1 block text-xs font-semibold">{f.label}</span><DukkanInvoicePicker kind="party" items={parties} value={draft.partyId||""} onChange={v=>put("partyId",v)} disabled={busy}/></>:<label className="block min-w-0"><span className="mb-1 block text-xs font-semibold">{f.label}</span>
                   {f.type==="select"?<select className={inputClass} required={f.required} disabled={section==="sales"&&f.key==="kind"&&Boolean(editingInvoiceId)} value={draft[f.key]||""} onChange={e=>put(f.key,e.target.value)}>
                     <option value="">Seçiniz</option>{f.options?.map(opt=><option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                  </select>:<input className={inputClass} type={f.type||"text"}
+                  </select>:["amount","purchasePrice","salePrice","campaignPrice"].includes(f.key)?<DukkanMoneyInput className={inputClass} required={f.required} value={draft[f.key]??""} onValueChange={v=>put(f.key,v)}/>:<input className={inputClass} type={f.type||"text"}
                      min={f.key==="stock"?"0":undefined}
                      step={f.key==="stock"?"0.001":f.type==="number"?"any":undefined}
                      placeholder={f.key==="stock"?"0":undefined}
@@ -1345,7 +1346,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                     <input aria-label="Miktar" className={inputClass} required min={wholePieceQuantity(l)?"1":"0.001"} step={wholePieceQuantity(l)?"1":"0.001"} inputMode={wholePieceQuantity(l)?"numeric":"decimal"} type="number" value={l.quantity} onChange={e=>updateLine(i,"quantity",e.target.value)} onBlur={e=>updateLine(i,"quantity",normalizeInvoiceQuantity(e.currentTarget.value))}/>
                   </label>
                   <label className="dukkan-line-field"><span className="dukkan-line-label">Birim Fiyatı (TL)</span>
-                    <input aria-label="Birim Fiyatı (TL)" className={inputClass} required min="0" step="0.01" type="number" value={l.unitPrice} onChange={e=>updateLine(i,"unitPrice",e.target.value)}/>
+                    <DukkanMoneyInput aria-label="Birim Fiyatı (TL)" className={inputClass} required min="0" value={l.unitPrice} onValueChange={v=>updateLine(i,"unitPrice",v)}/>
                   </label>
                   <label className="dukkan-line-field"><span className="dukkan-line-label">KDV (%)</span>
                     {section!=="orders"?<select aria-label="KDV (%)" className={inputClass} value={["0","10","20"].includes(String(Number(l.taxRate)))?String(Number(l.taxRate)):l.taxRate} onChange={e=>updateLine(i,"taxRate",e.target.value)}>
