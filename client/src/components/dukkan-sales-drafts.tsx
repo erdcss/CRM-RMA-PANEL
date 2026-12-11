@@ -1,3 +1,4 @@
+import {DukkanMoneyInput} from "@/components/dukkan-money-input";
 import "@/styles/dukkan-invoice-lines.css";
 import {useEffect,useMemo,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
@@ -88,7 +89,7 @@ function DraftEditor({draft,base,storeId,canWrite,canManageProducts,onBack,onSav
    <div className="dukkan-invoice-lines space-y-2">{lines.map((l,i)=><div key={i} className="dukkan-invoice-row">
     <div className="dukkan-line-product"><span className="dukkan-line-label">Stoktan ürün seçimi</span><DukkanInvoicePicker kind="product" items={products} value={l.productId} onChange={id=>change(i,{productId:id})} disabled={busy||!canWrite||q.isLoading} storeId={storeId} partyId={party} priceKind={kind} className="dukkan-line-picker" onRefreshProducts={canManageProducts&&canWrite?refreshProducts:undefined}/>{l.sourceLabel&&<p className="mt-1 text-[11px] text-slate-500">Kaynak: {l.sourceLabel}</p>}{kind==="sale"&&<DukkanInvoiceStockWarning warning={warnings.get(l.productId)}/>}</div>
     <label className="dukkan-line-field"><span className="dukkan-line-label">Miktar</span><input type="number" step="0.001" min="0.001" className={field+" mt-1"} value={l.quantity} onChange={e=>change(i,{quantity:e.target.value})} disabled={busy||!canWrite}/></label>
-    <label className="dukkan-line-field"><span className="dukkan-line-label">Birim fiyat (TL)</span><input type="number" step="0.01" min="0" className={field+" mt-1"} value={l.unitPrice} onChange={e=>change(i,{unitPrice:e.target.value})} disabled={busy||!canWrite}/></label>
+    <label className="dukkan-line-field"><span className="dukkan-line-label">Birim fiyat (TL)</span><DukkanMoneyInput min="0" className={field+" mt-1"} value={l.unitPrice} onValueChange={v=>change(i,{unitPrice:v})} disabled={busy||!canWrite}/></label>
     <label className="dukkan-line-field"><span className="dukkan-line-label">KDV (%)</span><select className={field+" mt-1"} value={l.taxRate} onChange={e=>change(i,{taxRate:e.target.value})} disabled={busy||!canWrite}>{[...new Set(["0","1","10","20",l.taxRate])].map(v=><option key={v} value={v}>%{v}</option>)}</select></label>
     <div className="dukkan-line-total"><span className="dukkan-line-label">Tutar (TL)</span><output className="dukkan-line-total-value">{money(Number(l.quantity)*Number(l.unitPrice)*(1+Number(l.taxRate)/100))}</output></div><div className="dukkan-line-action"><span className="dukkan-line-label">İşlem</span>{canWrite&&<button type="button" disabled={busy} aria-label="Satırı sil" title="Kalemi kaldır" onClick={()=>setLines(v=>v.filter((_,n)=>n!==i))}><Trash2 size={15}/> Kaldır</button>}</div>
    </div>)}</div>
