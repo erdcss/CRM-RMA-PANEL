@@ -67,3 +67,15 @@ test("full two-column catalog keeps new arrivals and older products together onc
   const featuredNew = splitHomepageProducts(input, at).newArrivals;
   assert.ok(featuredNew.every(p => fullCatalog.some(item => item.id === p.id)));
 });
+
+test("older published products return for exactly 24 hours after their newest sale event",()=>{
+ const sold={...product("sold-old",72*3600_000,8),new_arrival_at:new Date(at-2*3600_000).toISOString()};
+ const newProduct=product("new",3*3600_000,5);
+ const old=product("old",72*3600_000,5);
+ assert.deepEqual(splitHomepageProducts([old,newProduct,sold],at).newArrivals.map(p=>p.id),["sold-old","new"]);
+ assert.equal(nextHomepageArrivalExpiry([sold],at),at+22*3600_000);
+ assert.equal(splitHomepageProducts([sold],at+22*3600_000).newArrivals.length,0);
+ assert.equal(splitHomepageProducts([{...sold,new_arrival_at:null}],at).newArrivals.length,0);
+ assert.equal(splitHomepageProducts([{...sold,new_arrival_at:new Date(at+1000).toISOString()}],at).newArrivals.length,0);
+ assert.equal(splitHomepageProducts([{...newProduct,new_arrival_at:sold.created_at}],at).newArrivals.length,1);
+});
