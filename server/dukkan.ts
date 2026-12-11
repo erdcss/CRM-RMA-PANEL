@@ -16,6 +16,7 @@ import type { PoolClient } from "pg";
 import { backfillExistingDukkanProducts, ensureDukkanB2BBridge, importAllB2BToDukkan, syncDukkanToB2B, unpublishDukkanProduct, validateDukkanImages } from "./dukkan-b2b-sync";
 import { notifyMetaCatalogChange } from "./meta-catalog-sync";
 import { dukkanStockTotalsSql, dukkanStockHistorySql } from "./dukkan-stock-ledger";
+import {LOGISTICS_SCHEMA_SQL,freightIdSchema,resolveFreightSelection,registerDukkanLogistics} from "./dukkan-logistics";
 import {resolveShippingParty,hasShippingStreet,resolveFreightContact,resolveShippingRegion} from "./dukkan-shipping-address";
 import {dukkanDailyCariSql,isDailyReportDate} from "./dukkan-daily-reports";
 import {dukkanTodaySql} from "./dukkan-today-activity";
@@ -72,6 +73,7 @@ const SCHEMA = [
   "CREATE UNIQUE INDEX IF NOT EXISTS dukkan_products_barcode_unique ON dukkan_products(store_id,barcode) WHERE barcode IS NOT NULL",
   "CREATE TABLE IF NOT EXISTS dukkan_invoices (id BIGSERIAL PRIMARY KEY, store_id BIGINT NOT NULL REFERENCES dukkan_stores(id), party_id BIGINT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('sale','purchase','sale_return','purchase_return')), invoice_no TEXT NOT NULL, issued_at DATE NOT NULL DEFAULT CURRENT_DATE, subtotal NUMERIC(18,2) NOT NULL, tax_total NUMERIC(18,2) NOT NULL, grand_total NUMERIC(18,2) NOT NULL, status TEXT NOT NULL DEFAULT 'posted', request_key UUID NOT NULL, created_by INTEGER NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), FOREIGN KEY(store_id,party_id) REFERENCES dukkan_parties(store_id,id), UNIQUE(store_id,kind,invoice_no), UNIQUE(store_id,request_key))",
   SALES_DRAFT_SCHEMA_SQL,
+  LOGISTICS_SCHEMA_SQL,
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS source_document_no TEXT",
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS b2b_order_id TEXT",
   "CREATE UNIQUE INDEX IF NOT EXISTS dukkan_invoice_b2b_order_unique ON dukkan_invoices(b2b_order_id) WHERE b2b_order_id IS NOT NULL",
@@ -521,7 +523,7 @@ const qty = z.coerce.number().finite().positive().max(999999999).refine(threeDec
 const string = z.string().trim().min(1).max(200);
 const money = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const lineSchema = z.object({ productId: id, quantity: qty, unitPrice: z.coerce.number().finite().min(0).max(999999999).refine(twoDecimals), taxRate: z.coerce.number().min(0).max(100).default(20) });
-const docSchema = z.object({ sourceDocumentSha256:z.string().regex(/^[a-f0-9]{64}$/).optional(), sourceDocumentNumber:z.string().trim().min(1).max(80).optional(), expectedTotal:z.number().finite().positive().max(999999999).refine(twoDecimals).optional(), partyId: id, kind: z.enum(["sale", "purchase", "sale_return", "purchase_return"]), number: z.string().optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(), requestKey: z.string().uuid(), shippingType: z.string().trim().max(80).optional(), packageCount:z.number().int().positive().max(999999).nullable().optional(), lines: z.array(lineSchema).min(1).max(200) });
+const docSchema = z.object({ sourceDocumentSha256:z.string().regex(/^[a-f0-9]{64}$/).optional(), sourceDocumentNumber:z.string().trim().min(1).max(80).optional(), expectedTotal:z.number().finite().positive().max(999999999).refine(twoDecimals).optional(), partyId: id, kind: z.enum(["sale", "purchase", "sale_return", "purchase_return"]), number: z.string().optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(), requestKey: z.string().uuid(), shippingType: z.string().trim().max(80).optional(), packageCount:z.number().int().positive().max(999999).nullable().optional(), freightCompanyId:freightIdSchema, lines: z.array(lineSchema).min(1).max(200) });
 const salesEditSchema = docSchema.omit({requestKey:true}).extend({expectedRevision:z.coerce.number().int().nonnegative()});
 const deleteInvoiceSchema = z.object({expectedRevision:z.coerce.number().int().nonnegative()});
 const archivedSalesLineSchema=z.object({
@@ -621,6 +623,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     }).catch(next);
   });
 
+  registerDukkanLogistics(app,{ready,safe,store,manager});
   if(mail)registerDukkanMailRoutes(app,{ready,safe,store,user,accountant,manager,mail,balances:invoicePrintBalances});
   if(pool) registerDukkanImageRecovery(app,pool);
 
@@ -2215,7 +2218,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const sid=store(req),invoiceId=id.parse(req.params.invoiceId);
     const db=await ready();
     const invoice=await db.query(
-      "SELECT i.id,i.store_id,i.party_id,i.invoice_no,i.kind,i.issued_at,i.issued_time,i.subtotal,i.tax_total,i.grand_total,i.status,i.revision,i.shipping_type,i.package_count,i.b2b_order_id,i.source_document_no,p.name AS party_name,p.tax_number AS party_tax_number,p.phone AS party_phone,s.name AS store_name FROM dukkan_invoices i JOIN dukkan_parties p ON p.id=i.party_id AND p.store_id=i.store_id JOIN dukkan_stores s ON s.id=i.store_id WHERE i.id=$1 AND i.store_id=$2 AND i.status='posted'",
+      "SELECT i.id,i.store_id,i.party_id,i.invoice_no,i.kind,i.issued_at,i.issued_time,i.subtotal,i.tax_total,i.grand_total,i.status,i.revision,i.shipping_type,i.package_count,i.freight_company_id,i.freight_snapshot,i.b2b_order_id,i.source_document_no,p.name AS party_name,p.tax_number AS party_tax_number,p.phone AS party_phone,s.name AS store_name FROM dukkan_invoices i JOIN dukkan_parties p ON p.id=i.party_id AND p.store_id=i.store_id JOIN dukkan_stores s ON s.id=i.store_id WHERE i.id=$1 AND i.store_id=$2 AND i.status='posted'",
       [invoiceId,sid]
     );
     if(!invoice.rowCount)return res.status(404).json({error:"Bu mağazada fatura bulunamadı"});
@@ -2256,7 +2259,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   }));
   app.get("/api/dukkan/stores/:storeId/invoices/:invoiceId/shipping-label",safe(async(req,res)=>{
     const sid=store(req),invoiceId=id.parse(req.params.invoiceId),db=await ready();
-    const result=await db.query("SELECT i.invoice_no,i.kind,i.shipping_type,i.package_count,i.party_id,s.name AS store_name,p.name AS party_name,p.address,p.district,p.city,p.phone,p.mobile_number,p.phone_secondary,p.contact_primary,o.user_id AS order_user_id,o.shipping_method,o.shipping_address,o.shipping_details,o.billing_details FROM dukkan_invoices i JOIN dukkan_stores s ON s.id=i.store_id JOIN dukkan_parties p ON p.store_id=i.store_id AND p.id=i.party_id LEFT JOIN b2b_orders o ON o.id::text=i.b2b_order_id WHERE i.store_id=$1 AND i.id=$2 AND i.status='posted'",[sid,invoiceId]);
+    const result=await db.query("SELECT i.invoice_no,i.kind,i.shipping_type,i.package_count,i.freight_snapshot,i.party_id,s.name AS store_name,p.name AS party_name,p.address,p.district,p.city,p.phone,p.mobile_number,p.phone_secondary,p.contact_primary,o.user_id AS order_user_id,o.shipping_method,o.shipping_address,o.shipping_details,o.billing_details FROM dukkan_invoices i JOIN dukkan_stores s ON s.id=i.store_id JOIN dukkan_parties p ON p.store_id=i.store_id AND p.id=i.party_id LEFT JOIN b2b_orders o ON o.id::text=i.b2b_order_id WHERE i.store_id=$1 AND i.id=$2 AND i.status='posted'",[sid,invoiceId]);
     if(!result.rowCount)return res.status(404).json({error:"Fatura bulunamadı."});
     const doc=result.rows[0];
     if(["purchase","purchase_return"].includes(doc.kind))accountant(res);
@@ -2302,7 +2305,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const sid=store(req),invoiceId=id.parse(req.params.invoiceId);
     const result=await transaction(c=>reviseDukkanSalesInvoice(c,{
       storeId:sid,invoiceId,actorId:user(res),action:"edit",expectedRevision:p.expectedRevision,
-      payload:{partyId:p.partyId,date:p.date,time:p.time,kind:p.kind,lines:p.lines,shippingType:p.shippingType,packageCount:p.packageCount}
+      payload:{partyId:p.partyId,date:p.date,time:p.time,kind:p.kind,lines:p.lines,shippingType:p.shippingType,packageCount:p.packageCount,freightCompanyId:p.freightCompanyId}
     }));
     res.json(result);
   }));
@@ -2403,7 +2406,8 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       const taxTotal=money(lines.reduce((s,l)=>s+l.vat,0));
       const grandTotal=money(subtotal+taxTotal);
       if(imported&&Math.round(grandTotal*100)!==Math.round(p.expectedTotal!*100))throw Object.assign(new Error("Fiş toplamı ile hesaplanan satış toplamı eşleşmiyor."),{status:422});
-      const inserted=await c.query("INSERT INTO dukkan_invoices(store_id,party_id,kind,invoice_no,issued_at,subtotal,tax_total,grand_total,request_key,created_by,shipping_type,source_document_no,issued_time,package_count) VALUES($1,$2,$3,nextval('dukkan_invoice_number_seq')::text,COALESCE($4::date,CASE WHEN $3 IN ('purchase','purchase_return') THEN (NOW() AT TIME ZONE 'Europe/Istanbul')::date ELSE CURRENT_DATE END),$5,$6,$7,$8,$9,$10,$11,CASE WHEN $3 IN ('purchase','purchase_return') THEN COALESCE($12::time,CASE WHEN $4::date IS NULL OR $4::date=(NOW() AT TIME ZONE 'Europe/Istanbul')::date THEN date_trunc('minute',NOW() AT TIME ZONE 'Europe/Istanbul')::time END) ELSE NULL END,$13) RETURNING *",[sid,p.partyId,p.kind,p.date||null,subtotal,taxTotal,grandTotal,requestKey,user(res),p.shippingType||null,imported?p.sourceDocumentNumber:null,p.time||null,p.shippingType?p.packageCount??null:null]);
+      const freight=await resolveFreightSelection(c,sid,p.kind,p.shippingType,p.freightCompanyId);
+      const inserted=await c.query("INSERT INTO dukkan_invoices(store_id,party_id,kind,invoice_no,issued_at,subtotal,tax_total,grand_total,request_key,created_by,shipping_type,source_document_no,issued_time,package_count,freight_company_id,freight_snapshot) VALUES($1,$2,$3,nextval('dukkan_invoice_number_seq')::text,COALESCE($4::date,CASE WHEN $3 IN ('purchase','purchase_return') THEN (NOW() AT TIME ZONE 'Europe/Istanbul')::date ELSE CURRENT_DATE END),$5,$6,$7,$8,$9,$10,$11,CASE WHEN $3 IN ('purchase','purchase_return') THEN COALESCE($12::time,CASE WHEN $4::date IS NULL OR $4::date=(NOW() AT TIME ZONE 'Europe/Istanbul')::date THEN date_trunc('minute',NOW() AT TIME ZONE 'Europe/Istanbul')::time END) ELSE NULL END,$13,$14,$15::jsonb) RETURNING *",[sid,p.partyId,p.kind,p.date||null,subtotal,taxTotal,grandTotal,requestKey,user(res),p.shippingType||null,imported?p.sourceDocumentNumber:null,p.time||null,p.shippingType?p.packageCount??null:null,freight.id,JSON.stringify(freight.snapshot)]);
       const doc=inserted.rows[0];
       const sign=(p.kind==="purchase" || p.kind==="sale_return")?1:-1;
       for(const l of lines){
