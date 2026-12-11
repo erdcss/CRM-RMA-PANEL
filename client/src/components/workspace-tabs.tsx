@@ -28,6 +28,7 @@ export function workspaceTabTitle(href: string, restricted: boolean): string | n
   const params = new URLSearchParams(search);
   if (path === "/dukkan") {
     if (params.get("create") === "sale") return "Dükkan · Yeni Satış";
+    if (params.get("create") === "purchase") return "Dükkan · Yeni Alış";
     const tab = params.get("tab") || "overview";
     if (!Object.prototype.hasOwnProperty.call(shopPages, tab)) return null;
     if (tab === "products" && params.get("view") === "categories") return "Dükkan · Kategoriler";
@@ -61,6 +62,7 @@ export function workspaceTabIdentity(href: string): {page:string;store:string} {
     let tab=params.get("tab")||"overview";
     if(tab==="sales-drafts"&&params.get("draftKind")==="purchase")tab="purchase-drafts";
     if(params.get("create")==="sale")return {page:JSON.stringify([path,"new-sale",params.get("b2bOrderId")||""]),store};
+    if(params.get("create")==="purchase")return {page:JSON.stringify([path,"new-purchase"]),store};
     if(tab==="products"&&params.get("view")==="categories")return {page:JSON.stringify([path,tab,"categories"]),store};
     if(tab==="products"&&params.has("category"))return {page:JSON.stringify([path,tab,"category",params.get("category")]),store};
     return {page:JSON.stringify([path,tab]),store};
