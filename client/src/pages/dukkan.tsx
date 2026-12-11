@@ -92,7 +92,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const standaloneSalesCreate=!embeddedProductCreate&&new URLSearchParams(routeSearch).get("create")==="sale";
   const standalonePurchaseCreate=!embeddedProductCreate&&new URLSearchParams(routeSearch).get("create")==="purchase";
   const standaloneInvoiceCreate=standaloneSalesCreate||standalonePurchaseCreate;
-  const newInvoiceFields=()=>standalonePurchaseCreate?{...purchaseInvoiceNow(),kind:"purchase"}:{date:purchaseInvoiceNow().date,kind:"sale"};
+  const newInvoiceFields=():Record<string,string>=>standalonePurchaseCreate?{...purchaseInvoiceNow(),kind:"purchase"}:{date:purchaseInvoiceNow().date,kind:"sale"};
   const b2bInvoiceOrderId=standaloneSalesCreate?new URLSearchParams(routeSearch).get("b2bOrderId")||"":"";
   // A dedicated URL keeps new-product entry separate from the catalog listing.
   const standaloneProductCreate=Boolean(embeddedProductCreate)||routePath.split("?")[0]==="/dukkan/urunler/yeni";
