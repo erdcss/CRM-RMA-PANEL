@@ -88,8 +88,11 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const {data:branding}=useBranding();
   const [routePath,navigate]=useLocation();
   const routeSearch=useSearch();
-  // Dedicated browser tab for creating a sale without showing the sales list.
+  // Dedicated invoice creation routes within the active tab.
   const standaloneSalesCreate=!embeddedProductCreate&&new URLSearchParams(routeSearch).get("create")==="sale";
+  const standalonePurchaseCreate=!embeddedProductCreate&&new URLSearchParams(routeSearch).get("create")==="purchase";
+  const standaloneInvoiceCreate=standaloneSalesCreate||standalonePurchaseCreate;
+  const newInvoiceFields=()=>standalonePurchaseCreate?{...purchaseInvoiceNow(),kind:"purchase"}:{date:purchaseInvoiceNow().date,kind:"sale"};
   const b2bInvoiceOrderId=standaloneSalesCreate?new URLSearchParams(routeSearch).get("b2bOrderId")||"":"";
   // A dedicated URL keeps new-product entry separate from the catalog listing.
   const standaloneProductCreate=Boolean(embeddedProductCreate)||routePath.split("?")[0]==="/dukkan/urunler/yeni";
@@ -119,6 +122,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     const tab=params.get("tab")==="sales-drafts"&&params.get("draftKind")==="purchase"?"purchase-drafts":params.get("tab");
     if(standaloneProductCreate)return "products";
     if(standaloneSalesCreate)return "sales";
+    if(standalonePurchaseCreate)return "purchases";
     try{
       const returning=sessionStorage.getItem("dukkan:return-to-products");
       const previous=JSON.parse(sessionStorage.getItem("dukkan:last-product-list")||"null");
@@ -164,7 +168,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const [editingLoading,setEditingLoading]=useState(false);
   const [banks,setBanks]=useState<Entry[]>([]);
   const [report,setReport]=useState<Entry|null>(null);
-  const [draft,setDraft]=useState<Record<string,string>>(()=>standaloneSalesCreate?{date:purchaseInvoiceNow().date}:{});
+  const [draft,setDraft]=useState<Record<string,string>>(()=>standaloneInvoiceCreate?newInvoiceFields():{});
   const [newProductMarkup,setNewProductMarkup]=useState<DukkanMarkupChoice>(null);
   const [newProductCampaignEnabled,setNewProductCampaignEnabled]=useState(false);
   const [newProductCustomMarkup,setNewProductCustomMarkup]=useState("");
@@ -173,7 +177,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const [exportingCari,setExportingCari]=useState<"debt"|"credit"|"combined-pdf"|null>(null);
-  const [showForm,setShowForm]=useState(()=>standaloneSalesCreate||standaloneProductCreate);
+  const [showForm,setShowForm]=useState(()=>standaloneInvoiceCreate||standaloneProductCreate);
   const [createdInvoiceNumber,setCreatedInvoiceNumber]=useState<string|null>(null);
   const [shippingLabel,setShippingLabel]=useState<{id:string;base:string;mode?:"label"|"freight"}|null>(null);
   const [createdProductName,setCreatedProductName]=useState<string|null>(null);
@@ -214,6 +218,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     if((settingsView==="forms"&&!canManage&&!isSuperAdmin)||(settingsView==="mail"&&!canManage))setSettingsView("general");
   },[section,canAccessSettings,settingsView,canManage,isSuperAdmin]);
   const moduleUrl=(next:Section,shop=storeId,category?:{key:string;name:string}|null,view=false)=>{const params=new URLSearchParams({tab:next,storeId:shop});if(next==="products"){if(view)params.set("view","categories");else if(category){params.set("category",category.key);params.set("categoryName",category.name);}}return "/dukkan?"+params.toString();};
+  const openNewInvoice=(kind:"sale"|"purchase")=>{if(!storeId||!isWriter||kind==="purchase"&&!canAccount||busy)return;navigate("/dukkan?"+new URLSearchParams({tab:kind==="sale"?"sales":"purchases",storeId,create:kind}).toString());};
   const goModule=(next:Section,shop=storeId,category?:{key:string;name:string}|null,view=false)=>{if(embeddedProductCreate)return;const url=moduleUrl(next,shop,category,view);if(window.location.pathname+window.location.search!==url)navigate(url);};
   useEffect(()=>{
     if(!storeId||toolbarStore.current===storeId)return;
@@ -233,12 +238,12 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   useEffect(()=>{
     if(embeddedProductCreate||standaloneProductCreate)return;
     const params=new URLSearchParams(routeSearch),tab=params.get("tab")==="sales-drafts"&&params.get("draftKind")==="purchase"?"purchase-drafts":params.get("tab");
-    const next=standaloneSalesCreate?"sales":SECTIONS.some(s=>s.key===tab)?tab as Section:"overview";
+    const next=standaloneSalesCreate?"sales":standalonePurchaseCreate?"purchases":SECTIONS.some(s=>s.key===tab)?tab as Section:"overview";
     setSection(next);
     if(params.get("storeId"))setStoreId(params.get("storeId")!);
     setShowCategories(next==="products"&&params.get("view")==="categories");
     setSelectedCategory(next==="products"&&params.has("category")?{key:categoryKey(params.get("category")),name:groupedCategoryName(params.get("categoryName")||params.get("category"))||"Kategorisiz"}:null);
-  },[routeSearch,routePath,standaloneProductCreate,standaloneSalesCreate,embeddedProductCreate?.storeId]);
+  },[routeSearch,routePath,standaloneProductCreate,standaloneSalesCreate,standalonePurchaseCreate,embeddedProductCreate?.storeId]);
   useLayoutEffect(()=>{
     if(embeddedProductCreate)return;
     return registerNavigationSnapshot(()=>({storeId,section,productToolbar,cariSearch,cariFilter}));
@@ -340,13 +345,15 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     return()=>{ requestVersion.current++; };
   },[load,refresh]);
   useEffect(()=>{
-    const context=storeId+":"+section+(section==="sales"&&standaloneSalesCreate?":create":"");
+    const creating=(section==="sales"&&standaloneSalesCreate)||(section==="purchases"&&standalonePurchaseCreate);
+    const context=storeId+":"+section+(creating?":create":"");
     // React StrictMode may re-run mount effects: preserve restored filters on the second run.
     if(lastCariContext.current===context)return;
     lastCariContext.current=context;
     setInvoiceSearch("");setInvoiceSearchResult(null);setInvoiceSearchError(null);
-    setDraft(section==="sales"&&standaloneSalesCreate?{date:purchaseInvoiceNow().date}:{});setNewProductMarkup(null);setNewProductCustomMarkup("");setLines([{...NEW_LINE}]);
-    setShowForm((standaloneSalesCreate&&section==="sales")||(standaloneProductCreate&&section==="products"));
+    setDraft(creating?newInvoiceFields():{});setNewProductMarkup(null);setNewProductCustomMarkup("");setLines([{...NEW_LINE}]);
+    setShowForm(creating||(standaloneProductCreate&&section==="products"));
+    setEditingInvoiceId(null);setEditingInvoiceRevision(null);setInvoiceCopySource(null);
     setCreatedInvoiceNumber(null);setCreatedProductName(null);
     setEditingProductId(null);setEditingCatalogId(null);setEditingPartyId(null);
     // Restore the exact customer/supplier filter used before entering a cari card.
@@ -367,7 +374,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     setProductImages([]);setPublishToB2B(false);
     setSavedProductSnapshot(null);setShowProductCopyDialog(false);setCopyProductImages(false);
     setDraggingProductImages(false);productImageDragDepth.current=0;
-  },[section,storeId,standaloneSalesCreate]);
+  },[section,storeId,standaloneSalesCreate,standalonePurchaseCreate]);
   const pendingScroll=useRef<number|null>(null);
   useEffect(()=>{
     if(embeddedProductCreate)return;
@@ -614,7 +621,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
           : base+path+(editingProductId?"/"+editingProductId:editingPartyId?"/"+editingPartyId:"");
       const saved=await api(url,{method:editing?"PATCH":"POST",body:JSON.stringify(body)});
       if(printShipping&&saved.shipping_type&&saved.id)setShippingLabel({id:String(saved.id),base});
-      if(standaloneSalesCreate&&section==="sales")setCreatedInvoiceNumber(String(saved.invoice_no||"Fatura"));
+      if(standaloneInvoiceCreate&&["sales","purchases"].includes(section))setCreatedInvoiceNumber(String(saved.invoice_no||"Fatura"));
       if(embeddedProductCreate&&section==="products"){embeddedProductCreate.onCreated(String(saved.name||draft.name||""));return;}
        if(standaloneProductCreate&&section==="products"){
         setCreatedProductName(String(saved.name||draft.name||"Ürün"));
@@ -903,7 +910,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const invoiceQuantityLabel=Object.entries(invoiceQuantityTotals).map(([unit,q])=>formatProductQuantity(q)+" "+unit).join(" · ")||"0 ADET";
   const total=lines.reduce((sum,l)=>sum+Number(l.quantity||0)*Number(l.unitPrice||0)*(1+Number(section==="orders"?0:l.taxRate||0)/100),0);
   const isCariSection=section==="parties"||section==="suppliers";
-  const invoiceList=(section==="sales"&&!standaloneSalesCreate)||section==="purchases";
+  const invoiceList=["sales","purchases"].includes(section)&&!standaloneInvoiceCreate;
   const searchTerm=invoiceSearch.trim();
   const searchKey=storeId+":"+section+":"+searchTerm;
   const searching=invoiceList&&!!searchTerm;
@@ -1009,7 +1016,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
           {section==="overview"&&<div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
              {([{title:"Yeni Satış",subtitle:"Hızlı fatura oluştur",icon:ReceiptText,key:"sales"},{title:"Ürün Yönetimi",subtitle:"Stok kartlarına eriş",icon:Package,key:"products"},
                {title:"Cari Hesaplar",subtitle:"Tahsilat ve alacaklar",icon:Users,key:"parties"},{title:"Rapor Merkezi",subtitle:"İşletme performansı",icon:BarChart3,key:"reports"}] as const)
-              .filter(item=>!cashier||["sales","parties"].includes(item.key)).map(action=><button key={action.key} onClick={()=>goModule(action.key)}
+              .filter(item=>!cashier||["sales","parties"].includes(item.key)).map(action=><button key={action.key} onClick={()=>action.key==="sales"?openNewInvoice("sale"):goModule(action.key)}
                className="group flex items-center gap-3 rounded-[22px] border border-[#e2eaf5] bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-sky-200 hover:shadow-md">
                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[#e9f3ff] text-[#145595]"><action.icon size={20}/></span>
                <span className="min-w-0 flex-1"><strong className="block text-sm font-bold text-[#102a4a]">{action.title}</strong><span className="mt-0.5 block text-[11px] text-slate-500">{action.subtitle}</span></span>
@@ -1106,16 +1113,16 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
             </div>
           </div>}
           {section==="orders"&&isAdmin&&currentStore&&<div className={softCard+" mb-5"}><AdminOrders storeId={storeId} onInvoiceCreated={()=>{setRefresh(v=>v+1);goModule("sales");}}/></div>}
-          {section==="logistics"||section==="freight"?<DukkanFreightDirectory key={storeId} base={base} canManage={canManage}/>:section==="sales-drafts"||section==="purchase-drafts"?(section==="purchase-drafts"&&(!currentStore||!canAccount)?<div className={softCard} role="alert">Alış taslaklarını görüntüleme yetkiniz yok.</div>:<DukkanSalesDrafts key={storeId+":"+section} kind={section==="purchase-drafts"?"purchase":"sale"} storeId={storeId} canWrite={isWriter} canManageProducts={canManage} refresh={refresh} onNew={()=>{if(section==="purchase-drafts")goModule("purchases");else navigate("/dukkan?tab=sales&storeId="+encodeURIComponent(storeId)+"&create=sale");}} onPosted={()=>{setRefresh(v=>v+1);goModule(section==="purchase-drafts"?"purchases":"sales");}}/>):section==="products"&&showCategories&&!standaloneProductCreate?<DukkanProductCategories key={storeId} canPublishWeb={isAdmin} rows={categoryRows} loading={categoryDataStore!==storeId} onAll={()=>{goModule("products");setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}} onSelect={(key,name)=>{goModule("products",storeId,{key,name});setSelectedProductIds(new Set());setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}}/>:section!=="settings"&&section!=="reports"&&<div className={softCard}>
+          {section==="logistics"||section==="freight"?<DukkanFreightDirectory key={storeId} base={base} canManage={canManage}/>:section==="sales-drafts"||section==="purchase-drafts"?(section==="purchase-drafts"&&(!currentStore||!canAccount)?<div className={softCard} role="alert">Alış taslaklarını görüntüleme yetkiniz yok.</div>:<DukkanSalesDrafts key={storeId+":"+section} kind={section==="purchase-drafts"?"purchase":"sale"} storeId={storeId} canWrite={isWriter} canManageProducts={canManage} refresh={refresh} onNew={()=>openNewInvoice(section==="purchase-drafts"?"purchase":"sale")} onPosted={()=>{setRefresh(v=>v+1);goModule(section==="purchase-drafts"?"purchases":"sales");}}/>):section==="products"&&showCategories&&!standaloneProductCreate?<DukkanProductCategories key={storeId} canPublishWeb={isAdmin} rows={categoryRows} loading={categoryDataStore!==storeId} onAll={()=>{goModule("products");setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}} onSelect={(key,name)=>{goModule("products",storeId,{key,name});setSelectedProductIds(new Set());setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}}/>:section!=="settings"&&section!=="reports"&&<div className={softCard}>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#277ab5]">YÖNETİM MODÜLÜ</span>
                 <h2 className="mt-1 text-xl font-black tracking-tight text-[#122b4f]">
-                  {standaloneProductCreate&&section==="products"?"Yeni Ürün Ekle":standaloneSalesCreate&&section==="sales"?"Yeni Satış Faturası":section==="orders"?"Mağaza Siparişleri":SECTIONS.find(t=>t.key===section)?.label}
+                  {standaloneProductCreate&&section==="products"?"Yeni Ürün Ekle":standaloneSalesCreate&&section==="sales"?"Yeni Satış Faturası":standalonePurchaseCreate&&section==="purchases"?"Yeni Alış Faturası":section==="orders"?"Mağaza Siparişleri":SECTIONS.find(t=>t.key===section)?.label}
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
                   {standaloneProductCreate&&section==="products"?"Yeni ürün kaydı · "+String(currentStore?.name||"Mağaza"):
-                    standaloneSalesCreate&&section==="sales"?"Fatura oluşturma · "+String(currentStore?.name||"Mağaza"):
+                    standaloneInvoiceCreate?"Fatura oluşturma · "+String(currentStore?.name||"Mağaza"):
                     (section==="stock"?products.length:displayed.length)+" kayıt · "+currentStore?.name}
                 </p>
               </div>
@@ -1125,25 +1132,15 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                 className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-[#183c6c] transition hover:bg-slate-50">
                 Ürün Listesine Dön
               </a>}
-              {standaloneSalesCreate&&section==="sales"&&<a
-                href={"/dukkan?tab=sales&storeId="+encodeURIComponent(storeId)} onClick={e=>{e.preventDefault();backOr(()=>navigate(moduleUrl("sales")));}}
-                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-[#183c6c] transition hover:bg-slate-50">
-                Satış Faturalarına Dön
-              </a>}
-              {!standaloneSalesCreate&&section==="sales"&&isWriter&&<a
-                href={"/dukkan?tab=sales&storeId="+encodeURIComponent(storeId)+"&create=sale"}
-                target="_blank" rel="noopener noreferrer"
-                className={buttonClass+" inline-flex items-center justify-center gap-1.5"}
-                aria-label="Yeni satış faturası oluşturma ekranını yeni sekmede aç">
-                <Plus size={15}/> Yeni Satış Faturası
-              </a>}
-              {section==="purchases"&&canAccount&&<button type="button" className={buttonClass} onClick={()=>goModule("purchase-drafts")}><FileText size={15}/> Taslak Alış Faturaları</button>}
-              {section==="products"&&isWriter&&canManage&&!standaloneProductCreate&&
+              {standaloneInvoiceCreate&&["sales","purchases"].includes(section)&&<button type="button" disabled={busy} onClick={()=>{if(!showForm||window.confirm("Kaydedilmemiş fatura bilgileri silinsin mi?"))goModule(section);}} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-[#183c6c] transition hover:bg-slate-50">{section==="sales"?"Satış":"Alış"} Faturalarına Dön</button>}
+               {!standaloneInvoiceCreate&&section==="sales"&&isWriter&&<button type="button" disabled={busy} onClick={()=>openNewInvoice("sale")} className={buttonClass} aria-label="Yeni satış faturası oluştur"><Plus size={15}/> Yeni Satış Faturası</button>}
+               {!standaloneInvoiceCreate&&section==="purchases"&&canAccount&&<div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} onClick={()=>goModule("purchase-drafts")}><FileText size={15}/> Taslak Alış Faturaları</button>{isWriter&&<button type="button" disabled={busy} className={buttonClass} onClick={()=>{if(showForm){setShowForm(false);setDraft({});setLines([{...NEW_LINE}]);}else openNewInvoice("purchase");}}><Plus size={15}/> {showForm?"Formu Kapat":"Yeni Alış Faturası"}</button>}</div>}
+               {section==="products"&&isWriter&&canManage&&!standaloneProductCreate&&
                 <button type="button" className={buttonClass} onClick={()=>
                   navigate("/dukkan/urunler/yeni?storeId="+encodeURIComponent(storeId))}>
                   <Plus size={15}/> Yeni Ürün Ekle
                 </button>}
-              {isWriter&&(!cashier||["sales","orders"].includes(section))&&!["products","overview","reports","stock","sales"].includes(section)&&<button onClick={()=>{
+              {isWriter&&(!cashier||["sales","orders"].includes(section))&&!["products","overview","reports","stock","sales","purchases"].includes(section)&&<button onClick={()=>{
                 if(isCariSection){
                   const route="/dukkan?tab="+section+"&storeId="+encodeURIComponent(storeId);
                   const scroll=document.querySelector<HTMLElement>("[data-dukkan-scroll]")?.scrollTop||0;
@@ -1162,22 +1159,20 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                 setProductImages([]);setPublishToB2B(false);
               }} className={buttonClass}><Plus size={15} className="mr-1 inline"/>{isCariSection?"Yeni Cari":showForm?"Formu Kapat":"Yeni İşlem"}</button>}
             </div>
-            {!standaloneSalesCreate&&isWriter&&(["products","instruments","parties","sales","purchases"] as string[]).includes(section)&&(!cashier||["parties","sales"].includes(section))&&(!["products","stock"].includes(section)||canManage)&&
+            {!standaloneInvoiceCreate&&isWriter&&(["products","instruments","parties","sales","purchases"] as string[]).includes(section)&&(!cashier||["parties","sales"].includes(section))&&(!["products","stock"].includes(section)||canManage)&&
                <div className="mb-4"><DukkanAiDocumentImport key={storeId+section} section={section as AiDocumentDraft["section"]} base={base}
                  parties={parties} products={products} onApply={applyAiDocument} onBalanceSynced={count=>{setNotice(count+" cari hesabın bakiyesi eşitlendi. Düzeltme hareketleri kaydedildi.");setRefresh(v=>v+1);}} onImported={saved=>{if(embeddedProductCreate){embeddedProductCreate.onCreated("");return;}setNotice(saved?(saved.alreadyImported?"Belge daha önce kaydedilmiş. Tekrar işlenmedi. Fatura: ":"Satış fişi seçilen cariye işlendi. Fatura: ")+saved.invoiceNumber:isCariSection?"Cari hareketleri ve fatura kalemleri içe aktarıldı.":"Belgedeki ürünler kaydedildi.");setRefresh(v=>v+1);}}/></div>}
-             {standaloneSalesCreate&&section==="sales"&&!showForm&&createdInvoiceNumber&&<div role="status"
+             {standaloneInvoiceCreate&&["sales","purchases"].includes(section)&&!showForm&&createdInvoiceNumber&&<div role="status"
                className="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 sm:p-7">
                <div className="flex items-center gap-3 text-emerald-800">
                  <CheckCircle2 size={27}/>
-                 <h3 className="text-lg font-extrabold">Satış faturası kaydedildi</h3>
+                 <h3 className="text-lg font-extrabold">{section==="sales"?"Satış":"Alış"} faturası kaydedildi</h3>
                </div>
                <p className="mt-3 text-sm text-emerald-800">Fatura No: <strong>{createdInvoiceNumber}</strong> · Fatura kayıtlarınız merkezi veritabanına işlendi.</p>
                <div className="mt-5 flex flex-wrap gap-3">
-                 <button type="button" onClick={()=>{setCreatedInvoiceNumber(null);setShowForm(true);setDraft({date:purchaseInvoiceNow().date});setLines([{...NEW_LINE}]);}}
+                 <button type="button" onClick={()=>{setCreatedInvoiceNumber(null);setShowForm(true);setDraft(newInvoiceFields());setLines([{...NEW_LINE}]);}}
                    className={buttonClass+" inline-flex items-center gap-2"}><Plus size={16}/> Başka Fatura Oluştur</button>
-                 <a href={"/dukkan?tab=sales&storeId="+encodeURIComponent(storeId)}
-                   className="inline-flex items-center rounded-xl border border-emerald-200 bg-white px-4 py-2 text-sm font-bold text-emerald-900 hover:bg-emerald-100">
-                   Satış Faturalarına Dön</a>
+                 <button type="button" onClick={()=>goModule(section)} className="inline-flex items-center rounded-xl border border-emerald-200 bg-white px-4 py-2 text-sm font-bold text-emerald-900 hover:bg-emerald-100">{section==="sales"?"Satış":"Alış"} Faturalarına Dön</button>
                </div>
              </div>}
              {standaloneProductCreate&&section==="products"&&!showForm&&createdProductName&&<div role="status"
@@ -1243,7 +1238,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
              {section==="sales"&&standaloneSalesCreate&&b2bInvoiceOrderId&&currentStore&&isAdmin&&canReviseInvoice&&<DukkanB2BInvoiceCreate key={storeId+":"+b2bInvoiceOrderId} storeId={storeId} orderId={b2bInvoiceOrderId} onCreated={invoiceId=>{setRefresh(v=>v+1);navigate("/dukkan/faturalar/"+encodeURIComponent(invoiceId)+"?storeId="+encodeURIComponent(storeId)+"&mode=view&from=sales");}}/>}
              {section==="sales"&&b2bInvoiceOrderId&&currentStore&&(!isAdmin||!canReviseInvoice)&&<p role="alert" className="rounded-xl border bg-amber-50 p-3 text-sm text-amber-800">B2B sipariş faturası için yönetici ve muhasebe yetkisi gerekir.</p>}
              {!b2bInvoiceOrderId&&section!=="stock"&&!isCariSection&&showForm&&fields.length>0&&
-               (section!=="products"||(isWriter&&canManage))&&<form id={embeddedProductCreate?"dukkan-inline-product-editor":"dukkan-product-editor"} onSubmit={onSubmit} className="mb-5 scroll-mt-8 rounded-[22px] border border-[#cae3fb] bg-gradient-to-br from-[#f2f8ff] via-white to-white p-5">
+               (section!=="products"||(isWriter&&canManage))&&(!["sales","purchases"].includes(section)||(isWriter&&(section==="sales"||canAccount)))&&<form id={embeddedProductCreate?"dukkan-inline-product-editor":"dukkan-product-editor"} onSubmit={onSubmit} className="mb-5 scroll-mt-8 rounded-[22px] border border-[#cae3fb] bg-gradient-to-br from-[#f2f8ff] via-white to-white p-5">
               <h3 className="mb-4 text-base font-black text-[#122b4f]">
                 {editingCatalogId?"B2B ürün bilgilerini düzenle":editingProductId?"Ürün bilgilerini düzenle":editingPartyId?"Cari hesap bilgilerini düzenle":editingInvoiceId?"Satış faturasını düzenle":invoiceCopySource?"Fatura kopyası oluştur · "+invoiceCopySource:"Yeni kayıt oluştur"}
               </h3>
@@ -1366,7 +1361,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                 </div>
                 <div className="mt-2 flex items-center justify-between gap-3"><button type="button" className="rounded-lg border bg-white px-3 py-2 text-xs font-semibold" disabled={busy||lines.length>=200} onClick={()=>setLines(old=>old.length<200?[...old,{...NEW_LINE}]:old)}>+ Ürün satırı</button><div className="flex flex-wrap items-center justify-end gap-3">{section!=="orders"&&<span className="text-xs font-semibold text-slate-600">Toplam miktar: {invoiceQuantityLabel}</span>}<strong className="text-sm">Toplam: {currency(total)}</strong></div></div>
               </div>}
-              <div className="mt-4 flex flex-wrap justify-end gap-2">{["sales","purchases"].includes(section)&&!editingInvoiceId&&(!draft.kind||draft.kind===(section==="purchases"?"purchase":"sale"))&&(section==="sales"||canAccount)&&<button type="button" disabled={busy} onClick={()=>void saveDraftInvoice()} className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Taslağa Kaydet</button>}{["sales","purchases"].includes(section)&&draft.shippingType&&<button type="submit" data-shipping-print="yes" disabled={busy} className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Kaydet ve Barkod Etiketi Yazdır</button>}<button type="submit" disabled={busy||(section==="products"&&processingProductImages)} className={buttonClass}>{busy?"Kaydediliyor...":editingInvoiceId?"Değişiklikleri Kaydet":"Kaydet ve İşle"}</button></div>
+              <div className="mt-4 flex flex-wrap justify-end gap-2">{standaloneInvoiceCreate&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm("Kaydedilmemiş fatura bilgileri silinsin mi?"))goModule(section);}} className="rounded-xl border bg-white px-4 py-3 text-sm font-bold">Vazgeç</button>}{["sales","purchases"].includes(section)&&!editingInvoiceId&&(!draft.kind||draft.kind===(section==="purchases"?"purchase":"sale"))&&(section==="sales"||canAccount)&&<button type="button" disabled={busy} onClick={()=>void saveDraftInvoice()} className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Taslağa Kaydet</button>}{["sales","purchases"].includes(section)&&draft.shippingType&&<button type="submit" data-shipping-print="yes" disabled={busy} className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-bold text-[#123d70] disabled:opacity-40"><FileText size={17}/> Kaydet ve Barkod Etiketi Yazdır</button>}<button type="submit" disabled={busy||(section==="products"&&processingProductImages)} className={buttonClass}>{busy?"Kaydediliyor...":editingInvoiceId?"Değişiklikleri Kaydet":"Kaydet ve İşle"}</button></div>
             </form>}
             {section==="banks"&&isWriter&&<div className="mb-4 grid gap-3 md:grid-cols-2">
               <form className="rounded-xl border p-3" onSubmit={e=>{e.preventDefault();void submitSpecial("banks",{name:draft.newBank,iban:draft.newIban});}}><h3 className="mb-2 text-sm font-bold">Yeni banka hesabı</h3><input className={inputClass+" mb-2"} placeholder="Banka adı" required value={draft.newBank||""} onChange={e=>put("newBank",e.target.value)}/><input className={inputClass+" mb-2"} placeholder="IBAN (opsiyonel)" value={draft.newIban||""} onChange={e=>put("newIban",e.target.value)}/><button disabled={busy} className={buttonClass}>Banka Ekle</button></form>
@@ -1485,7 +1480,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
               </div>
               {searching&&<span role="status" className="text-xs font-semibold text-slate-500">{searchLoading?"Aranıyor...":searchError?"Arama başarısız":displayed.length+" eşleşen fatura"}</span>}
             </div>}
-            {section!=="stock"&&!(standaloneSalesCreate&&section==="sales")&&!(standaloneProductCreate&&section==="products")&&<div className="overflow-x-auto rounded-2xl border border-[#e8eef7]">
+            {section!=="stock"&&!(standaloneInvoiceCreate&&["sales","purchases"].includes(section))&&!(standaloneProductCreate&&section==="products")&&<div className="overflow-x-auto rounded-2xl border border-[#e8eef7]">
               <table className={"w-full border-collapse text-left text-sm "+(section==="products"?"min-w-[1120px]":isCariSection?"min-w-[1120px]":"min-w-[650px]")}>
                 <thead className="bg-[#f0f5fc] text-xs font-bold text-[#58708d]"><tr>
                   {isCariSection&&isManager&&canAccount&&<th className="w-10 px-2 py-3 text-center">
