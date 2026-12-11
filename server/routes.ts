@@ -25,6 +25,7 @@ import {
 } from "./b2b-timed-campaigns";
 import {CALISKAN_META_PIXEL_ID} from "./b2b-meta-dataset";
 import { registerDukkanRoutes } from "./dukkan";
+import {recentSaleArrivals} from "./b2b-sale-arrivals";
 import {isDukkanSetupCode,validDukkanSetupCode,registerDukkanStaffPasswordRoutes} from "./dukkan-staff-password";
 import {
   completeIyzico3DS,
@@ -3981,9 +3982,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           AND (p.assigned_customer_id IS NULL OR p.assigned_customer_id=$1)
         ORDER BY p.created_at DESC
       `,[viewerId]);
+      const arrivals=await recentSaleArrivals(pool,result.rows.map(row=>row.id));
       return res.json(
         result.rows.map((row) => ({
           ...row,
+          new_arrival_at:arrivals.get(String(row.id))??null,
           price: priceVisible ? row.price : null,
           original_price: priceVisible ? row.original_price : null,
         })),
@@ -4098,8 +4101,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Ürün bulunamadı" });
       }
 
+      const arrivals=await recentSaleArrivals(pool,[result.rows[0].id]);
       return res.json({
         ...result.rows[0],
+        new_arrival_at:arrivals.get(String(result.rows[0].id))??null,
         price: priceVisible ? result.rows[0].price : null,
         original_price: priceVisible ? result.rows[0].original_price : null,
       });
