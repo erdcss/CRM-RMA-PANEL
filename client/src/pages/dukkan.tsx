@@ -172,7 +172,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const [notice,setNotice]=useState("");
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
-  const [exportingCari,setExportingCari]=useState<"debt"|"credit"|null>(null);
+  const [exportingCari,setExportingCari]=useState<"debt"|"credit"|"combined-pdf"|null>(null);
   const [showForm,setShowForm]=useState(()=>standaloneSalesCreate||standaloneProductCreate);
   const [createdInvoiceNumber,setCreatedInvoiceNumber]=useState<string|null>(null);
   const [shippingLabel,setShippingLabel]=useState<{id:string;base:string;mode?:"label"|"freight"}|null>(null);
@@ -848,6 +848,22 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
       setExportingCari(null);
     }
   };
+  const downloadCariPdf=async()=>{
+    if(!storeId||exportingCari)return;
+    setExportingCari("combined-pdf");setError("");
+    try{
+      const response=await fetch(base+"/report/cari-pdf-data",{credentials:"include",cache:"no-store"});
+      if(!response.ok){const body=await response.json().catch(()=>({}));throw Error(body.error||"Cari PDF raporu hazırlanamadı.");}
+      const report=await response.json();
+      const [{renderCariBalanceReport},{registerInvoiceFonts},{loadB2BPrintLogo,isCaliskanGroup}]=await Promise.all([
+        import("@shared/dukkan-cari-balance-pdf"),import("@/lib/dukkan-vector-pdf"),import("@/lib/dukkan-b2b-print-logo")
+      ]);
+      const canvas=isCaliskanGroup(report.storeName)?await loadB2BPrintLogo():null;
+      const logo=canvas?{data:canvas.toDataURL("image/png"),width:canvas.width,height:canvas.height}:undefined;
+      const pdf=await renderCariBalanceReport(report,registerInvoiceFonts,logo);
+      pdf.save("caliskan-dukkan-borclu-ve-alacakli-cariler-"+new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Istanbul"}).format(new Date(report.generatedAt))+".pdf");
+    }catch(error){setError((error as Error).message);}finally{setExportingCari(null);}
+  };
   const updateInstrument=async(row:Entry,status:string)=>{
     setBusy(true);try{await api(base+"/instruments/"+row.id,{method:"PATCH",body:JSON.stringify({status})});setRefresh(n=>n+1);}
     catch(e){setError((e as Error).message);}finally{setBusy(false);}
@@ -1014,9 +1030,9 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                </div>)}
           </div>}
           {!embeddedProductCreate&&section==="overview"&&["owner","manager","accountant"].includes(String(currentStore?.role))&&<DukkanTodayActivity key={storeId} base={base} refresh={refresh}/>}
-          {section==="reports"&&canAccount&&<section className={softCard+" mb-4"} aria-label="Cari hesap Excel raporları">
+          {section==="reports"&&canAccount&&<section className={softCard+" mb-4"} aria-label="Cari hesap bakiye raporları">
             <h2 className="text-lg font-extrabold text-[#142b4e]">Cari Hesap Bakiye Raporları</h2>
-            <p className="mb-4 mt-1 text-sm text-slate-500">Güncel hareketlerden hesaplanan borçlu ve alacaklı carileri ayrı Excel (.xlsx) dosyaları olarak indirin. Sıfır bakiyeliler dahil edilmez.</p>
+            <p className="mb-4 mt-1 text-sm text-slate-500">Güncel hareketlerden hesaplanan borçlu ve alacaklı carileri ayrı Excel (.xlsx) veya birleşik PDF olarak indirin. Sıfır bakiyeliler dahil edilmez.</p>
             <div className="grid gap-3 sm:grid-cols-2">
               {(["debt","credit"] as const).map(kind=>{
                 const matched=parties.filter(p=>kind==="debt"?Number(p.balance)>0:Number(p.balance)<0);
@@ -1032,6 +1048,19 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                   </button>
                 </div>;
               })}
+            </div>
+            <div className="mt-3 rounded-2xl border border-[#d6e5f5] bg-[#f8fbff] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-3"><span className="rounded-xl border border-[#d6e5f5] bg-white p-3 text-[#143e6d]"><FileText size={23}/></span><div>
+                  <h3 className="font-bold text-[#163251]">Borçlu ve Alacaklı Cariler</h3>
+                  <p className="mt-1 text-sm text-slate-500">Tek PDF · Borçlular, alacaklılar ve net bakiye özeti · A4</p>
+                  <p className="mt-2 text-sm font-bold tabular-nums text-[#142b4e]">{parties.filter(p=>Number(p.balance)!==0).length} cari hesap · Net bakiye: {currency(parties.reduce((sum,p)=>sum+Math.round(Number(p.balance||0)*100),0)/100)}</p>
+                </div></div>
+                <button type="button" disabled={exportingCari!==null} onClick={()=>void downloadCariPdf()} className={buttonClass+" w-full sm:w-auto"}>
+                  {exportingCari==="combined-pdf"?<Loader2 size={17} className="animate-spin"/>:<Download size={17}/>}
+                  {exportingCari==="combined-pdf"?"PDF hazırlanıyor...":"PDF İndir"}
+                </button>
+              </div>
             </div>
             <p className="mt-3 text-xs text-slate-500">Excel sütunları: Cari No, Hesap Kodu, Cari Adı, İl, Telefon, Cari Tipi, Vergi No, E-posta, Özel Kod ve Bakiye (TL).</p>
           </section>}
