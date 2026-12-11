@@ -4,11 +4,12 @@ import {useEffect,useMemo,useState} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {useBranding} from "@/hooks/use-branding";
 import {Barcode,Printer,Truck,X,Download} from "lucide-react";
+import {DukkanFreightPicker} from "./dukkan-logistics";
 
 const standard=["Kargo","Ambar","Nakliye"];
 const ADD="__custom__";
 const field="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-[#142b4e] outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100";
-export function DukkanShippingType({base,value,onChange,disabled,packageCount,onPackageCountChange}:{base:string;value:string;onChange:(s:string)=>void;disabled?:boolean;packageCount?:string;onPackageCountChange?:(s:string)=>void}){
+export function DukkanShippingType({base,value,onChange,disabled,packageCount,onPackageCountChange,freightCompanyId,onFreightCompanyChange,freightCompanyName}:{base:string;value:string;onChange:(s:string)=>void;disabled?:boolean;packageCount?:string;onPackageCountChange?:(s:string)=>void;freightCompanyId?:string;onFreightCompanyChange?:(s:string)=>void;freightCompanyName?:string}){
   const [custom,setCustom]=useState(false),[draft,setDraft]=useState(""),[options,setOptions]=useState<string[]>([]);
   useEffect(()=>{let active=true;setOptions([]);fetch(base+"/shipping-types",{credentials:"include",cache:"no-store"}).then(r=>r.ok?r.json():[]).then(r=>{if(active&&Array.isArray(r))setOptions(r.filter(v=>typeof v==="string"&&!standard.includes(v)));}).catch(()=>{});return()=>{active=false;};},[base]);
   const extras=[...new Set([...options,...(value&&!standard.includes(value)?[value]:[])])];
@@ -23,6 +24,7 @@ export function DukkanShippingType({base,value,onChange,disabled,packageCount,on
       </select>
       {custom&&<div className="flex min-w-0 flex-1 flex-wrap gap-2"><input aria-label="Yeni gönderim tipi" maxLength={80} className={field+" flex-1"} placeholder="Özel gönderim tipi" value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")e.preventDefault();}}/><button type="button" disabled={disabled||!draft.trim()||draft.trim()===ADD} className="rounded-xl bg-[#123d70] px-4 py-2 text-sm font-bold text-white disabled:opacity-40" onClick={()=>{const v=draft.trim();setOptions(old=>[...new Set([...old,v])]);onChange(v);setCustom(false);}}>Ekle</button><button type="button" className="text-sm text-slate-600" onClick={()=>setCustom(false)}>Vazgeç</button></div>}
     </div>
+    {value.trim().toLocaleLowerCase("tr-TR")==="ambar"&&onFreightCompanyChange&&<DukkanFreightPicker base={base} value={freightCompanyId||""} savedName={freightCompanyName} onChange={onFreightCompanyChange} disabled={disabled}/>}
     {value&&onPackageCountChange&&<label className="mt-3 block max-w-xs text-xs font-bold">Toplam Koli Miktarı<input type="number" min={1} max={999999} step={1} inputMode="numeric" placeholder="Koli adedi" className={field+" mt-1"} value={packageCount||""} onChange={e=>onPackageCountChange(e.target.value)} disabled={disabled}/></label>}
     <p className="mt-2 text-xs text-slate-500">Gönderim tipi ve koli miktarı faturaya kaydedilir. Barkod etiketi kayıtlı fatura numarasıyla hazırlanır.</p>
   </div>;
