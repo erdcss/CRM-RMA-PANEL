@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {addWorkspaceTab,closeWorkspaceTab,navigateWorkspaceTab,selectWorkspaceTab,MAX_WORKSPACE_TABS,type WorkspaceTabState} from "@shared/workspace-tab-state";
 import { LayoutDashboard, Plus, X } from "lucide-react";
 import { useLocation, useSearch } from "wouter";
 
@@ -88,90 +89,105 @@ export function upsertWorkspaceTab(tabs:string[],href:string):string[]{
   if(next===previous)return tabs;
   return tabs.map((item,i)=>i===index?next:item);
 }
-function readTabs(key: string, restricted: boolean): string[] {
-  try {
-    const saved: unknown = JSON.parse(sessionStorage.getItem(key) || "[]");
-    if (Array.isArray(saved)) return saved.filter((item): item is string =>
-      typeof item === "string" && item.length < 2048 && !!workspaceTabTitle(item, restricted)).reduce<string[]>((list,href)=>upsertWorkspaceTab(list,href),[]);
-  } catch { /* storage unavailable */ }
-  return [];
+function readTabs(key:string,restricted:boolean,active:string,home:string):WorkspaceTabState{
+ const fallback=workspaceTabTitle(active,restricted)?active:home;
+ const valid=(item:unknown):item is string=>typeof item==="string"&&item.length<2048&&!!workspaceTabTitle(item,restricted);
+ try{
+  const saved:unknown=JSON.parse(sessionStorage.getItem(key)||"null");
+  if(Array.isArray(saved)){
+   const tabs=saved.filter(valid).reduce<string[]>((list,href)=>upsertWorkspaceTab(list,href),[]);
+   const activeIndex=findWorkspaceTab(tabs,fallback);
+   return navigateWorkspaceTab({tabs,activeIndex:activeIndex>=0?activeIndex:Math.max(0,tabs.length-1)},fallback);
+  }
+  if(saved&&typeof saved==="object"&&"tabs" in saved&&Array.isArray(saved.tabs)&&"activeIndex" in saved){
+   const entries=saved.tabs.slice(0,MAX_WORKSPACE_TABS);
+   const index=Number(saved.activeIndex);
+   const activeIndex=Number.isInteger(index)?Math.max(0,entries.slice(0,Math.max(0,index)).filter(valid).length):0;
+   const tabs=entries.filter(valid);
+   return navigateWorkspaceTab({tabs,activeIndex:Math.min(activeIndex,Math.max(0,tabs.length-1))},fallback);
+  }
+ }catch{/* storage unavailable */}
+ return {tabs:[fallback],activeIndex:0};
 }
 
-export function WorkspaceTabs({ userId, restricted = false }: { userId: number; restricted?: boolean }) {
-  const [path, navigate] = useLocation();
-  const search = useSearch();
-  const active = path + (search ? "?" + search : "");
-  const storageKey = "caliskan:workspace-tabs:v1:" + userId + ":" + (restricted ? "dukkan" : "admin");
-  const home = restricted ? "/dukkan" : "/";
-  const [tabs, setTabs] = useState<string[]>(() => readTabs(storageKey, restricted));
-  const [menu, setMenu] = useState(false);
-  const dirty = useRef(false);
-  const scroller = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    dirty.current = false;
-    const mark = (event: Event) => {
-      if (event.target instanceof HTMLElement && event.target.closest("form")) dirty.current = true;
-    };
-    document.addEventListener("input", mark, true);
-    document.addEventListener("change", mark, true);
-    return () => { document.removeEventListener("input", mark, true); document.removeEventListener("change", mark, true); };
-  }, [active]);
-  useEffect(() => {
-    if (!workspaceTabTitle(active, restricted)) return;
-    setTabs(previous => upsertWorkspaceTab(previous,active));
-    setMenu(false);
-  }, [active, restricted]);
-  useEffect(() => {
-    try { sessionStorage.setItem(storageKey, JSON.stringify(tabs)); } catch { /* optional storage */ }
-  }, [tabs, storageKey]);
-  useEffect(() => {
-    scroller.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest",inline:"nearest"});
-  }, [active, tabs]);
-  const visible = workspaceTabTitle(active, restricted) ? upsertWorkspaceTab(tabs,active) : tabs;
-  const activeIndex=findWorkspaceTab(visible,active);
-  const canLeave = () => !dirty.current || window.confirm("Kaydedilmemiş değişiklikler kaybolabilir. Sekme değiştirilsin mi?");
-  const open = (href: string) => {
-    const existingIndex=findWorkspaceTab(visible,href);
-    const destination=existingIndex>=0?visible[existingIndex]:href;
-    if (destination === active || (existingIndex>=0&&existingIndex===activeIndex)) { setMenu(false); return; }
-    if (!canLeave()) return;
-    setMenu(false);
-    navigate(destination);
+export function WorkspaceTabs({userId,restricted=false}:{userId:number;restricted?:boolean}){
+ const [path,navigate]=useLocation();
+ const search=useSearch();
+ const active=path+(search?"?"+search:"");
+ const storageKey="caliskan:workspace-tabs:v1:"+userId+":"+(restricted?"dukkan":"admin");
+ const storeId=new URLSearchParams(search).get("storeId");
+ const inShop=restricted||path==="/dukkan"||path.startsWith("/dukkan/");
+ const home=inShop?"/dukkan?tab=overview"+(storeId?"&storeId="+encodeURIComponent(storeId):""):"/";
+ const [model,setModel]=useState<WorkspaceTabState>(()=>readTabs(storageKey,restricted,active,home));
+ const current=useRef(model);
+ const dirty=useRef(false);
+ const scroller=useRef<HTMLDivElement>(null);
+ const commit=(next:WorkspaceTabState)=>{
+  if(next===current.current)return;
+  current.current=next;
+  setModel(next);
+ };
+ useEffect(()=>{
+  dirty.current=false;
+  const mark=(event:Event)=>{
+   if(event.target instanceof HTMLElement&&event.target.closest("form"))dirty.current=true;
   };
-  const close = (href: string) => {
-    const index = visible.indexOf(href);
-    const closingActive=index===activeIndex;
-    if (closingActive && !canLeave()) return;
-    const remaining = visible.filter(item => item !== href);
-    if (closingActive) {
-      const next = remaining[Math.max(0,index-1)] || remaining[0] || home;
-      setTabs(remaining.length ? remaining : [next]);
-      navigate(next);
-    } else setTabs(remaining);
-  };
-  const storeId = new URLSearchParams(search).get("storeId");
-  const shop = (tab: string) => "/dukkan?tab=" + tab + (storeId ? "&storeId=" + encodeURIComponent(storeId) : "");
-  const shortcuts = restricted || path === "/dukkan" || path.startsWith("/dukkan/") ? [shop("overview"),shop("sales"),shop("orders"),shop("parties")] :
-    ["/","/urunler","/siparisler","/stok-durumu","/b2b-musteriler","/dukkan"];
+  document.addEventListener("input",mark,true);
+  document.addEventListener("change",mark,true);
+  return()=>{document.removeEventListener("input",mark,true);document.removeEventListener("change",mark,true);};
+ },[active]);
+ // Route changes from menus, links, save redirects or browser history replace
+ // the active slot. They never append another tab.
+ useLayoutEffect(()=>{
+  if(workspaceTabTitle(active,restricted))commit(navigateWorkspaceTab(current.current,active));
+ },[active,restricted]);
+ useEffect(()=>{
+  try{sessionStorage.setItem(storageKey,JSON.stringify(model));}catch{/* optional storage */}
+ },[model,storageKey]);
+ useEffect(()=>{
+  scroller.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest",inline:"nearest"});
+ },[model.activeIndex,model.tabs]);
+ const visible=model.tabs,activeIndex=model.activeIndex;
+ const canLeave=()=>!dirty.current||window.confirm("Kaydedilmemiş değişiklikler kaybolabilir. Sekme değiştirilsin mi?");
+ const open=(index:number)=>{
+  const previous=current.current;
+  if(index===previous.activeIndex||!canLeave())return;
+  const next=selectWorkspaceTab(previous,index);
+  if(next===previous)return;
+  commit(next);
+  const href=next.tabs[next.activeIndex];
+  if(href!==active)navigate(href);
+ };
+ const newTab=()=>{
+  const previous=current.current;
+  if(previous.tabs.length>=MAX_WORKSPACE_TABS||!canLeave())return;
+  const next=addWorkspaceTab(previous,home);
+  commit(next);
+  if(home!==active)navigate(home);
+ };
+ const close=(index:number)=>{
+  const previous=current.current,closingActive=index===previous.activeIndex;
+  if(closingActive&&!canLeave())return;
+  const next=closeWorkspaceTab(previous,index,home);
+  if(next===previous)return;
+  commit(next);
+  const href=next.tabs[next.activeIndex];
+  if(closingActive&&href!==active)navigate(href);
+ };
   return <div className="relative z-10 shrink-0 border-b border-border bg-muted/60 px-2 pt-1.5 min-w-0" data-testid="workspace-tabs">
     <div className="flex min-w-0 items-center gap-1">
       <div ref={scroller} role="tablist" aria-label="Açık çalışma sekmeleri" className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto">
-        {visible.map((href,index) => <div key={href} className={"group flex h-9 min-w-[112px] max-w-[220px] shrink-0 items-center rounded-t-xl border border-b-0 transition-colors " + (activeIndex===index ? "border-border bg-background text-foreground" : "border-transparent text-muted-foreground hover:bg-background/70")}>
+        {visible.map((href,index) => <div key={index} className={"group flex h-9 min-w-[112px] max-w-[220px] shrink-0 items-center rounded-t-xl border border-b-0 transition-colors " + (activeIndex===index ? "border-border bg-background text-foreground" : "border-transparent text-muted-foreground hover:bg-background/70")}>
           <button type="button" role="tab" aria-selected={activeIndex===index} title={workspaceTabTitle(href,restricted)||href}
-            onClick={()=>open(href)} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+            onClick={()=>open(index)} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
             <LayoutDashboard className="h-3.5 w-3.5 shrink-0"/><span className="truncate">{workspaceTabTitle(href,restricted)}</span>
           </button>
-          <button type="button" aria-label={(workspaceTabTitle(href,restricted)||"Sekme")+" kapat"} onClick={()=>close(href)}
+          <button type="button" aria-label={(workspaceTabTitle(href,restricted)||"Sekme")+" kapat"} onClick={()=>close(index)}
             className="mr-1.5 rounded-full p-1 hover:bg-muted focus-visible:outline focus-visible:outline-ring"><X className="h-3.5 w-3.5"/></button>
         </div>)}
       </div>
-      <button type="button" aria-label="Yeni sekme aç" aria-expanded={menu} onClick={()=>setMenu(value=>!value)}
-        className="mb-1 shrink-0 rounded-full p-2 text-muted-foreground hover:bg-background hover:text-foreground"><Plus className="h-4 w-4"/></button>
+      <button type="button" aria-label="Yeni sekme aç" title={visible.length>=MAX_WORKSPACE_TABS?"En fazla 40 sekme açılabilir":"Yeni sekme aç"} disabled={visible.length>=MAX_WORKSPACE_TABS} onClick={newTab}
+        className="mb-1 shrink-0 rounded-full p-2 text-muted-foreground hover:bg-background hover:text-foreground disabled:opacity-40"><Plus className="h-4 w-4"/></button>
     </div>
-    {menu && <div className="absolute right-2 top-full z-50 min-w-[200px] rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg">
-      {shortcuts.map(href=><button type="button" key={href} onClick={()=>open(href)}
-        className="block w-full rounded-md px-3 py-2 text-left text-xs hover:bg-accent">{workspaceTabTitle(href,restricted)}</button>)}
-      <button type="button" onClick={()=>setMenu(false)} className="block w-full rounded-md px-3 py-2 text-left text-xs text-muted-foreground hover:bg-accent">Kapat</button>
-    </div>}
   </div>;
 }
