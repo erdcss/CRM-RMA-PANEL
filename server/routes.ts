@@ -1456,9 +1456,9 @@ async function sendViaGoogleMail(input: B2BMailMessage): Promise<void> {
   );
 
   if (!response.ok) {
-    const details = await response.text().catch(() => "");
-    console.error("Google Mail send failed:", response.status, details);
-    throw new Error("Tek kullanımlık şifre Google Mail ile gönderilemedi");
+    await response.body?.cancel().catch(()=>{});
+    console.error("Google Mail send failed:", response.status);
+    throw new Error("Google Mail gönderimi başarısız (HTTP "+response.status+").");
   }
 }
 
