@@ -26,6 +26,8 @@ export function resolveShippingParty(doc:Row,saved?:Row){
 
 /** Use the saved carrier contact, never the recipient's personal phone. */
 export function resolveFreightContact(doc:Row){
+ const saved=record(doc.freight_snapshot);
+ if(doc.kind==="sale"&&clean(doc.shipping_type).toLocaleLowerCase("tr-TR")==="ambar"&&clean(saved.name))return {freightName:clean(saved.name).slice(0,100),freightPhone:clean(saved.phone).slice(0,45)};
  const delivery=record(doc.shipping_address),details=record(doc.shipping_details);
  const freight=clean(doc.shipping_method)==="freight"||clean(delivery.method)==="freight";
  if(doc.kind!=="sale"||!freight)return {freightName:"",freightPhone:""};
