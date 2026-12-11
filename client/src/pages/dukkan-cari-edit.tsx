@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import {backOr} from "@/lib/navigation-history";
-import { ArrowLeft, Building2, CheckCircle2, ClipboardList, CreditCard, FileText, Save, ShieldCheck, Truck, Users } from "lucide-react";
+import { ArrowLeft, Building2, CheckCircle2, ClipboardList, CreditCard, FileText, Pencil, Save, ShieldCheck, Truck, Users } from "lucide-react";
 
 type CariType = "customer" | "supplier" | "both";
 type Cari = {
@@ -35,11 +35,18 @@ type Cari = {
     credit: string | number;
     description: string | null;
     created_at: string;
+    document_date?:string;
+    editable?:boolean;
+    edit_token?:string;
+    payment_direction?:string|null;
+    archived_kind?:string|null;
     invoice_ref?:string|null;
     invoice_kind?:string|null;
     invoice_no?:string|null;
   }>;
 };
+type Movement=NonNullable<Cari["recent_movements"]>[number];
+type MovementForm={date:string;description:string;debit:string;credit:string;reason:string};
 type CariForm = {
   name: string; type: CariType; sourceCariNo: string;
   accountCode: string; city: string; taxNumber: string;
@@ -81,6 +88,11 @@ export default function DukkanCariEdit({id}:{id:string}){
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
   const [saved,setSaved]=useState(false);
+  const [movement,setMovement]=useState<Movement|null>(null);
+  const [movementForm,setMovementForm]=useState<MovementForm>({date:"",description:"",debit:"0",credit:"0",reason:""});
+  const [movementBusy,setMovementBusy]=useState(false);
+  const [movementError,setMovementError]=useState("");
+  const [movementNotice,setMovementNotice]=useState("");
   const path="/api/dukkan/stores/"+encodeURIComponent(storeId)+"/parties/"+encodeURIComponent(id);
   const edit=(key:keyof CariForm,value:string)=>{setForm(old=>({...old,[key]:value}));setSaved(false);};
 
@@ -183,6 +195,19 @@ export default function DukkanCariEdit({id}:{id:string}){
     finally{setSaving(false);}
   };
 
+  const openMovement=(item:Movement)=>{
+    setMovement(item);setMovementError("");setMovementNotice("");
+    setMovementForm({date:item.document_date||String(item.created_at).slice(0,10),description:item.description||"",debit:String(item.debit),credit:String(item.credit),reason:""});
+  };
+  const saveMovement=async(event:FormEvent)=>{
+    event.preventDefault();if(!movement||movementBusy||!movement.edit_token)return;
+    const debit=Number(movementForm.debit),credit=Number(movementForm.credit);
+    if(!Number.isFinite(debit)||!Number.isFinite(credit)||debit<0||credit<0||debit>0&&credit>0){setMovementError("Yalnız bir borç veya alacak tutarı girin.");return;}
+    if(!window.confirm("Cari hareket değişikliği ve buna bağlı bakiye güncellemesi onaylansın mı?"))return;
+    setMovementBusy(true);setMovementError("");
+    try{await request(path+"/movements/"+encodeURIComponent(String(movement.id)),{method:"PATCH",body:JSON.stringify({...movementForm,debit,credit,token:movement.edit_token})});setMovement(null);setMovementNotice("Cari hareket güncellendi.");try{const updated=await request(path);setCari(updated);}catch{setMovementNotice("Hareket kaydedildi. Güncel bakiyeyi görmek için sayfayı yenileyin.");}}
+    catch(e){setMovementError((e as Error).message);}finally{setMovementBusy(false);}
+  };
   const input=(key:keyof CariForm,label:string,required=false):ReactNode=>
     <label key={key} className="block min-w-0">
       <span className="mb-1.5 block text-xs font-bold text-slate-600">{label}</span>
@@ -315,18 +340,20 @@ export default function DukkanCariEdit({id}:{id:string}){
               <ClipboardList size={20} className="text-[#215b92]"/>
               <h2 className="text-base font-black">Son Cari Hareketleri</h2>
             </div>
-            <p className="mb-4 text-xs text-slate-500">Son 20 hareket · Kaydedilmiş finansal kayıtlar salt okunur.</p>
+            <p className="mb-4 text-xs text-slate-500">Son 20 hareket · Fatura bağlantılı hareketleri fatura üzerinden, diğer uygun hareketleri doğrudan düzenleyin.</p>
+            {movementNotice&&<p role="status" className="mb-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{movementNotice}</p>}
+            {movement&&<form onSubmit={saveMovement} className="mb-4 space-y-3 rounded-2xl border border-sky-200 bg-[#f5f9ff] p-4"><h3 className="flex items-center gap-2 font-bold"><Pencil size={17}/> Cari Hareketi Düzenle</h3><div className="grid gap-3 sm:grid-cols-3">{([["date","Tarih","date"],["debit","Borç (TL)","number"],["credit","Alacak (TL)","number"]] as const).map(([k,label,type])=><label key={k} className="block text-xs font-bold">{label}<input type={type} required min={type==="number"?0:undefined} step={type==="number"?"0.01":undefined} disabled={movementBusy||(k==="debit"&&(movement.payment_direction||movement.archived_kind)==="collection")||(k==="credit"&&(movement.payment_direction||movement.archived_kind)==="payment")} className={fieldClass+" mt-1"} value={movementForm[k]} onChange={e=>setMovementForm(old=>({...old,[k]:e.target.value}))}/></label>)}</div><label className="block text-xs font-bold">Açıklama<input required maxLength={500} className={fieldClass+" mt-1"} disabled={movementBusy} value={movementForm.description} onChange={e=>setMovementForm(old=>({...old,description:e.target.value}))}/></label><label className="block text-xs font-bold">Düzenleme nedeni<input required minLength={3} maxLength={500} className={fieldClass+" mt-1"} disabled={movementBusy} value={movementForm.reason} onChange={e=>setMovementForm(old=>({...old,reason:e.target.value}))}/></label><p className="text-sm">Öngörülen yeni bakiye: <strong>{currency(Number(cari.balance)+Number(movementForm.debit||0)-Number(movementForm.credit||0)-Number(movement.debit)+Number(movement.credit))}</strong></p><p className="text-xs text-slate-500">Değişiklik geçmişi saklanır. Bağlı ödeme ve banka hareketleri tutarlı şekilde güncellenir.</p>{movementError&&<p role="alert" className="text-sm text-red-700">{movementError}</p>}<div className="flex flex-wrap justify-end gap-2"><button type="button" disabled={movementBusy} onClick={()=>setMovement(null)} className="rounded-xl border bg-white px-4 py-2 text-sm font-bold">Vazgeç</button><button type="submit" disabled={movementBusy||saving} className="rounded-xl bg-[#122a51] px-4 py-2 text-sm font-bold text-white disabled:opacity-40">{movementBusy?"Kaydediliyor...":"Hareketi Kaydet"}</button></div></form>}
             {cari.recent_movements?.length?<div className="overflow-x-auto">
               <table className="w-full min-w-[740px] text-left text-sm">
                 <thead className="bg-[#f0f5fc] text-xs font-bold text-[#58708d]">
                   <tr><th className="px-4 py-3">Tarih</th><th className="px-4 py-3">Açıklama</th><th className="px-4 py-3 text-right">Borç</th><th className="px-4 py-3 text-right">Alacak</th><th className="px-4 py-3 text-right">İşlem</th></tr>
                 </thead>
                 <tbody>{cari.recent_movements.map(item=><tr key={item.id} className="border-t border-[#edf1f7]">
-                  <td className="whitespace-nowrap px-4 py-3">{new Date(item.created_at).toLocaleDateString("tr-TR")}</td>
+                  <td className="whitespace-nowrap px-4 py-3">{item.document_date?item.document_date.split("-").reverse().join("."):new Date(item.created_at).toLocaleDateString("tr-TR")}</td>
                   <td className="px-4 py-3">{item.description||"Cari hareket"}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{currency(item.debit)}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{currency(item.credit)}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right">{item.invoice_ref?<button type="button" className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-[#174b83] transition hover:bg-sky-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500" aria-label={"Faturayı Gör"+(item.invoice_no?" · "+item.invoice_no:"")} onClick={()=>navigate("/dukkan/faturalar/"+encodeURIComponent(item.invoice_ref!)+ "?"+new URLSearchParams({storeId,mode:"view",from:String(item.invoice_kind||"").startsWith("purchase")?"purchases":"sales",cariId:id,cariFrom:origin}).toString())}><FileText size={15}/> Faturayı Gör</button>:<span className="text-slate-400">—</span>}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right"><div className="flex justify-end gap-2">{item.invoice_ref?<><button type="button" className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-[#174b83] transition hover:bg-sky-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500" aria-label={"Faturayı Gör"+(item.invoice_no?" · "+item.invoice_no:"")} onClick={()=>navigate("/dukkan/faturalar/"+encodeURIComponent(item.invoice_ref!)+ "?"+new URLSearchParams({storeId,mode:"view",from:String(item.invoice_kind||"").startsWith("purchase")?"purchases":"sales",cariId:id,cariFrom:origin}).toString())}><FileText size={15}/> Faturayı Gör</button><button type="button" className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-[#174b83] transition hover:bg-sky-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500" aria-label={"Faturayı Düzenle"+(item.invoice_no?" · "+item.invoice_no:"")} onClick={()=>navigate("/dukkan/faturalar/"+encodeURIComponent(item.invoice_ref!)+ "?"+new URLSearchParams({storeId,mode:"edit",from:String(item.invoice_kind||"").startsWith("purchase")?"purchases":"sales",cariId:id,cariFrom:origin}).toString())}><Pencil size={15}/> Düzenle</button></>:item.editable?<button type="button" disabled={movementBusy||saving} onClick={()=>openMovement(item)} className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-[#174b83]"><Pencil size={15}/> Düzenle</button>:<span className="text-slate-400">—</span>}</div></td>
                 </tr>)}</tbody>
               </table>
             </div>:<p className="rounded-xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">Bu cari hesap için henüz hareket yok.</p>}
