@@ -237,7 +237,7 @@ export default function B2BStorefront() {
                 <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">Son 24 saat</span>
               </div>
               <h2 id="new-arrivals-title" className="text-xl font-bold">Yeni Gelen Ürünler</h2>
-              <p className="mt-1 text-sm text-slate-500">Kataloğumuza son 24 saatte eklenen ürünler</p>
+              <p className="mt-1 text-sm text-slate-500">Son 24 saatte öne çıkan ürünler</p>
             </div>
             {!isLoading && newArrivals.length > 0 ? (
               <span className="text-sm text-slate-500">{newArrivals.length} yeni ürün</span>
@@ -249,7 +249,7 @@ export default function B2BStorefront() {
             <B2BProductRail products={newArrivals} loggedIn={loggedIn} title="Yeni Gelen Ürünler" autoScroll />
           ) : (
             <div className="rounded-xl border border-slate-200 bg-white px-5 py-6 text-sm text-slate-500">
-              {query.trim() ? "Aramanızla eşleşen yeni ürün bulunmuyor." : "Son 24 saatte eklenen yeni ürün bulunmuyor."}
+              {query.trim() ? "Aramanızla eşleşen yeni ürün bulunmuyor." : "Son 24 saatte öne çıkan ürün bulunmuyor."}
             </div>
           )}
         </section>
