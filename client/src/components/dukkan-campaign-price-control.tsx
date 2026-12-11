@@ -1,3 +1,4 @@
+import {DukkanMoneyInput} from "@/components/dukkan-money-input";
 import { Tag, X } from "lucide-react";
 
 type Props = {
@@ -38,9 +39,9 @@ export function DukkanCampaignPriceControl({
         <div className="mt-2 rounded-xl border border-amber-200 bg-[#fffcf2] p-3">
           <label className="block">
             <span className="mb-1.5 block text-xs font-semibold text-slate-700">Kampanyalı Satış Fiyatı (TL)</span>
-            <input type="number" min="0.01" step="0.01" inputMode="decimal"
+            <DukkanMoneyInput min="0.01" inputMode="decimal"
               required disabled={disabled} value={campaignPrice}
-              onChange={event => onChange(event.target.value)}
+              onValueChange={v=>onChange(v)}
               placeholder="Örn: 599,90"
               aria-invalid={campaignPrice.trim() !== "" && !validCampaign}
               className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-100" />
