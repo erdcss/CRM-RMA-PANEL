@@ -44,13 +44,12 @@ export async function renderCariBalanceReport(report:CariReport,registerFonts:(p
  const widths=[17,22,55,19,25,24,24,45,19,31];
  const labels:Record<string,string>={customer:"Müşteri",supplier:"Tedarikçi",both:"Müşteri / Tedarikçi"};
  const section=(title:string,rows:CariReportRow[],total:bigint)=>{
-  font(12,true);pdf.text(title,m,39);font(8);pdf.text(rows.length+" cari hesap",w-m,39,{align:"right"});
   autoTable(pdf,{startY:42,margin:{left:m,right:m,top:42,bottom:13},theme:"grid",head:[columns],body:rows.length?rows.map(r=>[cell(r.source_cari_no),cell(r.account_code),cell(r.name),cell(r.city),cell(r.phone),cell(labels[r.type||""]||r.type),cell(r.tax_number),cell(r.email),cell(r.special_code),money(cents(r.balance)<0?-cents(r.balance):cents(r.balance))]):[[{content:"Bu grupta bakiye bulunmuyor.",colSpan:10,styles:{halign:"center"}}]],
    foot:[[{content:"TOPLAM · "+rows.length+" CARİ",colSpan:9,styles:{halign:"right"}},money(total)]],showFoot:"lastPage",showHead:"everyPage",
    styles:{font:"InvoiceUnicode",fontSize:7,cellPadding:1.55,overflow:"linebreak",lineWidth:.17,lineColor:35,textColor:17,valign:"middle"},
    headStyles:{fillColor:17,textColor:255,fontStyle:"bold",fontSize:7},footStyles:{fillColor:235,textColor:17,fontStyle:"bold",fontSize:8},
    alternateRowStyles:{fillColor:248},columnStyles:Object.fromEntries(widths.map((v,i)=>[i,{cellWidth:v*usable/widths.reduce((a,b)=>a+b,0),...(i===9?{halign:"right",fontStyle:"bold"}:{})}])),rowPageBreak:"avoid",
-   didDrawPage:()=>{header();font(10,true);pdf.text(title,m,39);}
+   didDrawPage:()=>{header();font(11,true);pdf.text(title,m,39);font(8);pdf.text(rows.length+" cari hesap",w-m,39,{align:"right"});}
   });
  };
  section("BORÇLU CARİLER",summary.debt,summary.debtTotal);
