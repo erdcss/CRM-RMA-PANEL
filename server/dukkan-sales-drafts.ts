@@ -1,6 +1,7 @@
 import type {Pool,PoolClient} from "pg";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
+import {freightIdSchema,resolveFreightSelection} from "./dukkan-logistics";
 import {syncDukkanToB2B} from "./dukkan-b2b-sync";
 
 export const SALES_DRAFT_SCHEMA_SQL=`
@@ -27,7 +28,7 @@ export const draftLineSchema=z.object({
  productId:recordId.nullable(),sourceLabel:z.string().trim().max(500).default(""),
  quantity:qty,unitPrice:price,taxRate:z.coerce.number().finite().min(0).max(100)
 });
-export const draftSchema=z.object({kind:z.enum(['sale','purchase']).default('sale'),partyId:recordId.nullable(),partyHint:z.string().trim().max(200).default(""),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),shippingType:z.string().trim().max(80).default(""),packageCount:z.number().int().positive().max(999999).nullable().optional(),lines:z.array(draftLineSchema).max(200)});
+export const draftSchema=z.object({kind:z.enum(['sale','purchase']).default('sale'),partyId:recordId.nullable(),partyHint:z.string().trim().max(200).default(""),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),shippingType:z.string().trim().max(80).default(""),packageCount:z.number().int().positive().max(999999).nullable().optional(),freightCompanyId:freightIdSchema,lines:z.array(draftLineSchema).max(200)});
 export type DraftData=z.infer<typeof draftSchema>;
 export const draftIdSchema=z.string().uuid();
 const money=(n:number)=>Math.round((n+Number.EPSILON)*100)/100;
@@ -51,19 +52,21 @@ export async function saveSalesDraft(c:PoolClient,storeId:number,actor:number,da
   const found=await c.query("SELECT id FROM dukkan_products WHERE store_id=$1 AND id=ANY($2::bigint[]) AND deleted_at IS NULL AND archived_at IS NULL",[storeId,ids]);
   if(found.rows.length!==ids.length)fail("Bazı ürünler artık bu mağazanın aktif ürün listesinde değil. Ürünleri tekrar seçin.");
  }
+ const previous=draftId?(await c.query("SELECT freight_company_id,freight_snapshot FROM dukkan_sales_drafts WHERE store_id=$1 AND id=$2",[storeId,draftId])).rows[0]:undefined;
+ const freight=await resolveFreightSelection(c,storeId,data.kind,data.shippingType,data.freightCompanyId,previous);
  const t=draftTotals(data.lines),args=[storeId,data.partyId,data.partyHint||null,data.date,data.shippingType||null,JSON.stringify(data.lines),t.subtotal,t.taxTotal,t.grandTotal,actor];
  if(draftId){
-  const r=await c.query("UPDATE dukkan_sales_drafts SET party_id=$2,party_hint=$3,document_date=$4,shipping_type=$5,lines=$6::jsonb,subtotal=$7,tax_total=$8,grand_total=$9,updated_by=$10,updated_at=NOW(),revision=revision+1,package_count=$13 WHERE store_id=$1 AND id=$11 AND revision=$12 AND status='draft' AND kind=$14 RETURNING *",[...args,draftId,revision,data.shippingType?data.packageCount??null:null,data.kind]);
+  const r=await c.query("UPDATE dukkan_sales_drafts SET party_id=$2,party_hint=$3,document_date=$4,shipping_type=$5,lines=$6::jsonb,subtotal=$7,tax_total=$8,grand_total=$9,updated_by=$10,updated_at=NOW(),revision=revision+1,package_count=$13,freight_company_id=$15,freight_snapshot=$16::jsonb WHERE store_id=$1 AND id=$11 AND revision=$12 AND status='draft' AND kind=$14 RETURNING *",[...args,draftId,revision,data.shippingType?data.packageCount??null:null,data.kind,freight.id,JSON.stringify(freight.snapshot)]);
   if(!r.rowCount)fail("Taslak değişmiş veya kapatılmış. Listeyi yenileyin.");return r.rows[0];
  }
- const r=await c.query("INSERT INTO dukkan_sales_drafts(store_id,party_id,party_hint,document_date,shipping_type,lines,subtotal,tax_total,grand_total,created_by,updated_by,id,package_count,kind) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$10,$11,$12,$13) RETURNING *",[...args,randomUUID(),data.shippingType?data.packageCount??null:null,data.kind]);
+ const r=await c.query("INSERT INTO dukkan_sales_drafts(store_id,party_id,party_hint,document_date,shipping_type,lines,subtotal,tax_total,grand_total,created_by,updated_by,id,package_count,kind,freight_company_id,freight_snapshot) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$10,$11,$12,$13,$14,$15::jsonb) RETURNING *",[...args,randomUUID(),data.shippingType?data.packageCount??null:null,data.kind,freight.id,JSON.stringify(freight.snapshot)]);
  return r.rows[0];
 }
 export async function discardSalesDraft(c:PoolClient,storeId:number,actor:number,id:string,revision:number,kind:'sale'|'purchase'='sale'){
  const r=await c.query("UPDATE dukkan_sales_drafts SET status='discarded',revision=revision+1,updated_by=$3,updated_at=NOW() WHERE store_id=$1 AND id=$2 AND revision=$4 AND status='draft' AND kind=$5 RETURNING id",[storeId,id,actor,revision,kind]);
  if(!r.rowCount)fail("Taslak değişmiş veya kapatılmış. Listeyi yenileyin.");return {ok:true};
 }
-export async function lockDraftForPosting(c:PoolClient,storeId:number,id:string,revision:number,invoice:{partyId:number;kind:string;date?:string;shippingType?:string;packageCount?:number|null;lines:Array<{productId:number;quantity:number;unitPrice:number;taxRate:number}>}){
+export async function lockDraftForPosting(c:PoolClient,storeId:number,id:string,revision:number,invoice:{partyId:number;kind:string;date?:string;shippingType?:string;packageCount?:number|null;freightCompanyId?:number|null;lines:Array<{productId:number;quantity:number;unitPrice:number;taxRate:number}>}){
  const row=(await c.query("SELECT *,document_date::text AS date_text FROM dukkan_sales_drafts WHERE store_id=$1 AND id=$2 FOR UPDATE",[storeId,id])).rows[0];
  if(!row)fail("Taslak bulunamadı.",404);
  if(row.kind!==invoice.kind)fail("Taslak fatura türü uyuşmuyor.");
@@ -74,7 +77,7 @@ export async function lockDraftForPosting(c:PoolClient,storeId:number,id:string,
  }
  if(row.status!=="draft"||Number(row.revision)!==revision)fail("Taslak değişmiş veya kapatılmış. Listeyi yenileyin.");
  const canonical=(ls:any[])=>ls.map(l=>[Number(l.productId),Number(l.quantity),Number(l.unitPrice),Number(l.taxRate)]);
- if(!["sale","purchase"].includes(invoice.kind)||!row.party_id||Number(row.party_id)!==invoice.partyId||String(row.date_text||"")!==String(invoice.date||"")||String(row.shipping_type||"")!==String(invoice.shippingType||"")||Number(row.package_count||0)!==Number(invoice.packageCount||0)||!Array.isArray(row.lines)||row.lines.some((l:any)=>l.productId===null)||JSON.stringify(canonical(row.lines))!==JSON.stringify(canonical(invoice.lines)))fail("Taslak ile fatura kalemleri eşleşmiyor. Önce taslağı kaydedin.");
+ if(!["sale","purchase"].includes(invoice.kind)||!row.party_id||Number(row.party_id)!==invoice.partyId||String(row.date_text||"")!==String(invoice.date||"")||String(row.shipping_type||"")!==String(invoice.shippingType||"")||Number(row.package_count||0)!==Number(invoice.packageCount||0)||Number(row.freight_company_id||0)!==Number(invoice.freightCompanyId||0)||!Array.isArray(row.lines)||row.lines.some((l:any)=>l.productId===null)||JSON.stringify(canonical(row.lines))!==JSON.stringify(canonical(invoice.lines)))fail("Taslak ile fatura kalemleri eşleşmiyor. Önce taslağı kaydedin.");
  return {existing:null};
 }
 export async function markDraftPosted(c:PoolClient,storeId:number,id:string,invoiceId:string|number,actor:number){
