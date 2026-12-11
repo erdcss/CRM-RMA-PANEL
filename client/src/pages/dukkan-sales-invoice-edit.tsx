@@ -1,3 +1,4 @@
+import {DukkanMoneyInput} from "@/components/dukkan-money-input";
 import {exportDukkanInvoicePdf,renderDukkanInvoicePdf,showDukkanInvoicePrint} from "@/lib/dukkan-invoice-pdf";
 import "@/styles/dukkan-invoice-lines.css";
 import {backOr} from "@/lib/navigation-history";
@@ -369,7 +370,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
           {!isArchiveEdit&&<DukkanShippingType base={base} value={shippingType} onChange={v=>{setShippingType(v);if(v.trim().toLocaleLowerCase("tr-TR")!=="ambar")setFreightCompanyId("");}} freightCompanyId={freightCompanyId} freightCompanyName={current.freight_snapshot?.name} onFreightCompanyChange={!purchaseDocument&&current.kind==="sale"?setFreightCompanyId:undefined} packageCount={packageCount} onPackageCountChange={setPackageCount} disabled={busy}/>}
           {isArchiveEdit&&<div className="mt-4 grid gap-4 md:grid-cols-2">
             <label className="text-xs font-semibold">Cari ekstresindeki toplam tutar (TL)
-              <input className={field+" mt-1"} required type="number" step="0.01" min="0" value={amount} onChange={e=>setAmount(e.target.value)}/>
+              <DukkanMoneyInput className={field+" mt-1"} required min="0" value={amount} onValueChange={v=>setAmount(v)}/>
             </label>
             <label className="text-xs font-semibold">Açıklama
               <input className={field+" mt-1"} maxLength={800} value={description} onChange={e=>setDescription(e.target.value)}/>
@@ -396,11 +397,11 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
               <input className={field+" mt-1"} type="number" min={wholePieceQuantity(line)?"1":"0.001"} step={wholePieceQuantity(line)?"1":"0.001"} inputMode={wholePieceQuantity(line)?"numeric":"decimal"} required value={line.quantity} onChange={e=>changeLine(index,"quantity",e.target.value)} onBlur={e=>changeLine(index,"quantity",normalizeInvoiceQuantity(e.currentTarget.value))}/>
             </label>
             <label className="dukkan-line-field"><span className="dukkan-line-label">{isArchiveEdit?"Birim fiyat (TL)":"Birim fiyat (KDV hariç)"}</span>
-              <input className={field+" mt-1"} type="number" min="0" step="0.01" required value={line.unitPrice} onChange={e=>changeLine(index,"unitPrice",e.target.value)}/>
+              <DukkanMoneyInput className={field+" mt-1"} min="0" required value={line.unitPrice} onValueChange={v=>changeLine(index,"unitPrice",v)}/>
             </label>
             {isArchiveEdit?
               <label className="dukkan-line-field"><span className="dukkan-line-label">Tutar (TL)</span>
-                <input className={field+" mt-1"} type="number" min="0" step="0.01" required value={line.lineTotal} onChange={e=>changeLine(index,"lineTotal",e.target.value)}/>
+                <DukkanMoneyInput className={field+" mt-1"} min="0" required value={line.lineTotal} onValueChange={v=>changeLine(index,"lineTotal",v)}/>
               </label>:
               <label className="dukkan-line-field"><span className="dukkan-line-label">KDV (%)</span>
                 <select className={field+" mt-1"} aria-label="KDV (%)" value={["0","10","20"].includes(String(Number(line.taxRate)))?String(Number(line.taxRate)):line.taxRate} onChange={e=>changeLine(index,"taxRate",e.target.value)}>{["0","10","20"].map(rate=><option key={rate} value={rate}>%{rate}</option>)}{!["0","10","20"].includes(String(Number(line.taxRate)))&&<option value={line.taxRate}>%{line.taxRate} (mevcut)</option>}</select>
