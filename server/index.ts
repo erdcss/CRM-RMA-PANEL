@@ -131,7 +131,7 @@ app.use((req, res, next) => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse && !path.startsWith("/api/admin/b2b-whatsapp-inbox")) {
+      if (capturedJsonResponse && !path.startsWith("/api/admin/b2b-whatsapp-inbox") && !/^\/api\/dukkan\/stores\/[^/]+\/(?:mail\/|invoices\/[^/]+\/mail\/)/.test(path)) {
         const safeResponse =
           capturedJsonResponse && typeof capturedJsonResponse === "object"
             ? { ...capturedJsonResponse, ...(capturedJsonResponse.token ? { token: "[redacted]" } : {}), ...(capturedJsonResponse.code ? {code:"[redacted]"} : {}) }
