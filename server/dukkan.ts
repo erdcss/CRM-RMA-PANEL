@@ -1,6 +1,7 @@
 import {previewB2BInvoice,postB2BInvoice,listB2BReturnReceipts,previewB2BReturn,receiveB2BReturn,unpostedB2BProductSales} from "./dukkan-b2b-orders";
 import {B2B_PARTY_SCHEMA,syncB2BCustomers,syncB2BCustomersIfDue} from "./dukkan-b2b-customers";
 import {SALES_DRAFT_SCHEMA_SQL,draftSchema,draftIdSchema,listSalesDrafts,saveSalesDraft,discardSalesDraft,lockDraftForPosting,markDraftPosted,seedRequestedSalesDraft,seedRequestedPurchaseDraft} from "./dukkan-sales-drafts";
+import {registerDukkanMailRoutes,dukkanEmailField,type DukkanMailService} from "./dukkan-mail";
 import {assertNewProductImageSize} from "./dukkan-image-meta";
 import {dukkanStockDocumentGapsSql,reconcileMissingInvoiceStock} from "./dukkan-stock-reconciliation";
 import {dukkanPartyProductHistorySql,dukkanPartyProductMovementsSql} from "./dukkan-party-product-history";
@@ -573,7 +574,7 @@ async function exists(c: PoolClient, table: "dukkan_parties" | "dukkan_products"
 }
 
 
-export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request) => number | undefined) {
+export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request) => number | undefined,mail?:DukkanMailService) {
   app.use("/api/dukkan", (req: Request, res: Response, next: NextFunction) => {
     void Promise.resolve().then(async () => {
       const uid = sessionUserId(req);
@@ -620,6 +621,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     }).catch(next);
   });
 
+  if(mail)registerDukkanMailRoutes(app,{ready,safe,store,user,accountant,manager,mail,balances:invoicePrintBalances});
   if(pool) registerDukkanImageRecovery(app,pool);
 
   app.post("/api/dukkan/stores/:storeId/members",safe(async(req,res)=>{
@@ -1090,7 +1092,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     sourceCariNo:z.string().trim().max(80).optional(),
     taxNumber:z.string().trim().max(30).optional(),
     phone:z.string().trim().max(40).optional(),
-    email:z.union([z.literal(""),z.string().trim().email().max(200)]).optional(),
+    email:dukkanEmailField,
     accountCode:z.string().trim().max(80).optional(),
     city:z.string().trim().max(120).optional(),
     specialCode:z.string().trim().max(200).optional(),
