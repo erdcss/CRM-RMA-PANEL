@@ -196,6 +196,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
           }))
         })});
       }else{
+        if(mode==="copy"&&current.kind==="sale"&&shippingType.trim().toLocaleLowerCase("tr-TR")==="ambar"&&!freightCompanyId)throw Error("Gönderim için kayıtlı ambar firması seçin.");
         if(shippingType&&(!Number.isInteger(Number(packageCount))||Number(packageCount)<1||Number(packageCount)>999999))throw Error("Toplam koli miktarını girin.");
         if(!parties.some(p=>str(p.id)===partyId))throw Error("Fatura için cari hesap seçin.");
         const submitLines=lines.map(l=>({
