@@ -1,3 +1,4 @@
+import {homepageArrivalTimestamp} from "@/lib/b2b-new-arrivals";
 import {PreviousPageLink} from "@/components/previous-page-link";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { trackProductView, trackMetaProductView, trackCustomerProductVisit, trackCustomerProductDuration } from "@/lib/analytics";
@@ -221,7 +222,7 @@ export default function B2BProductPage() {
             aria-label="Ürün görsel galerisi">
             <div className="relative flex aspect-[5/4] w-full items-center justify-center overflow-hidden bg-white touch-pan-y"
               onTouchStart={onGalleryTouchStart} onTouchEnd={onGalleryTouchEnd}>
-              <B2BNewArrivalBadge createdAt={product.created_at} size="detail" />
+              <B2BNewArrivalBadge createdAt={homepageArrivalTimestamp(product)} size="detail" />
                {currentImage ? (
                 <img key={currentImage}
                   src={currentImage}
