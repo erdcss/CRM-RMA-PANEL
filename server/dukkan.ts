@@ -1174,14 +1174,14 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const movements=await db.query(
       "SELECT "+CARI_MOVEMENT_FIELDS+","+
       "CASE WHEN i.id IS NOT NULL THEN i.id::text WHEN a.kind IN ('sale','purchase') AND a.voided_at IS NULL THEN 'archive-'||a.id::text END AS invoice_ref,"+
-      "COALESCE(i.kind,a.kind) AS invoice_kind,COALESCE(i.invoice_no,a.document_no) AS invoice_no "+
+      "COALESCE(i.kind,a.kind) AS invoice_kind,COALESCE(i.invoice_no,a.document_no) AS invoice_no,i.issued_at::text AS invoice_date "+
       "FROM dukkan_cari_entries e "+CARI_MOVEMENT_JOINS+
       "LEFT JOIN dukkan_invoices i ON i.id=e.invoice_id AND i.store_id=e.store_id AND i.party_id=e.party_id AND i.status='posted' "+
       "WHERE e.store_id=$1 AND e.party_id=$2 ORDER BY COALESCE(a.document_date,i.issued_at,p.paid_on,o.opened_on,e.corrected_document_date,e.created_at::date) DESC,e.id DESC LIMIT 20",
       [sid,partyId]
     );
     res.setHeader("Cache-Control","private, no-store");
-    res.json({...party.rows[0],recent_movements:movements.rows.map(row=>({...movementPreview(row),document_date:row.invoice_ref&&!String(row.invoice_ref).startsWith("archive-")?undefined:row.document_date,invoice_ref:row.invoice_ref,invoice_kind:row.invoice_kind,invoice_no:row.invoice_no}))});
+    res.json({...party.rows[0],recent_movements:movements.rows.map(row=>({...movementPreview(row),document_date:row.invoice_date||row.document_date,invoice_ref:row.invoice_ref,invoice_kind:row.invoice_kind,invoice_no:row.invoice_no}))});
   }));
   app.patch("/api/dukkan/stores/:storeId/parties/:partyId/movements/:entryId",safe(async(req,res)=>{
     accountant(res);
