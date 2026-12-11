@@ -968,6 +968,26 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     res.setHeader("Cache-Control","private,no-store");
     res.status(201).json(saved);
   }));
+  // Combined report uses the same signed ledger as the separate Excel exports.
+  app.get("/api/dukkan/stores/:storeId/report/cari-pdf-data",safe(async(req,res)=>{
+    accountant(res);
+    const db=await ready(),sid=store(req);
+    const result=await db.query(`
+      SELECT p.source_cari_no,p.account_code,p.name,p.city,p.phone,p.type,p.tax_number,
+             p.email,p.special_code,COALESCE(SUM(e.debit-e.credit),0)::text AS balance
+        FROM dukkan_parties p
+        LEFT JOIN dukkan_cari_entries e ON e.store_id=p.store_id AND e.party_id=p.id
+       WHERE p.store_id=$1
+       GROUP BY p.id
+      HAVING COALESCE(SUM(e.debit-e.credit),0) <> 0
+       ORDER BY ABS(COALESCE(SUM(e.debit-e.credit),0)) DESC,p.name ASC
+    `,[sid]);
+    const settings=await db.query("SELECT s.name,t.settings FROM dukkan_stores s LEFT JOIN dukkan_invoice_form_templates t ON t.store_id=s.id AND t.kind='sale' WHERE s.id=$1",[sid]);
+    const storeName=settings.rows[0]?.name||"Çalışkan Dükkan";
+    const form=resolveInvoiceFormForStore("sale",settings.rows[0]?.settings,storeName);
+    res.setHeader("Cache-Control","private, no-store");
+    res.json({storeName,generatedAt:new Date().toISOString(),company:{companyName:form.companyName,companyAddress:form.companyAddress,companyPhone:form.companyPhone,companyEmail:form.companyEmail},rows:result.rows});
+  }));
   // Financial documents are interpreted by AI only after an authenticated member uploads them.
   // This route NEVER posts a ledger entry. All extracted fields require explicit review.
   app.post("/api/dukkan/stores/:storeId/ai-documents/extract", safe(async(req,res)=>{
