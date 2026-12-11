@@ -78,7 +78,7 @@ export async function lockDraftForPosting(c:PoolClient,storeId:number,id:string,
  if(row.status!=="draft"||Number(row.revision)!==revision)fail("Taslak değişmiş veya kapatılmış. Listeyi yenileyin.");
  const canonical=(ls:any[])=>ls.map(l=>[Number(l.productId),Number(l.quantity),Number(l.unitPrice),Number(l.taxRate)]);
  if(!["sale","purchase"].includes(invoice.kind)||!row.party_id||Number(row.party_id)!==invoice.partyId||String(row.date_text||"")!==String(invoice.date||"")||String(row.shipping_type||"")!==String(invoice.shippingType||"")||Number(row.package_count||0)!==Number(invoice.packageCount||0)||Number(row.freight_company_id||0)!==Number(invoice.freightCompanyId||0)||!Array.isArray(row.lines)||row.lines.some((l:any)=>l.productId===null)||JSON.stringify(canonical(row.lines))!==JSON.stringify(canonical(invoice.lines)))fail("Taslak ile fatura kalemleri eşleşmiyor. Önce taslağı kaydedin.");
- return {existing:null};
+ return {existing:null,freight:{freight_company_id:row.freight_company_id,freight_snapshot:row.freight_snapshot}};
 }
 export async function markDraftPosted(c:PoolClient,storeId:number,id:string,invoiceId:string|number,actor:number){
  const r=await c.query("UPDATE dukkan_sales_drafts SET status='posted',invoice_id=$3,updated_by=$4,updated_at=NOW(),revision=revision+1 WHERE store_id=$1 AND id=$2 AND status='draft' RETURNING id",[storeId,id,invoiceId,actor]);
