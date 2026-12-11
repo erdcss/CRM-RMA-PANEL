@@ -207,7 +207,7 @@ function paintPlainPurchasePage(
   return canvas;
 }
 
-export async function renderDukkanInvoicePdf(data:SalesInvoicePdfData){
+export async function renderDukkanInvoicePdf(data:SalesInvoicePdfData,options?:{registerFonts?:(pdf:jsPDF)=>Promise<void>;skipBrowserLogo?:boolean}){
   if(!data?.invoice||!Array.isArray(data.lines)||
     !["sale","sale_return","purchase","purchase_return"].includes(data.invoice.kind))
     throw Error("Geçerli satış veya alış belgesi bulunamadı");
@@ -215,11 +215,11 @@ export async function renderDukkanInvoicePdf(data:SalesInvoicePdfData){
   const config=resolveInvoiceForm(kind,data.template);
   const pageSize=config.paperSize==="a5"?[148,210] as const:[210,297] as const;
   const classic=kind==="sale"&&config.layout==="classic";
-  const logo=classic&&isCaliskanGroup(data.invoice.store_name)?await loadB2BPrintLogo():null;
+  const logo=classic&&!options?.skipBrowserLogo&&isCaliskanGroup(data.invoice.store_name)?await loadB2BPrintLogo():null;
   const perPage=classic?CLASSIC_SALES_LINES_PER_PAGE:kind==="sale"?14:16;
   const pages=Math.max(1,Math.ceil(data.lines.length/perPage));
   const pdf=new jsPDF({orientation:"portrait",unit:"mm",format:config.paperSize,compress:true,putOnlyUsedFonts:true});
-  if(kind==="sale")await registerInvoiceFonts(pdf);
+  if(kind==="sale")await (options?.registerFonts||registerInvoiceFonts)(pdf);
   for(let page=0;page<pages;page++){
     if(page)pdf.addPage();
     const items=data.lines.slice(page*perPage,(page+1)*perPage);
