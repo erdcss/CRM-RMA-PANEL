@@ -1619,8 +1619,8 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                         className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-100">
                         <Trash2 size={14}/> Sil
                       </button>}
-                      {!r.imported_archive&&(r.shipping_type||(r.b2b_order_id&&canReviseInvoice))&&<button type="button" onClick={()=>r.shipping_type?setShippingLabel({id:String(r.id),base}):navigate(invoiceRoute(r,"edit"))} className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><FileText size={15}/> Barkod Etiketi Yazdır</button>}
-                      {section==="sales"&&!r.imported_archive&&r.kind==="sale"&&(r.shipping_type||canReviseInvoice)&&<button type="button" onClick={()=>r.shipping_type?setShippingLabel({id:String(r.id),base,mode:"freight"}):navigate(invoiceRoute(r,"edit"))} className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><FileText size={15}/> Ambar Gönderim Belgesi</button>}
+                      {!r.imported_archive&&(r.kind==="sale"||r.shipping_type||(r.b2b_order_id&&canReviseInvoice))&&<button type="button" onClick={()=>setShippingLabel({id:String(r.id),base,mode:"label"})} className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><FileText size={15}/> Barkod Etiketi Yazdır</button>}
+                      {section==="sales"&&!r.imported_archive&&r.kind==="sale"&&<button type="button" onClick={()=>setShippingLabel({id:String(r.id),base,mode:"freight"})} className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><FileText size={15}/> Ambar Gönderim Belgesi</button>}
                       {section==="sales"&&canReviseInvoice&&!r.imported_archive&&!r.b2b_order_id&&r.kind==="sale"&&<>
                         <button type="button" onClick={()=>setInvoiceMail({base,id:String(r.id),kind:"invoice"})} className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800"><Mail size={15}/> Faturayı Mail Gönder</button>
                         <button type="button" onClick={()=>setInvoiceMail({base,id:String(r.id),kind:"shipment"})} className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800"><Truck size={15}/> Sevk Edildi</button>
@@ -1675,7 +1675,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
           <p className="mt-5 text-center text-xs leading-5 text-slate-500">Çalışkan Dükkan · Merkezi kayıtlar · PDF satış belgesi GİB e-Fatura veya e-Arşiv yerine geçmez.</p>
           </WorkspaceLayout>
           {invoiceMail&&<DukkanInvoiceMailDialog key={invoiceMail.base+":"+invoiceMail.id+":"+invoiceMail.kind} base={invoiceMail.base} invoiceId={invoiceMail.id} kind={invoiceMail.kind} onClose={()=>setInvoiceMail(null)}/>}
-          {shippingLabel&&<DukkanShippingLabelDialog key={shippingLabel.base+":"+shippingLabel.id} base={shippingLabel.base} invoiceId={shippingLabel.id} mode={shippingLabel.mode} onClose={()=>setShippingLabel(null)}/>}
+          {shippingLabel&&<DukkanShippingLabelDialog key={shippingLabel.base+":"+shippingLabel.id+":"+(shippingLabel.mode||"label")} base={shippingLabel.base} invoiceId={shippingLabel.id} mode={shippingLabel.mode} onClose={()=>setShippingLabel(null)}/>}
           {selectedCariAction&&isWriter&&canAccount&&(
             <DukkanCariActionsDrawer key={storeId+":"+String(selectedCariAction.id)}
               storeId={storeId}
