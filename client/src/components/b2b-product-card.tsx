@@ -1,3 +1,4 @@
+import {homepageArrivalTimestamp} from "@/lib/b2b-new-arrivals";
 import { Link } from "wouter";
 import { B2BNewArrivalBadge } from "@/components/b2b-new-arrival-badge";
 import { B2BTimedOffer } from "@/components/b2b-timed-offer";
@@ -38,7 +39,7 @@ export function B2BProductCard({
     >
       <article className="flex h-full min-w-0 flex-col">
         <div className="relative flex aspect-square items-center justify-center overflow-hidden bg-slate-50">
-          <B2BNewArrivalBadge createdAt={product.created_at} size="card" />
+          <B2BNewArrivalBadge createdAt={homepageArrivalTimestamp(product)} size="card" />
           <div className={`flex h-full w-full items-center justify-center ${
             cannotOrder ? "opacity-50 grayscale-[40%]" : ""
           }`}>
