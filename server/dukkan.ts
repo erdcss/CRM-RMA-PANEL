@@ -16,6 +16,7 @@ import type { PoolClient } from "pg";
 import { backfillExistingDukkanProducts, ensureDukkanB2BBridge, importAllB2BToDukkan, syncDukkanToB2B, unpublishDukkanProduct, validateDukkanImages } from "./dukkan-b2b-sync";
 import { notifyMetaCatalogChange } from "./meta-catalog-sync";
 import { dukkanStockTotalsSql, dukkanStockHistorySql } from "./dukkan-stock-ledger";
+import {BALANCE_SYNC_SCHEMA_SQL,registerBalanceSync} from "./dukkan-balance-sync";
 import {LOGISTICS_SCHEMA_SQL,freightIdSchema,isFreight,resolveFreightSelection,registerDukkanLogistics} from "./dukkan-logistics";
 import {resolveShippingParty,hasShippingStreet,resolveFreightContact,resolveShippingRegion} from "./dukkan-shipping-address";
 import {dukkanDailyCariSql,isDailyReportDate} from "./dukkan-daily-reports";
@@ -74,6 +75,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS dukkan_invoices (id BIGSERIAL PRIMARY KEY, store_id BIGINT NOT NULL REFERENCES dukkan_stores(id), party_id BIGINT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('sale','purchase','sale_return','purchase_return')), invoice_no TEXT NOT NULL, issued_at DATE NOT NULL DEFAULT CURRENT_DATE, subtotal NUMERIC(18,2) NOT NULL, tax_total NUMERIC(18,2) NOT NULL, grand_total NUMERIC(18,2) NOT NULL, status TEXT NOT NULL DEFAULT 'posted', request_key UUID NOT NULL, created_by INTEGER NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), FOREIGN KEY(store_id,party_id) REFERENCES dukkan_parties(store_id,id), UNIQUE(store_id,kind,invoice_no), UNIQUE(store_id,request_key))",
   SALES_DRAFT_SCHEMA_SQL,
   LOGISTICS_SCHEMA_SQL,
+  BALANCE_SYNC_SCHEMA_SQL,
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS source_document_no TEXT",
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS b2b_order_id TEXT",
   "CREATE UNIQUE INDEX IF NOT EXISTS dukkan_invoice_b2b_order_unique ON dukkan_invoices(b2b_order_id) WHERE b2b_order_id IS NOT NULL",
@@ -624,6 +626,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   });
 
   registerDukkanLogistics(app,{ready,safe,store,manager});
+  registerBalanceSync(app,{ready,safe,store,user,accountant,transaction});
   if(mail)registerDukkanMailRoutes(app,{ready,safe,store,user,accountant,manager,mail,balances:invoicePrintBalances});
   if(pool) registerDukkanImageRecovery(app,pool);
 
