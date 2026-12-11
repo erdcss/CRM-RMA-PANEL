@@ -16,6 +16,7 @@ import type { PoolClient } from "pg";
 import { backfillExistingDukkanProducts, ensureDukkanB2BBridge, importAllB2BToDukkan, syncDukkanToB2B, unpublishDukkanProduct, validateDukkanImages } from "./dukkan-b2b-sync";
 import { notifyMetaCatalogChange } from "./meta-catalog-sync";
 import { dukkanStockTotalsSql, dukkanStockHistorySql } from "./dukkan-stock-ledger";
+import {CARI_MOVEMENT_EDIT_SCHEMA_SQL,CARI_MOVEMENT_FIELDS,CARI_MOVEMENT_JOINS,movementPreview,movementEditSchema,editCariMovement} from "./dukkan-cari-movement-edit";
 import {BALANCE_SYNC_SCHEMA_SQL,registerBalanceSync} from "./dukkan-balance-sync";
 import {LOGISTICS_SCHEMA_SQL,freightIdSchema,isFreight,resolveFreightSelection,registerDukkanLogistics} from "./dukkan-logistics";
 import {resolveShippingParty,hasShippingStreet,resolveFreightContact,resolveShippingRegion} from "./dukkan-shipping-address";
@@ -76,6 +77,7 @@ const SCHEMA = [
   SALES_DRAFT_SCHEMA_SQL,
   LOGISTICS_SCHEMA_SQL,
   BALANCE_SYNC_SCHEMA_SQL,
+  CARI_MOVEMENT_EDIT_SCHEMA_SQL,
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS source_document_no TEXT",
   "ALTER TABLE dukkan_invoices ADD COLUMN IF NOT EXISTS b2b_order_id TEXT",
   "CREATE UNIQUE INDEX IF NOT EXISTS dukkan_invoice_b2b_order_unique ON dukkan_invoices(b2b_order_id) WHERE b2b_order_id IS NOT NULL",
@@ -416,7 +418,7 @@ async function invoicePrintBalances(db:Awaited<ReturnType<typeof ready>>,sid:num
  const result=await db.query([
   "WITH movements AS (",
   "SELECT e.id,e.debit-e.credit AS delta,e.invoice_id,e.payment_id,legacy.id AS archive_id,",
-  "COALESCE(legacy.document_date,i.issued_at,p.paid_on,o.opened_on,e.created_at::date) AS document_date,",
+  "COALESCE(legacy.document_date,i.issued_at,p.paid_on,o.opened_on,e.corrected_document_date,e.created_at::date) AS document_date,",
   "CASE WHEN i.id IS NOT NULL AND e.payment_id IS NULL AND (",
   "(i.kind IN ('sale','purchase_return') AND e.credit=0) OR (i.kind IN ('purchase','sale_return') AND e.debit=0))",
   "THEN i.created_at ELSE e.created_at END AS event_at,",
@@ -1170,20 +1172,22 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     );
     if(!party.rowCount)return res.status(404).json({error:"Cari hesap bulunamadı veya bu mağazaya ait değil."});
     const movements=await db.query(
-      "SELECT e.id,e.debit,e.credit,e.description,e.created_at,"+
-      "CASE WHEN i.id IS NOT NULL THEN i.id::text WHEN legacy.id IS NOT NULL THEN 'archive-'||legacy.id::text END AS invoice_ref,"+
-      "COALESCE(i.kind,legacy.kind) AS invoice_kind,COALESCE(i.invoice_no,legacy.document_no) AS invoice_no "+
-      "FROM dukkan_cari_entries e "+
+      "SELECT "+CARI_MOVEMENT_FIELDS+","+
+      "CASE WHEN i.id IS NOT NULL THEN i.id::text WHEN a.kind IN ('sale','purchase') AND a.voided_at IS NULL THEN 'archive-'||a.id::text END AS invoice_ref,"+
+      "COALESCE(i.kind,a.kind) AS invoice_kind,COALESCE(i.invoice_no,a.document_no) AS invoice_no "+
+      "FROM dukkan_cari_entries e "+CARI_MOVEMENT_JOINS+
       "LEFT JOIN dukkan_invoices i ON i.id=e.invoice_id AND i.store_id=e.store_id AND i.party_id=e.party_id AND i.status='posted' "+
-      "AND i.kind IN ('sale','sale_return','purchase','purchase_return') "+
-      "LEFT JOIN LATERAL (SELECT a.id,a.kind,a.document_no FROM dukkan_cari_import_entries a "+
-      "WHERE a.entry_id=e.id AND a.store_id=e.store_id AND a.party_id=e.party_id AND a.voided_at IS NULL "+
-      "AND a.kind IN ('sale','purchase') ORDER BY a.id LIMIT 1) legacy ON e.invoice_id IS NULL AND e.payment_id IS NULL "+
-      "WHERE e.store_id=$1 AND e.party_id=$2 ORDER BY e.created_at DESC,e.id DESC LIMIT 20",
+      "WHERE e.store_id=$1 AND e.party_id=$2 ORDER BY COALESCE(a.document_date,i.issued_at,p.paid_on,o.opened_on,e.corrected_document_date,e.created_at::date) DESC,e.id DESC LIMIT 20",
       [sid,partyId]
     );
     res.setHeader("Cache-Control","private, no-store");
-    res.json({...party.rows[0],recent_movements:movements.rows});
+    res.json({...party.rows[0],recent_movements:movements.rows.map(row=>({...movementPreview(row),document_date:row.invoice_ref&&!String(row.invoice_ref).startsWith("archive-")?undefined:row.document_date,invoice_ref:row.invoice_ref,invoice_kind:row.invoice_kind,invoice_no:row.invoice_no}))});
+  }));
+  app.patch("/api/dukkan/stores/:storeId/parties/:partyId/movements/:entryId",safe(async(req,res)=>{
+    accountant(res);
+    const sid=store(req),partyId=id.parse(req.params.partyId),entryId=id.parse(req.params.entryId),change=movementEditSchema.parse(req.body);
+    const result=await transaction(c=>editCariMovement(c,sid,partyId,entryId,user(res),change));
+    res.setHeader("Cache-Control","private,no-store");res.json(result);
   }));
   app.patch("/api/dukkan/stores/:storeId/parties/:partyId",safe(async(req,res)=>{
     accountant(res);
@@ -1226,7 +1230,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_balance "+
       "FROM ("+
       "SELECT e.id,e.created_at,e.description,e.debit,e.credit,e.invoice_id,e.payment_id,"+
-      "COALESCE(legacy.document_date,i.issued_at,p.paid_on,o.opened_on,e.created_at::date) AS document_date,"+
+      "COALESCE(legacy.document_date,i.issued_at,p.paid_on,o.opened_on,e.corrected_document_date,e.created_at::date) AS document_date,"+
       "i.invoice_no,COALESCE(i.kind,CASE WHEN legacy.kind IN ('sale','purchase') THEN legacy.kind END) AS invoice_kind,"+
       "COALESCE(p.direction,CASE WHEN legacy.kind='collection' THEN 'collection' "+
       "WHEN legacy.kind='payment' THEN 'payment' END) AS payment_direction,"+
