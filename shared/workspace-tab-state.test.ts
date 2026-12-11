@@ -29,3 +29,8 @@ test("explicit identical tabs are independently selectable and capped",()=>{
  const full={tabs:Array(MAX_WORKSPACE_TABS).fill("/"),activeIndex:0};
  assert.equal(addWorkspaceTab(full,"/new"),full);
 });
+
+test("both invoice creation routes and their return routes preserve the active tab count",()=>{
+ let state={tabs:["/dukkan?tab=products","/dukkan?tab=sales&storeId=1"],activeIndex:1};
+ for(const href of ["/dukkan?tab=sales&storeId=1&create=sale","/dukkan?tab=sales-drafts&storeId=1","/dukkan?tab=purchases&storeId=1&create=purchase","/dukkan?tab=purchases&storeId=1"]){state=navigateWorkspaceTab(state,href);assert.equal(state.tabs.length,2);assert.equal(state.activeIndex,1);assert.equal(state.tabs[0],"/dukkan?tab=products");assert.equal(state.tabs[1],href);}
+});
