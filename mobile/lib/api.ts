@@ -132,6 +132,7 @@ export type CatalogCustomer = {
 export type B2BProduct = {
   id: string | number;
   created_at?: string | null;
+  new_arrival_at?: string | null;
   sku?: string | null;
   name: string;
   price?: string | number | null;
