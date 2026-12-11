@@ -3,7 +3,7 @@ import type {ReactNode} from "react";
 import {AnimatePresence,motion,useReducedMotion} from "framer-motion";
 import {tryGoBack} from "@/lib/navigation-history";
 
-export type DukkanSection="overview"|"sales"|"sales-drafts"|"purchases"|"purchase-drafts"|"products"|"stock"|"orders"|"instruments"|"banks"|"parties"|"suppliers"|"reports"|"settings";
+export type DukkanSection="overview"|"sales"|"sales-drafts"|"purchases"|"purchase-drafts"|"products"|"stock"|"orders"|"instruments"|"banks"|"parties"|"suppliers"|"logistics"|"freight"|"reports"|"settings";
 const sections:Array<{key:DukkanSection;label:string;icon:typeof Store}>=[
  {key:"overview",label:"Genel Bakış",icon:LayoutDashboard},
  {key:"sales",label:"Satış Faturaları",icon:ReceiptText},
@@ -15,6 +15,7 @@ const sections:Array<{key:DukkanSection;label:string;icon:typeof Store}>=[
  {key:"banks",label:"Bankalar",icon:Landmark},
  {key:"parties",label:"Cari Hesaplar",icon:Users},
  {key:"suppliers",label:"Tedarikçi Firmalar",icon:Truck},
+ {key:"logistics",label:"Lojistik",icon:Truck},
  {key:"reports",label:"Raporlar",icon:BarChart3}
 ];
 
@@ -74,6 +75,7 @@ export function DukkanWorkspaceLayout({selected,onSelect,cashier,showSettings,ch
       </motion.div>}</AnimatePresence>
     </div>;
     }
+    if(item.key==="logistics"){const active=selected==="logistics"||selected==="freight";return <div key={item.key} className="shrink-0 lg:w-full"><button type="button" onClick={()=>onSelect("logistics")} aria-expanded={active} className={"flex w-full items-center gap-2.5 whitespace-nowrap rounded-xl px-3.5 py-3 text-left text-[13px] font-semibold "+(active?"bg-gradient-to-r from-[#123e78] to-[#125a99] text-white shadow-md":"text-slate-600 hover:bg-slate-100")}><Truck size={17}/><span className="flex-1">Lojistik</span>{active?<ChevronDown size={14}/>:<ChevronRight size={14}/>}</button>{active&&<div className="ml-3 mt-1 border-l border-[#dce7f4] pl-2"><button type="button" onClick={()=>onSelect("freight")} aria-current={selected==="freight"?"page":undefined} className={"flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-bold "+(selected==="freight"?"bg-[#e7f2ff] text-[#123e78]":"text-slate-600 hover:bg-slate-100")}><Building2 size={15}/> Ambar</button></div>}</div>;}
     if(item.key==="products"&&onCategories)return <div key={item.key} className="shrink-0 lg:w-full">
       <button type="button" onClick={()=>onSelect("products")} aria-expanded={selected==="products"} aria-current={selected==="products"&&!showCategories?"page":undefined} className={"flex w-full items-center gap-2.5 whitespace-nowrap rounded-xl px-3.5 py-3 text-left text-[13px] font-semibold transition "+(selected==="products"?"bg-gradient-to-r from-[#123e78] to-[#125a99] text-white shadow-md shadow-blue-900/15":"text-slate-600 hover:bg-slate-100 hover:text-[#123e78]")}>
         <Package size={17} className="shrink-0"/><span className="flex-1">Ürünler</span>{selected==="products"?<ChevronDown size={14}/>:<ChevronRight size={14}/>}
