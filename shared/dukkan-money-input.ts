@@ -16,3 +16,12 @@ export function parseMoneyInput(value:string){
  const integer=(digits||"0").replace(/^0+(?=\d)/,"");
  return integer+(fraction===undefined?"":"."+fraction);
 }
+
+export function parsePastedMoney(value:string){
+ const s=value.trim().replace(/[\s\u00a0\u202f]/g,"");
+ // Accept plain decimal strings and correctly grouped Turkish amounts. Never
+ // treat a pasted ASCII decimal (10000.50) as an integer (1000050).
+ if(/^\d+\.\d{1,2}$/.test(s))return s;
+ if(!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(s))return null;
+ return parseMoneyInput(s);
+}
