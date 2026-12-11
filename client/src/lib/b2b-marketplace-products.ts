@@ -1,6 +1,7 @@
 export type UnifiedB2BProduct = {
   id: number | string;
   created_at?: string | null;
+  new_arrival_at?: string | null;
   sku?: string | null;
   name?: string | null;
   description?: string | null;
