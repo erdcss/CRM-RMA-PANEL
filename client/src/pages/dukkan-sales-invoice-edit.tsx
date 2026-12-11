@@ -59,6 +59,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const [time,setTime]=useState("");
   const [shippingType,setShippingType]=useState("");
   const [packageCount,setPackageCount]=useState("");
+  const [freightCompanyId,setFreightCompanyId]=useState("");
   const [shippingLabel,setShippingLabel]=useState<"label"|"freight"|null>(null);
   const [amount,setAmount]=useState("");
   const [description,setDescription]=useState("");
@@ -88,7 +89,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const fromDoc=useCallback((doc:DocumentData,productRows:Entry[],target:Mode)=>{
     const inv=doc.invoice;
     setPartyId(str(inv.party_id));
-    setShippingType(str(inv.shipping_type));setPackageCount(target==="copy"?"":str(inv.package_count));
+    setShippingType(str(inv.shipping_type));setPackageCount(target==="copy"?"":str(inv.package_count));setFreightCompanyId(str(inv.freight_company_id));
     const now=new Date();
     const localToday=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
     setDate(target==="copy"?localToday:str(inv.issued_at).slice(0,10));
@@ -203,7 +204,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
         }));
         if(submitLines.some(l=>!l.productId))throw Error("Her ürün için stoktaki karşılığını seçin. Kaynağı eşleşmeyen arşiv ürünlerini kontrol edin.");
         const payload:Entry={partyId:Number(partyId),kind:str(current.kind),
-          date,lines:submitLines,shippingType,packageCount:shippingType&&packageCount?Number(packageCount):null,...(purchaseDocument&&time?{time}:{})};
+          date,lines:submitLines,shippingType,freightCompanyId:!purchaseDocument&&current.kind==="sale"&&shippingType.trim().toLocaleLowerCase("tr-TR")==="ambar"&&freightCompanyId?Number(freightCompanyId):null,packageCount:shippingType&&packageCount?Number(packageCount):null,...(purchaseDocument&&time?{time}:{})};
         if(mode==="edit")payload.expectedRevision=Number(current.revision);
         else payload.requestKey=crypto.randomUUID();
         saved=await api(mode==="edit"?standardPath:base+"/invoices",{
@@ -364,7 +365,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
             {purchaseDocument&&!isArchiveEdit&&<label className="text-xs font-semibold">Fatura saati<input className={field+" mt-1"} type="time" value={time} onChange={e=>setTime(e.target.value)}/></label>}
             <div className="flex flex-col justify-end gap-1 text-xs"><span className="font-semibold">Belge numarası</span><span className="rounded-xl bg-slate-50 p-3">{mode==="copy"?"Kaydetme sırasında yeni numara oluşturulur":current.invoice_no}</span></div>
           </div>
-          {!isArchiveEdit&&<DukkanShippingType base={base} value={shippingType} onChange={setShippingType} packageCount={packageCount} onPackageCountChange={setPackageCount} disabled={busy}/>}
+          {!isArchiveEdit&&<DukkanShippingType base={base} value={shippingType} onChange={v=>{setShippingType(v);if(v.trim().toLocaleLowerCase("tr-TR")!=="ambar")setFreightCompanyId("");}} freightCompanyId={freightCompanyId} freightCompanyName={current.freight_snapshot?.name} onFreightCompanyChange={!purchaseDocument&&current.kind==="sale"?setFreightCompanyId:undefined} packageCount={packageCount} onPackageCountChange={setPackageCount} disabled={busy}/>}
           {isArchiveEdit&&<div className="mt-4 grid gap-4 md:grid-cols-2">
             <label className="text-xs font-semibold">Cari ekstresindeki toplam tutar (TL)
               <input className={field+" mt-1"} required type="number" step="0.01" min="0" value={amount} onChange={e=>setAmount(e.target.value)}/>
