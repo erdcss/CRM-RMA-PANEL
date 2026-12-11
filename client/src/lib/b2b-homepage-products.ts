@@ -1,5 +1,5 @@
 import type { UnifiedB2BProduct } from "./b2b-marketplace-products";
-import { isNewArrival, newArrivalExpiry } from "./b2b-new-arrivals";
+import { isNewArrival, newArrivalExpiry, homepageArrivalTimestamp } from "./b2b-new-arrivals";
 
 export type HomepageProductSections = {
   newArrivals: UnifiedB2BProduct[];
@@ -22,11 +22,11 @@ export function splitHomepageProducts(
   const newArrivals: UnifiedB2BProduct[] = [];
   const wholesale: UnifiedB2BProduct[] = [];
   for (const product of products) {
-    if (isNewArrival(product.created_at, now)) newArrivals.push(product);
+    if (isNewArrival(homepageArrivalTimestamp(product,now), now)) newArrivals.push(product);
     else wholesale.push(product);
   }
   return {
-    newArrivals: availableProductsFirst(newArrivals),
+    newArrivals: availableProductsFirst(newArrivals.sort((a,b)=>Date.parse(homepageArrivalTimestamp(b,now)||"")-Date.parse(homepageArrivalTimestamp(a,now)||""))),
     wholesale: availableProductsFirst(wholesale),
   };
 }
@@ -38,8 +38,8 @@ export function nextHomepageArrivalExpiry(
 ): number | null {
   let closest: number | null = null;
   for (const product of products) {
-    if (!isNewArrival(product.created_at, now)) continue;
-    const expiry = newArrivalExpiry(product.created_at);
+    if (!isNewArrival(homepageArrivalTimestamp(product,now), now)) continue;
+    const expiry = newArrivalExpiry(homepageArrivalTimestamp(product,now));
     if (expiry !== null && (closest === null || expiry < closest)) closest = expiry;
   }
   return closest;
