@@ -59,7 +59,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const [time,setTime]=useState("");
   const [shippingType,setShippingType]=useState("");
   const [packageCount,setPackageCount]=useState("");
-  const [shippingLabel,setShippingLabel]=useState(false);
+  const [shippingLabel,setShippingLabel]=useState<"label"|"freight"|null>(null);
   const [amount,setAmount]=useState("");
   const [description,setDescription]=useState("");
   const [lines,setLines]=useState<InvoiceLine[]>([]);
@@ -276,10 +276,11 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
       {details&&<div className="flex flex-wrap gap-2">
         <button type="button" className={btn} disabled={busy||loading||mode!=="view"} title={mode!=="view"?"Önce değişiklikleri kaydedin.":undefined} onClick={()=>void exportPdf(false)}><Download size={16}/> PDF İndir</button>
         <button type="button" className={btn} disabled={busy||loading||mode!=="view"} title={mode!=="view"?"Önce değişiklikleri kaydedin.":undefined} onClick={()=>void exportPdf(true)}><FileText size={16}/> Yazdır</button>
-        {!archived&&(current.shipping_type||(current.b2b_order_id&&canEdit))&&<button type="button" className={btn} onClick={()=>current.shipping_type?setShippingLabel(true):switchMode("edit")}><FileText size={16}/> Barkod Etiketi Yazdır</button>}
+        {!archived&&(current.kind==="sale"||current.shipping_type||(current.b2b_order_id&&canEdit))&&<button type="button" className={btn} onClick={()=>setShippingLabel("label")}><FileText size={16}/> Barkod Etiketi Yazdır</button>}
+        {!archived&&current.kind==="sale"&&<button type="button" className={btn} onClick={()=>setShippingLabel("freight")}><FileText size={16}/> Ambar Gönderim Belgesi</button>}
       </div>}
     </div>
-    {shippingLabel&&<DukkanShippingLabelDialog base={base} invoiceId={numericId} onClose={()=>setShippingLabel(false)}/>}
+    {shippingLabel&&<DukkanShippingLabelDialog key={shippingLabel} base={base} invoiceId={numericId} mode={shippingLabel} onClose={()=>setShippingLabel(null)}/>}
     {loading?<div role="status" className="rounded-xl border bg-white p-8 text-sm">Fatura yükleniyor...</div>:!details?<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-red-800">{error||"Fatura bulunamadı."}</div>:<>
       <div className="mb-5 rounded-[22px] border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
