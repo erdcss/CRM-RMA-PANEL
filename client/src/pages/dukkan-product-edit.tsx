@@ -1,3 +1,4 @@
+import {DukkanMoneyInput} from "@/components/dukkan-money-input";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useLocation } from "wouter";
 import {backOr} from "@/lib/navigation-history";
@@ -285,9 +286,9 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
   const field=(name:keyof Fields,label:string,type:"text"|"number"="text",required=false)=>
     <label key={name} className="block min-w-0">
       <span className={labelStyle}>{label}</span>
-      <input className={fieldStyle} type={type} step={type==="number"?(name==="purchasePrice"||name==="salePrice"?"0.01":"1"):undefined}
+      {["purchasePrice","salePrice","campaignPrice"].includes(name)?<DukkanMoneyInput className={fieldStyle} required={required} value={fields[name]} onValueChange={v=>update(name,v)}/>:<input className={fieldStyle} type={type} step={type==="number"?(name==="purchasePrice"||name==="salePrice"?"0.01":"1"):undefined}
         min={type==="number"?(name==="unitsPerBox"||name==="minOrderQty"?"1":"0"):undefined}
-        required={required} value={fields[name]} onChange={e=>update(name,e.target.value)}/>
+        required={required} value={fields[name]} onChange={e=>update(name,e.target.value)}/>}
     </label>;
 
   return <main className={embedded?"bg-[#f3f7fc] text-[#142b4e]":"h-full min-h-0 overflow-y-auto bg-[#f3f7fc] text-[#142b4e]"}>
