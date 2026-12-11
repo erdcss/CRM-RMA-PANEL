@@ -102,15 +102,19 @@ export function drawClassicSalesPage(ctx:CanvasRenderingContext2D,data:SalesInvo
   summary("Bu Listeden Önceki Bakiye",prior==null?"—":num(prior)+" ₺",y);y+=sh;
   summary("Toplam Bakiye",after==null?"—":num(after)+" ₺",y);y+=sh;
  }else{text("Belgenin devamı sonraki sayfadadır.",R,y+18,15,true,500,"right");y+=25;}
- // Keep optional notes and the mandatory internal-document warning close to the content,
+ // Keep optional notes and the applicable internal-document warning close to the content,
  // leaving the remaining page blank. Never silently turn a return or archive into a sale.
  y+=12;
  for(const note of [config.headerNote,config.footerNote]){
   if(!note)continue;const rows=wrap(note,R-X-10,14);rows.forEach(row=>{text(row,X+4,y+14,14,false,R-X-10);y+=17;});
  }
- const warning=(data.invoice.kind==="sale_return"?"SATIŞ İADESİ · ":"")+(data.importedArchive?"Arşiv / cari ekstre kaydı · Resmî fatura değildir.":"Dahili ön muhasebe belgesi · GİB e-Fatura / e-Arşiv yerine geçmez.");
- if(y+25>H-25)throw Error("Fatura açıklamaları sayfaya sığmıyor.");
- text(warning,X+4,y+15,12,false,R-X-12);
+ // Archived documents retain their "Arşiv Ekstre Tutarı" label in the summary.
+ // Omit the redundant archive footer in the classic print layout only.
+ if(!data.importedArchive){
+  const warning=(data.invoice.kind==="sale_return"?"SATIŞ İADESİ · ":"")+"Dahili ön muhasebe belgesi · GİB e-Fatura / e-Arşiv yerine geçmez.";
+  if(y+25>H-25)throw Error("Fatura açıklamaları sayfaya sığmıyor.");
+  text(warning,X+4,y+15,12,false,R-X-12);
+ }else if(y>H-25)throw Error("Fatura açıklamaları sayfaya sığmıyor.");
 }
 
 // A raster preview is only used in Settings; downloaded PDFs use the same
