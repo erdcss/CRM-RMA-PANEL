@@ -68,6 +68,7 @@ export default function B2BStorefront() {
     queryFn: loadProducts,
     enabled: session !== undefined,
     staleTime: 30_000,
+    refetchInterval:30_000,
   });
   const { data: supplierProducts = [], isLoading: loadingSuppliers } = useQuery({
     queryKey: ["/api/marketplace/products", loggedIn ? "member" : "guest"],
@@ -88,6 +89,7 @@ export default function B2BStorefront() {
     staleTime:10_000,
   });
   const isLoading = loadingOwn || loadingSuppliers;
+  useEffect(()=>{setCatalogNow(Date.now());},[products]);
   // Move newly-added products to wholesale exactly after their 24-hour window,
   // even while the homepage remains open.
   useEffect(() => {
