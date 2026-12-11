@@ -16,7 +16,7 @@ import type { PoolClient } from "pg";
 import { backfillExistingDukkanProducts, ensureDukkanB2BBridge, importAllB2BToDukkan, syncDukkanToB2B, unpublishDukkanProduct, validateDukkanImages } from "./dukkan-b2b-sync";
 import { notifyMetaCatalogChange } from "./meta-catalog-sync";
 import { dukkanStockTotalsSql, dukkanStockHistorySql } from "./dukkan-stock-ledger";
-import {LOGISTICS_SCHEMA_SQL,freightIdSchema,resolveFreightSelection,registerDukkanLogistics} from "./dukkan-logistics";
+import {LOGISTICS_SCHEMA_SQL,freightIdSchema,isFreight,resolveFreightSelection,registerDukkanLogistics} from "./dukkan-logistics";
 import {resolveShippingParty,hasShippingStreet,resolveFreightContact,resolveShippingRegion} from "./dukkan-shipping-address";
 import {dukkanDailyCariSql,isDailyReportDate} from "./dukkan-daily-reports";
 import {dukkanTodaySql} from "./dukkan-today-activity";
@@ -2377,7 +2377,8 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const hash=p.sourceDocumentSha256;
     const requestKey=hash?hash.slice(0,8)+"-"+hash.slice(8,12)+"-4"+hash.slice(13,16)+"-a"+hash.slice(17,20)+"-"+hash.slice(20,32):p.requestKey;
     const invoice=await transaction(async c=>{
-      if(draftPosting.draftId){const locked=await lockDraftForPosting(c,sid,draftPosting.draftId,draftPosting.draftRevision!,p);if(locked.existing)return locked.existing;}
+      let draftFreight:any;
+      if(draftPosting.draftId){const locked=await lockDraftForPosting(c,sid,draftPosting.draftId,draftPosting.draftRevision!,p);if(locked.existing)return locked.existing;draftFreight=locked.freight;}
       if(imported)await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",["dukkan-sale-import:"+sid+":"+requestKey]);
       const duplicate=await c.query("SELECT * FROM dukkan_invoices WHERE store_id=$1 AND request_key=$2",[sid,requestKey]);
       if(duplicate.rowCount){
@@ -2406,7 +2407,8 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       const taxTotal=money(lines.reduce((s,l)=>s+l.vat,0));
       const grandTotal=money(subtotal+taxTotal);
       if(imported&&Math.round(grandTotal*100)!==Math.round(p.expectedTotal!*100))throw Object.assign(new Error("Fiş toplamı ile hesaplanan satış toplamı eşleşmiyor."),{status:422});
-      const freight=await resolveFreightSelection(c,sid,p.kind,p.shippingType,p.freightCompanyId);
+      if(!imported&&p.kind==="sale"&&isFreight(p.shippingType)&&p.freightCompanyId===null)throw Object.assign(Error("Gönderim için kayıtlı ambar firması seçin."),{status:400});
+      const freight=await resolveFreightSelection(c,sid,p.kind,p.shippingType,p.freightCompanyId,draftFreight);
       const inserted=await c.query("INSERT INTO dukkan_invoices(store_id,party_id,kind,invoice_no,issued_at,subtotal,tax_total,grand_total,request_key,created_by,shipping_type,source_document_no,issued_time,package_count,freight_company_id,freight_snapshot) VALUES($1,$2,$3,nextval('dukkan_invoice_number_seq')::text,COALESCE($4::date,CASE WHEN $3 IN ('purchase','purchase_return') THEN (NOW() AT TIME ZONE 'Europe/Istanbul')::date ELSE CURRENT_DATE END),$5,$6,$7,$8,$9,$10,$11,CASE WHEN $3 IN ('purchase','purchase_return') THEN COALESCE($12::time,CASE WHEN $4::date IS NULL OR $4::date=(NOW() AT TIME ZONE 'Europe/Istanbul')::date THEN date_trunc('minute',NOW() AT TIME ZONE 'Europe/Istanbul')::time END) ELSE NULL END,$13,$14,$15::jsonb) RETURNING *",[sid,p.partyId,p.kind,p.date||null,subtotal,taxTotal,grandTotal,requestKey,user(res),p.shippingType||null,imported?p.sourceDocumentNumber:null,p.time||null,p.shippingType?p.packageCount??null:null,freight.id,JSON.stringify(freight.snapshot)]);
       const doc=inserted.rows[0];
       const sign=(p.kind==="purchase" || p.kind==="sale_return")?1:-1;
