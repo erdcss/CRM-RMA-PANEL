@@ -1,0 +1,19 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {summarizeCariReport,renderCariBalanceReport,type CariReportRow} from "../shared/dukkan-cari-balance-pdf";
+import {registerServerFonts} from "./dukkan-mail";
+test("separates signed balances, excludes zero and calculates exact cents",()=>{
+ const r=summarizeCariReport([{name:"A",balance:"2512753.70"},{name:"B",balance:"-1235649.00"},{name:"C",balance:"0.00"}]);
+ assert.equal(r.debt.length,1);assert.equal(r.credit.length,1);assert.equal(r.net,BigInt("127710470"));
+ assert.equal(r.debtTotal,BigInt("251275370"));assert.equal(r.creditTotal,BigInt("123564900"));
+});
+test("combined PDF renders multiple pages using Turkish fonts and both sections",async()=>{
+ const rows:CariReportRow[]=Array.from({length:70},(_,i)=>({name:"Örnek cari "+i,city:"İstanbul",type:"customer",balance:i<53?"34500.25":"-1499.99",email:"test@example.com",account_code:String(i)}));
+ const pdf=await renderCariBalanceReport({storeName:"ÇALIŞKAN GROUP",generatedAt:"2026-12-11T09:00:00Z",company:{companyName:"Çalışkan B2B",companyAddress:"İstoç, Bağcılar",companyEmail:"",companyPhone:""},rows},registerServerFonts);
+ assert.ok(pdf.getNumberOfPages()>=3);
+ assert.equal(Buffer.from(pdf.output("arraybuffer")).subarray(0,5).toString(),"%PDF-");
+});
+test("empty reports still render two sections",async()=>{
+ const pdf=await renderCariBalanceReport({storeName:"Örnek Mağaza",generatedAt:"2026-12-11T09:00:00Z",company:{companyName:"",companyAddress:"",companyEmail:"",companyPhone:""},rows:[]},registerServerFonts);
+ assert.ok(pdf.getNumberOfPages()>=2);
+});
