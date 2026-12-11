@@ -63,14 +63,14 @@ export default function B2BStorefront() {
     session?.role === "b2b_customer" &&
     session?.isActive === true;
 
-  const { data: ownProducts = [], isLoading: loadingOwn } = useQuery({
+  const { data: ownProducts = [], isLoading: loadingOwn, dataUpdatedAt: ownUpdatedAt } = useQuery({
     queryKey: ["/api/b2b/products", loggedIn ? session?.id : "guest"],
     queryFn: loadProducts,
     enabled: session !== undefined,
     staleTime: 30_000,
     refetchInterval:30_000,
   });
-  const { data: supplierProducts = [], isLoading: loadingSuppliers } = useQuery({
+  const { data: supplierProducts = [], isLoading: loadingSuppliers, dataUpdatedAt: supplierUpdatedAt } = useQuery({
     queryKey: ["/api/marketplace/products", loggedIn ? "member" : "guest"],
     queryFn: loadApprovedSupplierProducts,
     enabled: session !== undefined,
@@ -89,7 +89,7 @@ export default function B2BStorefront() {
     staleTime:10_000,
   });
   const isLoading = loadingOwn || loadingSuppliers;
-  useEffect(()=>{setCatalogNow(Date.now());},[products]);
+  useEffect(()=>{setCatalogNow(Date.now());},[ownUpdatedAt,supplierUpdatedAt]);
   // Move newly-added products to wholesale exactly after their 24-hour window,
   // even while the homepage remains open.
   useEffect(() => {
