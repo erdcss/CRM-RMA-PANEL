@@ -1,5 +1,5 @@
 import {useLayoutEffect,useRef,useState,type InputHTMLAttributes} from "react";
-import {formatMoneyInput,parseMoneyInput} from "@shared/dukkan-money-input";
+import {formatMoneyInput,parseMoneyInput,parsePastedMoney} from "@shared/dukkan-money-input";
 type Props=Omit<InputHTMLAttributes<HTMLInputElement>,"type"|"value"|"onChange"|"step"> & {value:string|number;onValueChange:(value:string)=>void};
 export function DukkanMoneyInput({value,onValueChange,min=0,max,onBlur,...props}:Props){
  const input=useRef<HTMLInputElement>(null),caret=useRef<number|null>(null);
@@ -12,6 +12,16 @@ export function DukkanMoneyInput({value,onValueChange,min=0,max,onBlur,...props}
  };
  useLayoutEffect(()=>{const el=input.current;if(!el)return;validate(el,raw);if(caret.current!==null){el.setSelectionRange(caret.current,caret.current);caret.current=null;}});
  return <input {...props} ref={input} type="text" inputMode="decimal" value={display}
+  onPaste={event=>{
+   event.preventDefault();
+   const el=event.currentTarget,rawPaste=parsePastedMoney(event.clipboardData.getData("text"));
+   if(rawPaste===null)return;
+   const start=el.selectionStart??0,end=el.selectionEnd??display.length;
+   const next=start===0&&end===display.length?rawPaste:parseMoneyInput(display.slice(0,start)+formatMoneyInput(rawPaste)+display.slice(end));
+   if(next===null)return;
+   const formatted=formatMoneyInput(next);
+   caret.current=formatted.length;validate(el,next);setEditing(next);onValueChange(next);
+  }}
   onChange={event=>{
    const el=event.currentTarget,typed=el.value,pos=el.selectionStart??typed.length;
    const next=parseMoneyInput(typed);
