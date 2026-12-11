@@ -2260,7 +2260,8 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     if(!result.rowCount)return res.status(404).json({error:"Fatura bulunamadı."});
     const doc=result.rows[0];
     if(["purchase","purchase_return"].includes(doc.kind))accountant(res);
-    if(!doc.shipping_type)return res.status(400).json({error:"Bu faturada gönderim tipi seçilmemiş."});
+    // Manual sales may prepare a shipment printout without revising the posted invoice.
+    if(!doc.shipping_type&&doc.kind!=="sale")return res.status(400).json({error:"Bu faturada gönderim tipi seçilmemiş."});
     const templates=await db.query("SELECT kind,settings FROM dukkan_invoice_form_templates WHERE store_id=$1",[sid]);
     const sale=resolveInvoiceFormForStore("sale",templates.rows.find(r=>r.kind==="sale")?.settings,doc.store_name);
     const purchase=resolveInvoiceFormForStore("purchase",templates.rows.find(r=>r.kind==="purchase")?.settings,doc.store_name);
@@ -2292,7 +2293,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     }
     const outbound=doc.kind==="sale"||doc.kind==="purchase_return";
     res.setHeader("Cache-Control","private, no-store");
-    res.json({invoiceNo:String(doc.invoice_no),shippingType:doc.shipping_type,packageCount:doc.package_count,storeName:doc.store_name,companyEmail:config.companyEmail||sale.companyEmail||"",receiverRegion:outbound?region:{city:"",district:""},...resolveFreightContact(doc),sender:outbound?company:party,receiver:outbound?party:company});
+    res.json({invoiceNo:String(doc.invoice_no),shippingType:doc.shipping_type||"",packageCount:doc.package_count==null?null:Number(doc.package_count),storeName:doc.store_name,companyEmail:config.companyEmail||sale.companyEmail||"",receiverRegion:outbound?region:{city:"",district:""},...resolveFreightContact(doc),sender:outbound?company:party,receiver:outbound?party:company});
   }));
   // Posted purchase and sales revisions require accountant privileges; archival corrections use separate routes.
   app.patch("/api/dukkan/stores/:storeId/invoices/:invoiceId",safe(async(req,res)=>{
