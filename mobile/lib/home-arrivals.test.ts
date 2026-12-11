@@ -48,3 +48,10 @@ test('approved suppliers retain their real creation timestamp and a namespaced i
   assert.equal(mapped.seller_slug, 'approved-store');
   assert.deepEqual(splitHomepageProducts([mapped], now).newArrivals.map(x => x.id), ['mp-82']);
 });
+
+test('old catalog products with a finalized sale event return to mobile arrivals for 24 hours',()=>{
+ const sold={...product('sold',80*3_600_000,6),new_arrival_at:new Date(now-2*3_600_000).toISOString()};
+ assert.deepEqual(splitHomepageProducts([sold],now).newArrivals.map(p=>p.id),['sold']);
+ assert.equal(nextHomepageArrivalExpiry([sold],now),now+22*3_600_000);
+ assert.equal(splitHomepageProducts([sold],now+22*3_600_000).newArrivals.length,0);
+});
