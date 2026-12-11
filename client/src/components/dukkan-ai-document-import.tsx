@@ -1,5 +1,6 @@
 import {useEffect,useState} from "react";
 import {FileSpreadsheet,FileUp,Loader2,ScanText,X} from "lucide-react";
+import {DukkanBalanceSync} from "./dukkan-balance-sync";
 import {DukkanCariStatementImport} from "./dukkan-cari-statement-import";
 import {DukkanCariSearchPicker} from "./dukkan-cari-search-picker";
 import {DukkanAiSaleReview} from "./dukkan-ai-sale-review";
@@ -34,8 +35,8 @@ function asBase64(file:File):Promise<string>{
   reader.readAsDataURL(file);
  });
 }
-export function DukkanAiDocumentImport({section,base,onApply,onImported,parties=[],products=[]}:{
- section:DocumentSection;base:string;onApply:(draft:AiDocumentDraft)=>void;onImported:(result?:{invoiceNumber:string;alreadyImported?:boolean})=>void;parties?:Record<string,any>[];products?:Record<string,any>[];
+export function DukkanAiDocumentImport({section,base,onApply,onImported,onBalanceSynced,parties=[],products=[]}:{
+ section:DocumentSection;base:string;onApply:(draft:AiDocumentDraft)=>void;onImported:(result?:{invoiceNumber:string;alreadyImported?:boolean})=>void;onBalanceSynced?:(count:number)=>void;parties?:Record<string,any>[];products?:Record<string,any>[];
 }){
  const [open,setOpen]=useState(false),[file,setFile]=useState<File|null>(null);
  const [salePartyId,setSalePartyId]=useState("");
@@ -43,7 +44,7 @@ export function DukkanAiDocumentImport({section,base,onApply,onImported,parties=
  const saleParty=saleParties.find(p=>String(p.id)===salePartyId);
  const [preview,setPreview]=useState(""),[result,setResult]=useState<AiDocumentDraft|null>(null);
  const [error,setError]=useState(""),[busy,setBusy]=useState(false);
- const [cariMode,setCariMode]=useState<"profile"|"movements">("profile");
+ const [cariMode,setCariMode]=useState<"profile"|"movements"|"balance">("profile");
  const [excelPreview,setExcelPreview]=useState<ExcelPreview|null>(null);
  const [excelConfirmed,setExcelConfirmed]=useState(false);
  const [excelDecisions,setExcelDecisions]=useState<Record<string,string>>({});
@@ -132,17 +133,18 @@ export function DukkanAiDocumentImport({section,base,onApply,onImported,parties=
      <div><h3 className="font-black">AI Belge İçe Aktarma</h3><p className="text-xs text-slate-500">Belge okunur, taslak hazırlanır; onay olmadan muhasebe kaydı yapılmaz.</p></div>
      <button type="button" disabled={busy} onClick={close} aria-label="Kapat"><X size={22}/></button>
     </header>
-    {section==="parties"&&<nav aria-label="Cari belge aktarım türü" className="grid grid-cols-2 gap-2 border-b border-[#e4ebf4] px-5 py-3">
-      <button type="button" aria-pressed={cariMode==="profile"} onClick={()=>{setCariMode("profile");setExcelPreview(null);setResult(null);setExcelConfirmed(false);setExcelDecisions({});setExcelNeedsReview(false);setError("");}}
+    {section==="parties"&&<nav aria-label="Cari belge aktarım türü" className="grid grid-cols-1 gap-2 border-b border-[#e4ebf4] px-5 py-3 sm:grid-cols-3">
+      <button type="button" disabled={busy} aria-pressed={cariMode==="profile"} onClick={()=>{setCariMode("profile");setExcelPreview(null);setResult(null);setExcelConfirmed(false);setExcelDecisions({});setExcelNeedsReview(false);setError("");}}
         className={"rounded-xl px-4 py-3 text-xs font-bold "+(cariMode==="profile"?"bg-[#143e6d] text-white":"bg-slate-100 text-slate-600")}>
         Cari Kartı Bilgilerini İçe Aktar
       </button>
-      <button type="button" aria-pressed={cariMode==="movements"} onClick={()=>{setCariMode("movements");setExcelPreview(null);setResult(null);setExcelConfirmed(false);setExcelDecisions({});setExcelNeedsReview(false);setError("");}}
+      <button type="button" disabled={busy} aria-pressed={cariMode==="movements"} onClick={()=>{setCariMode("movements");setExcelPreview(null);setResult(null);setExcelConfirmed(false);setExcelDecisions({});setExcelNeedsReview(false);setError("");}}
         className={"rounded-xl px-4 py-3 text-xs font-bold "+(cariMode==="movements"?"bg-[#143e6d] text-white":"bg-slate-100 text-slate-600")}>
         Cari Hesaba Ait Hareketleri İçe Aktar
       </button>
+      <button type="button" disabled={busy} aria-pressed={cariMode==="balance"} onClick={()=>{setCariMode("balance");setFile(null);setResult(null);setExcelPreview(null);setError("");}} className={"rounded-xl px-4 py-3 text-xs font-bold "+(cariMode==="balance"?"bg-[#143e6d] text-white":"bg-slate-100 text-slate-600")}>Cari Hesapları Eşitle</button>
     </nav>}
-    {section==="parties"&&cariMode==="movements"?
+    {section==="parties"&&cariMode==="balance"?<DukkanBalanceSync base={base} busy={busy} onBusy={setBusy} onApplied={count=>{closeAfterImport();if(onBalanceSynced)onBalanceSynced(count);else onImported();}}/>:section==="parties"&&cariMode==="movements"?
       <DukkanCariStatementImport base={base}
         onImported={()=>{closeAfterImport();onImported();}}/>:
     <div className="grid min-h-0 flex-1 gap-4 overflow-auto p-5 md:grid-cols-2">
