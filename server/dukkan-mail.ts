@@ -34,11 +34,11 @@ const date=(v:unknown)=>String(v??"").slice(0,10).split("-").reverse().join(".")
 const fingerprint=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const SQL=[
  "CREATE TABLE IF NOT EXISTS dukkan_mail_templates(store_id BIGINT NOT NULL REFERENCES dukkan_stores(id),kind TEXT NOT NULL CHECK(kind IN ('invoice','shipment')),subject TEXT NOT NULL,body TEXT NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_by INTEGER REFERENCES users(id),PRIMARY KEY(store_id,kind))",
- "CREATE TABLE IF NOT EXISTS dukkan_invoice_mail_log(id BIGSERIAL PRIMARY KEY,store_id BIGINT NOT NULL REFERENCES dukkan_stores(id),invoice_id BIGINT NOT NULL REFERENCES dukkan_invoices(id),kind TEXT NOT NULL CHECK(kind IN ('invoice','shipment')),recipient TEXT NOT NULL,request_key UUID NOT NULL,invoice_revision INTEGER NOT NULL,actor_id INTEGER NOT NULL REFERENCES users(id),status TEXT NOT NULL CHECK(status IN ('sending','sent','failed')),created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),finished_at TIMESTAMPTZ,UNIQUE(store_id,request_key,recipient))",
+ "CREATE TABLE IF NOT EXISTS dukkan_invoice_mail_log(id BIGSERIAL PRIMARY KEY,store_id BIGINT NOT NULL REFERENCES dukkan_stores(id),invoice_id BIGINT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('invoice','shipment')),recipient TEXT NOT NULL,request_key UUID NOT NULL,invoice_revision INTEGER NOT NULL,actor_id INTEGER NOT NULL REFERENCES users(id),status TEXT NOT NULL CHECK(status IN ('sending','sent','failed')),created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),finished_at TIMESTAMPTZ,UNIQUE(store_id,request_key,recipient))",
  "CREATE INDEX IF NOT EXISTS dukkan_invoice_mail_lookup ON dukkan_invoice_mail_log(store_id,invoice_id,kind,created_at DESC)"
 ];
 let fonts:Promise<string[]>|undefined;
-async function registerServerFonts(pdf:jsPDF){
+export async function registerServerFonts(pdf:jsPDF){
  fonts??=Promise.all(["DejaVuSans.ttf","DejaVuSans-Bold.ttf"].map(async n=>{
    for(const base of ["dist/public/print-fonts","public/print-fonts"]){
     try{return (await readFile(resolve(process.cwd(),base,n))).toString("base64");}catch{}
