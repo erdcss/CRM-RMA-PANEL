@@ -188,9 +188,9 @@ export default function DukkanCariEdit({id}:{id:string}){
       <span className="mb-1.5 block text-xs font-bold text-slate-600">{label}</span>
       <input className={fieldClass} required={required} value={form[key]}
         maxLength={key==="name"||key==="contactPrimary"||key==="contactSecondary"?180:
-          key==="email"||key==="specialCode"||key==="specialCode2"||key==="specialCode3"?200:
+          key==="email"?2600:key==="specialCode"||key==="specialCode2"||key==="specialCode3"?200:
           ["phone","phoneSecondary","faxNumber","mobileNumber"].includes(key)?50:120}
-        type={key==="email"?"email":["phone","phoneSecondary","faxNumber","mobileNumber"].includes(key)?"tel":"text"}
+        type={["phone","phoneSecondary","faxNumber","mobileNumber"].includes(key)?"tel":"text"} placeholder={key==="email"?"Birden fazla adresi virgülle ayırın":undefined}
         onChange={event=>edit(key,event.target.value)}/>
     </label>;
 
@@ -269,7 +269,7 @@ export default function DukkanCariEdit({id}:{id:string}){
                   {input("phoneSecondary","Telefon 2")}
                   {input("faxNumber","Fax No")}
                   {input("mobileNumber","GSM No")}
-                  {input("email","E-Mail")}
+                  {input("email","E-posta adresleri")}
                 </div>
               </section>
               <section>
