@@ -1482,9 +1482,10 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
               {searching&&<span role="status" className="text-xs font-semibold text-slate-500">{searchLoading?"Aranıyor...":searchError?"Arama başarısız":displayed.length+" eşleşen fatura"}</span>}
             </div>}
             {section!=="stock"&&!(standaloneInvoiceCreate&&["sales","purchases"].includes(section))&&!(standaloneProductCreate&&section==="products")&&<div className="overflow-x-auto rounded-2xl border border-[#e8eef7]">
-              <table className={"w-full border-collapse text-left text-sm "+(section==="products"?"min-w-[1120px]":isCariSection?"min-w-[1120px]":"min-w-[650px]")}>
-                <thead className="bg-[#f0f5fc] text-xs font-bold text-[#58708d]"><tr>
-                  {isCariSection&&isManager&&canAccount&&<th className="w-10 px-2 py-3 text-center">
+              <table className={"w-full border-collapse text-left text-sm "+(section==="products"?"min-w-[1120px]":isCariSection?"min-w-[940px] table-fixed !text-xs":"min-w-[650px]")}>
+                {isCariSection&&<colgroup>{isManager&&canAccount&&<col className="w-[30px]"/>}<col className="w-[65px]"/><col className="w-[82px]"/><col/><col className="w-[88px]"/><col className="w-[105px]"/><col className="w-[118px]"/><col className="w-[123px]"/>{isWriter&&canAccount&&<col className={isManager?"w-[148px]":"w-[96px]"}/>}</colgroup>}
+                 <thead className="bg-[#f0f5fc] text-xs font-bold text-[#58708d]"><tr>
+                  {isCariSection&&isManager&&canAccount&&<th className="px-1 py-2 text-center">
                     <input type="checkbox" className="h-4 w-4 accent-[#174b83]"
                       aria-label="Listelenen tüm carileri seç"
                       checked={visibleCariIds.length>0&&visibleCariIds.every(id=>selectedCariIds.has(id))}
@@ -1510,9 +1511,9 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                     section==="orders"?["Sipariş No","Cari","Tür","Durum"]:
                     section==="instruments"?["Belge No","Cari","Tür","Tutar","Vade","Durum"]:
                     section==="banks"?["Tarih","Banka","İşlem","Tutar"]:
-                    ["Tarih","Cari","Borç","Alacak","Açıklama"]).map(h=><th key={h} className="px-4 py-4 font-semibold">{h}</th>)}
+                    ["Tarih","Cari","Borç","Alacak","Açıklama"]).map(h=><th key={h} className={"font-semibold "+(isCariSection?"px-2 py-2 "+(h==="Bakiye"?"text-right":"text-left"):"px-4 py-4")}>{h}</th>)}
                   {(section==="sales"||section==="purchases"||section==="instruments"||(section==="products"&&canManage))&&<th className="px-3 py-3">İşlem</th>}
-                  {isCariSection&&isWriter&&canAccount&&<th className="sticky right-0 z-10 w-[125px] bg-[#f0f5fc] px-3 py-3 text-right">İşlemler</th>}
+                  {isCariSection&&isWriter&&canAccount&&<th className="bg-[#f0f5fc] px-2 py-2 text-center">İşlemler</th>}
                 </tr></thead>
                 <tbody>{tableRows.map(r=><tr key={String(r._source||section)+":"+String(r.id)}
                   className={"group border-t border-[#edf1f7] hover:bg-[#f7faff] "+((section==="products"&&canManage&&(r._source!=="b2b"||(isAdmin&&!r.linked_to_store)))||(isCariSection&&isWriter&&canAccount)?"cursor-pointer":"")}
@@ -1528,7 +1529,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                     if(section!=="products"||!canManage||(r._source==="b2b"&&(!isAdmin||r.linked_to_store)))return;
                     void editProduct(r);
                   }}>
-                  {isCariSection&&isManager&&canAccount&&<td className="w-10 px-2 py-3 text-center">
+                  {isCariSection&&isManager&&canAccount&&<td className="px-1 py-1.5 text-center align-middle">
                     <input type="checkbox" className="h-4 w-4 accent-[#174b83]"
                       aria-label={String(r.name||"Cari")+" hesabını seç"}
                       checked={selectedCariIds.has(String(r.id))}
@@ -1616,17 +1617,17 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                       })()}
                     </td>
                   </>:(
-                    isCariSection?[r.source_cari_no||"—",r.account_code||"—",String(r.name||"—")+" · "+(Number(r.balance)<0?"Alacak ":Number(r.balance)>0?"Borç ":"Bakiye ")+currency(Math.abs(Number(r.balance||0))),r.city||"—",r.type==="both"?"Müşteri / Tedarikçi":r.type==="supplier"?"Tedarikçi":"Müşteri",r.phone||"—",r.balance==null?"—":(Number(r.balance)<0?"Alacak ":Number(r.balance)>0?"Borç ":"Bakiye ")+currency(Math.abs(Number(r.balance)))]:
+                    isCariSection?[r.source_cari_no||"—",r.account_code||"—",String(r.name||"—"),r.city||"—",r.type==="both"?"Müşteri / Tedarikçi":r.type==="supplier"?"Tedarikçi":"Müşteri",r.phone||"—",r.balance==null?"—":(Number(r.balance)<0?"Alacak ":Number(r.balance)>0?"Borç ":"Bakiye ")+currency(Math.abs(Number(r.balance)))]:
                     ["sales","purchases","overview"].includes(section)?[r.imported_archive?String(r.invoice_no)+" · Arşiv (Ekstre)":r.b2b_order_id?String(r.invoice_no)+" · B2B":r.invoice_no,r.party_name,typeLabel[r.kind]||r.kind,currency(r.grand_total),[r.issued_at?.slice(0,10),section==="purchases"&&r.issued_time?String(r.issued_time).slice(0,5):""].filter(Boolean).join(" ")]:
                     section==="orders"?[r.order_no,r.party_name,typeLabel[r.kind]||r.kind,r.status]:
                     section==="instruments"?[r.document_no,r.party_name,(r.kind==="cheque"?"Çek":"Senet")+" · "+(typeLabel[r.direction]||""),currency(r.amount),r.due_date?.slice(0,10),typeLabel[r.status]||r.status]:
                     section==="banks"?[String(r.created_at).slice(0,10),r.bank_name,r.type,currency(r.amount)]:
                     [String(r.created_at).slice(0,10),r.party_name,currency(r.debit),currency(r.credit),r.description]
-                  ).map((v,i)=><td key={i} className="whitespace-nowrap px-4 py-3.5">
+                  ).map((v,i)=><td key={i} className={isCariSection?"px-2 py-1.5 align-middle leading-4 "+(i===6?"text-right tabular-nums whitespace-nowrap":i===5?"break-all tabular-nums":"break-words"):"whitespace-nowrap px-4 py-3.5"}>
                     {["sales","purchases"].includes(section)&&i===0?
                       <button type="button" onClick={()=>navigate(invoiceRoute(r,"view"))}
                         className="text-left font-semibold text-blue-800 hover:underline"
-                        aria-label={"Faturayı aç: "+r.invoice_no}>{fmt(v)}</button>:isCariSection&&i===2?<div className="flex items-center gap-2"><span>{fmt(v)}</span>{r.is_b2b_customer===true&&<span className="inline-flex rounded-md border border-yellow-300 bg-yellow-200 px-2 py-1 text-[10px] font-bold text-yellow-950">B2B müşterisi</span>}</div>:fmt(v)}
+                        aria-label={"Faturayı aç: "+r.invoice_no}>{fmt(v)}</button>:isCariSection&&i===2?<div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"><span className="min-w-0 break-words font-medium">{fmt(v)}</span>{r.is_b2b_customer===true&&<span className="inline-flex shrink-0 whitespace-nowrap rounded border border-yellow-200 bg-yellow-50 px-1 py-0.5 text-[9px] font-semibold leading-none text-yellow-900">B2B müşterisi</span>}</div>:isCariSection&&i===6?<span className={"font-semibold "+(Number(r.balance)>0?"text-[#174b83]":Number(r.balance)<0?"text-emerald-700":"text-slate-500")}>{fmt(v)}</span>:fmt(v)}
                   </td>)}
                   {(section==="sales"||section==="purchases")&&<td className="px-3 py-3">
                     <DukkanInvoiceActionMenu compact={section==="sales"}>
@@ -1675,19 +1676,19 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                         className="ml-1 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-40">
                         Yayından Kaldır</button>}
                   </td>}
-                  {isCariSection&&isWriter&&canAccount&&<td className="sticky right-0 z-[1] bg-white/95 px-3 py-2 text-right transition-colors group-hover:bg-[#f7faff]">
+                  {isCariSection&&isWriter&&canAccount&&<td className="px-1.5 py-1.5 align-middle"><div className="flex flex-nowrap items-center justify-end gap-1">
                     <button type="button" aria-label={String(r.name)+" cari işlemlerini aç"}
                       onClick={event=>{event.stopPropagation();setSelectedCariAction(r);}}
-                      className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl bg-[#122a51] px-3 py-2 text-xs font-bold text-white shadow-sm transition-all duration-300 ease-out hover:bg-[#1c4f8b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 md:translate-x-2 md:opacity-0 md:group-hover:translate-x-0 md:group-hover:opacity-100 md:group-focus-within:translate-x-0 md:group-focus-within:opacity-100">
-                      İşlem Yap <ChevronRight size={14}/>
+                      className="inline-flex h-7 shrink-0 items-center justify-center gap-0.5 whitespace-nowrap rounded-md bg-[#122a51] px-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#1c4f8b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
+                      İşlem Yap <ChevronRight size={12}/>
                     </button>
                     {isManager&&<button type="button" disabled={bulkCariBusy}
                       aria-label={String(r.name)+" cari kartını sil"} title="Cari kartı sil"
                       onClick={event=>{event.stopPropagation();void deleteCariCards([r]);}}
-                      className="ml-1 inline-flex min-h-9 items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-2.5 py-2 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-40">
-                      <Trash2 size={14}/> Sil
+                      className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-red-200 bg-red-50 px-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-100 disabled:opacity-40">
+                      <Trash2 size={12}/> Sil
                     </button>}
-                  </td>}
+                  </div></td>}
                   {section==="instruments"&&<td className="px-3 py-3">{r.status==="pending"&&isWriter?<select className="rounded-md border p-1 text-xs" defaultValue="" onChange={e=>void updateInstrument(r,e.target.value)}><option value="" disabled>Durum değiştir</option><option value="settled">Tahsil/Ödendi</option><option value="bounced">Karşılıksız</option><option value="cancelled">İptal</option></select>:null}</td>}
                 </tr>)}</tbody>
               </table>
