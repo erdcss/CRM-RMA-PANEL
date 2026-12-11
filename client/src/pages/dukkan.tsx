@@ -1053,7 +1053,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-start gap-3"><span className="rounded-xl border border-[#d6e5f5] bg-white p-3 text-[#143e6d]"><FileText size={23}/></span><div>
                   <h3 className="font-bold text-[#163251]">Borçlu ve Alacaklı Cariler</h3>
-                  <p className="mt-1 text-sm text-slate-500">Tek PDF · Borçlular, alacaklılar ve net bakiye özeti · A4</p>
+                  <p className="mt-1 text-sm text-slate-500">Tek sayfa PDF · Borçlular, alacaklılar ve net bakiye özeti · A4 dikey</p>
                   <p className="mt-2 text-sm font-bold tabular-nums text-[#142b4e]">{parties.filter(p=>Number(p.balance)!==0).length} cari hesap · Net bakiye: {currency(parties.reduce((sum,p)=>sum+Math.round(Number(p.balance||0)*100),0)/100)}</p>
                 </div></div>
                 <button type="button" disabled={exportingCari!==null} onClick={()=>void downloadCariPdf()} className={buttonClass+" w-full sm:w-auto"}>
