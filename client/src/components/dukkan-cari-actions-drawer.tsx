@@ -1,3 +1,4 @@
+import {DukkanMoneyInput} from "@/components/dukkan-money-input";
 import {renderDetailedStatementPdf,type StatementLetterhead} from "@/lib/dukkan-detailed-statement-pdf";
 import {showDukkanInvoicePrint} from "@/lib/dukkan-invoice-pdf";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -480,8 +481,8 @@ export function DukkanCariActionsDrawer({party,storeId,banks,onClose,onUpdated,o
             <input type="date" required className={inputStyle+" mt-2"} value={date} onChange={e=>setDate(e.target.value)}/>
           </label>
           <label className="block text-xs font-bold text-slate-600">Tutar (₺)
-            <input className={inputStyle+" mt-2"} type="number" required min="0.01" max="999999999999" step="0.01"
-              placeholder="0,00" value={amount} onChange={e=>setAmount(e.target.value)}/>
+            <DukkanMoneyInput className={inputStyle+" mt-2"} required min="0.01" max="999999999999"
+              placeholder="0,00" value={amount} onValueChange={v=>setAmount(v)}/>
           </label>
           {view!=="opening"&&(method==="cheque"||method==="promissory")&&<label className="block text-xs font-bold text-slate-600">Vade Tarihi
             <input type="date" required value={dueDate} onChange={e=>setDueDate(e.target.value)} className={inputStyle+" mt-2"}/>
