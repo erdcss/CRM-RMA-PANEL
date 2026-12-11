@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-co
   && cp /usr/share/doc/fonts-dejavu-core/copyright public/print-fonts/LICENSE.txt \
   && rm -rf /var/lib/apt/lists/*
 RUN ./node_modules/.bin/tsx --test server/b2b-order-reference-schema.test.ts server/b2b-approved-order-filter.test.ts
-RUN ./node_modules/.bin/tsx --test shared/b2b-slider-banner.test.ts server/dukkan-mail.test.ts server/dukkan-logistics.test.ts shared/workspace-tab-state.test.ts
+RUN ./node_modules/.bin/tsx --test shared/b2b-slider-banner.test.ts server/dukkan-mail.test.ts server/dukkan-logistics.test.ts shared/workspace-tab-state.test.ts shared/freight-areas.test.ts
 RUN npm run build
 RUN npm prune --omit=dev
 
