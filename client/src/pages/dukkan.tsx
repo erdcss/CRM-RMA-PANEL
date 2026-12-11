@@ -27,6 +27,8 @@ import {DukkanTodayActivity} from "@/components/dukkan-today-activity";
 import { DukkanCariSearchPicker } from "@/components/dukkan-cari-search-picker";
 import {DukkanInvoicePicker} from "@/components/dukkan-invoice-picker";
 import {DukkanInvoiceActionMenu} from "@/components/dukkan-invoice-action-menu";
+import {DukkanInvoiceMailDialog,DukkanMailSettings} from "@/components/dukkan-mail";
+import {Mail,Truck} from "lucide-react";
 import {DukkanShippingType,DukkanShippingLabelDialog} from "@/components/dukkan-shipping";
 import { DukkanCariActionsDrawer } from "@/components/dukkan-cari-actions-drawer";
 import {DukkanNewProductProfitPanel} from "@/components/dukkan-new-product-profit-panel";
@@ -95,7 +97,8 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const [isAdmin,setIsAdmin]=useState(false);
   const [isSuperAdmin,setIsSuperAdmin]=useState(false);
   const [pdfBusyId,setPdfBusyId]=useState<string|null>(null);
-  const [settingsView,setSettingsView]=useState<"general"|"forms">("general");
+  const [settingsView,setSettingsView]=useState<"general"|"forms"|"mail">("general");
+  const [invoiceMail,setInvoiceMail]=useState<{base:string;id:string;kind:"invoice"|"shipment"}|null>(null);
   const [members,setMembers]=useState<Entry[]>([]);
   const [staffCode,setStaffCode]=useState<{username:string;code:string;expiresAt:string;storeId:string}|null>(null);
   const [staffCodeBusy,setStaffCodeBusy]=useState(false);
@@ -207,7 +210,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const canAccessSettings=Boolean(currentStore)||isSuperAdmin;
   useEffect(()=>{
     if(section==="settings"&&!canAccessSettings)setSection("overview");
-    if(settingsView==="forms"&&!canManage&&!isSuperAdmin)setSettingsView("general");
+    if((settingsView==="forms"&&!canManage&&!isSuperAdmin)||(settingsView==="mail"&&!canManage))setSettingsView("general");
   },[section,canAccessSettings,settingsView,canManage,isSuperAdmin]);
   const moduleUrl=(next:Section,shop=storeId,category?:{key:string;name:string}|null,view=false)=>{const params=new URLSearchParams({tab:next,storeId:shop});if(next==="products"){if(view)params.set("view","categories");else if(category){params.set("category",category.key);params.set("categoryName",category.name);}}return "/dukkan?"+params.toString();};
   const goModule=(next:Section,shop=storeId,category?:{key:string;name:string}|null,view=false)=>{if(embeddedProductCreate)return;const url=moduleUrl(next,shop,category,view);if(window.location.pathname+window.location.search!==url)navigate(url);};
@@ -1046,12 +1049,14 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                   (settingsView==="forms"?"bg-[#123d70] text-white":"border border-[#d8e5f3] bg-white text-[#365a7f] hover:bg-sky-50")}>
                 <FileText size={17}/> Formlar
               </button>}
+            {canManage&&<button type="button" onClick={()=>setSettingsView("mail")} aria-pressed={settingsView==="mail"} className={"inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-bold transition "+(settingsView==="mail"?"bg-[#123d70] text-white":"border border-[#d8e5f3] bg-white text-[#365a7f] hover:bg-sky-50")}><Mail size={17}/> Mail</button>}
             </nav>
           </div>}
           {section==="settings"&&settingsView==="forms"&&(canManage||isSuperAdmin)&&<DukkanInvoiceFormSettings
             key={storeId} base={base} storeId={storeId}
             storeName={String(currentStore?.name||"Çalışkan Dükkân")}
             canEdit={canManage}/>}
+          {section==="settings"&&settingsView==="mail"&&canManage&&<DukkanMailSettings key={storeId} base={base}/>}
           {section==="settings"&&settingsView==="general"&&<DukkanTextSizeSettings/>}
           {section==="settings"&&settingsView==="general"&&<DukkanDesktopDownload/>}
           {section==="settings"&&settingsView==="general"&&canManage&&<div className={softCard+" mb-5"}><h2 className="mb-3 font-bold">Personel ve Mağaza Yetkileri</h2><form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void submitSpecial("members",{username:draft.memberUsername,role:draft.memberRole||"cashier"});}}><input className={inputClass+" flex-1"} value={draft.memberUsername||""} onChange={e=>put("memberUsername",e.target.value)} required placeholder="Sistemde kayıtlı kullanıcı adı / e-posta"/><select className={inputClass} value={draft.memberRole||"cashier"} onChange={e=>put("memberRole",e.target.value)}><option value="cashier">Kasiyer</option><option value="accountant">Muhasebeci</option><option value="manager">Mağaza Müdürü</option><option value="viewer">Yalnızca Görüntüleme</option></select><button className={buttonClass} disabled={busy}>Yetki Ata</button></form><div className="mt-3 space-y-2">{members.map(m=><div key={m.user_id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs"><span>{m.username} · {m.role}</span>{currentStore?.role==="owner"&&isAdmin&&m.role!=="owner"&&<button type="button" disabled={staffCodeBusy} onClick={()=>void issueStaffCode(m)} className="rounded-lg border border-sky-200 bg-white px-3 py-2 font-semibold text-sky-800 disabled:opacity-40"><Lock size={13} className="mr-1 inline"/>Geçici Kod Oluştur</button>}</div>)}</div>{staffCode&&staffCode.storeId===storeId&&<div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm"><p className="font-semibold">{staffCode.username} · Tek kullanımlık kod</p><code className="my-2 block select-all break-all font-mono">{staffCode.code}</code><p className="text-xs">15 dakika geçerlidir. Kodu yalnızca ilgili personele iletin; şifre alanına girerek yeni şifresini belirlesin.</p><div className="mt-2 flex gap-2"><button type="button" className="rounded-lg bg-white px-3 py-2 font-semibold" onClick={()=>void navigator.clipboard.writeText(staffCode.code).then(()=>setNotice("Kod kopyalandı")).catch(()=>setError("Kod kopyalanamadı; elle seçip kopyalayın."))}>Kopyala</button><button type="button" className="rounded-lg bg-white px-3 py-2" onClick={()=>setStaffCode(null)}>Kapat</button></div></div>}</div>}
@@ -1616,6 +1621,10 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                       </button>}
                       {!r.imported_archive&&(r.shipping_type||(r.b2b_order_id&&canReviseInvoice))&&<button type="button" onClick={()=>r.shipping_type?setShippingLabel({id:String(r.id),base}):navigate(invoiceRoute(r,"edit"))} className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><FileText size={15}/> Barkod Etiketi Yazdır</button>}
                       {section==="sales"&&!r.imported_archive&&r.kind==="sale"&&(r.shipping_type||canReviseInvoice)&&<button type="button" onClick={()=>r.shipping_type?setShippingLabel({id:String(r.id),base,mode:"freight"}):navigate(invoiceRoute(r,"edit"))} className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><FileText size={15}/> Ambar Gönderim Belgesi</button>}
+                      {section==="sales"&&canReviseInvoice&&!r.imported_archive&&!r.b2b_order_id&&r.kind==="sale"&&<>
+                        <button type="button" onClick={()=>setInvoiceMail({base,id:String(r.id),kind:"invoice"})} className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800"><Mail size={15}/> Faturayı Mail Gönder</button>
+                        <button type="button" onClick={()=>setInvoiceMail({base,id:String(r.id),kind:"shipment"})} className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800"><Truck size={15}/> Sevk Edildi</button>
+                      </>}
                       <button type="button" disabled={pdfBusyId!==null} onClick={()=>void exportPdf(r)}
                         title="Belgenin kaydedilmiş şablonla PDF çıktısını indir" aria-label={"PDF indir: "+r.invoice_no}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800 hover:bg-sky-100 disabled:opacity-40">
@@ -1665,6 +1674,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
           </div>}
           <p className="mt-5 text-center text-xs leading-5 text-slate-500">Çalışkan Dükkan · Merkezi kayıtlar · PDF satış belgesi GİB e-Fatura veya e-Arşiv yerine geçmez.</p>
           </WorkspaceLayout>
+          {invoiceMail&&<DukkanInvoiceMailDialog key={invoiceMail.base+":"+invoiceMail.id+":"+invoiceMail.kind} base={invoiceMail.base} invoiceId={invoiceMail.id} kind={invoiceMail.kind} onClose={()=>setInvoiceMail(null)}/>}
           {shippingLabel&&<DukkanShippingLabelDialog key={shippingLabel.base+":"+shippingLabel.id} base={shippingLabel.base} invoiceId={shippingLabel.id} mode={shippingLabel.mode} onClose={()=>setShippingLabel(null)}/>}
           {selectedCariAction&&isWriter&&canAccount&&(
             <DukkanCariActionsDrawer key={storeId+":"+String(selectedCariAction.id)}
