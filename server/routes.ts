@@ -1400,12 +1400,7 @@ async function getGoogleMailAccessToken(): Promise<string> {
   return payload.access_token;
 }
 
-async function sendViaGoogleMail(input: {
-  to: string;
-  subject: string;
-  text: string;
-  html: string;
-}): Promise<void> {
+async function sendViaGoogleMail(input: B2BMailMessage): Promise<void> {
   const senderEmail = process.env.GOOGLE_GMAIL_SENDER?.trim();
   const senderName =
     process.env.GOOGLE_GMAIL_SENDER_NAME?.trim() ||
@@ -1418,7 +1413,7 @@ async function sendViaGoogleMail(input: {
   const accessToken = await getGoogleMailAccessToken();
   const boundary = `b2b-${randomBytes(12).toString("hex")}`;
 
-  const mime = [
+  let mime = [
     `From: ${encodeMimeHeader(senderName)} <${senderEmail}>`,
     `To: ${input.to}`,
     `Subject: ${encodeMimeHeader(input.subject)}`,
@@ -1441,6 +1436,12 @@ async function sendViaGoogleMail(input: {
     "",
   ].join("\r\n");
 
+  if(input.attachment){
+    const mixed=`mixed-${randomBytes(12).toString("hex")}`;
+    const separator=mime.indexOf("Content-Type: multipart/alternative");
+    const alternative=mime.slice(separator);
+    mime=mime.slice(0,separator)+[`Content-Type: multipart/mixed; boundary="${mixed}"`,"",`--${mixed}`,alternative,`--${mixed}`,`Content-Type: application/pdf; name="${input.attachment.filename}"`,`Content-Disposition: attachment; filename="${input.attachment.filename}"`,"Content-Transfer-Encoding: base64","",input.attachment.content.match(/.{1,76}/g)?.join("\r\n")||"",`--${mixed}--`,""].join("\r\n");
+  }
   const response = await fetch(
     "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
     {
@@ -1462,7 +1463,7 @@ async function sendViaGoogleMail(input: {
 }
 
 type B2BMailProvider = "resend" | "gmail_api" | "webhook" | "gmail_smtp" | "none";
-type B2BMailMessage = { to: string; subject: string; text: string; html: string };
+type B2BMailMessage = { to: string; subject: string; text: string; html: string; attachment?: {filename:string;content:string} };
 
 let latestB2BMailAttempt: {
   at: string; provider: B2BMailProvider; success: boolean; error?: string;
@@ -1496,6 +1497,7 @@ async function dispatchB2BMail(input: B2BMailMessage): Promise<void> {
         body: JSON.stringify({
           from: process.env.B2B_MAIL_FROM!.trim(),
           to: [input.to], subject: input.subject, text: input.text, html: input.html,
+          ...(input.attachment?{attachments:[{filename:input.attachment.filename,content:input.attachment.content}]}:{}),
         }),
         signal: AbortSignal.timeout(12000),
       });
@@ -3692,7 +3694,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }finally{client.release();}
   });
 
-  registerDukkanRoutes(app, sessionUserId);
+  registerDukkanRoutes(app, sessionUserId, {provider:b2bMailProvider,send:dispatchB2BMail});
   registerB2BNotificationCenter(app, requireAdmin, requireB2B);
   registerB2BAbandonedCartRoutes(app, requireAdmin, requireB2B);
   registerB2BStockAlertRoutes(app, requireB2B);
