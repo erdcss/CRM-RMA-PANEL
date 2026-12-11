@@ -1,3 +1,4 @@
+import {DukkanMoneyInput} from "@/components/dukkan-money-input";
 import {useEffect,useMemo,useState} from "react";
 import {DukkanCariSearchPicker,type SearchableCari} from "./dukkan-cari-search-picker";
 import {AlertTriangle,CheckCircle2,ChevronDown,FileText,FileUp,Loader2,ShieldCheck} from "lucide-react";
@@ -353,12 +354,12 @@ export function DukkanCariStatementImport({base,onImported}:Props){
                   onChange={e=>editRow(i,{documentNo:e.target.value})}/>
               </label>
               <label className="text-[11px]">Borç
-                <input type="number" step="0.01" min="0" className={input} value={row.debit}
-                  onChange={e=>editRow(i,{debit:num(e.target.value)})}/>
+                <DukkanMoneyInput min="0" className={input} value={row.debit}
+                  onValueChange={v=>editRow(i,{debit:num(v)})}/>
               </label>
               <label className="text-[11px]">Alacak
-                <input type="number" step="0.01" min="0" className={input} value={row.credit}
-                  onChange={e=>editRow(i,{credit:num(e.target.value)})}/>
+                <DukkanMoneyInput min="0" className={input} value={row.credit}
+                  onValueChange={v=>editRow(i,{credit:num(v)})}/>
               </label>
               <label className="text-[11px] sm:col-span-2 lg:col-span-3">Açıklama
                 <input className={input} maxLength={500} value={row.description}
@@ -377,12 +378,12 @@ export function DukkanCariStatementImport({base,onImported}:Props){
                     onChange={e=>editLine(i,j,{quantity:num(e.target.value)})}/>
                 </label>
                 <label className="text-[10px]">Birim Fiyat
-                  <input type="number" step="0.01" min="0" className={input} value={line.unitPrice}
-                    onChange={e=>editLine(i,j,{unitPrice:num(e.target.value)})}/>
+                  <DukkanMoneyInput min="0" className={input} value={line.unitPrice}
+                    onValueChange={v=>editLine(i,j,{unitPrice:num(v)})}/>
                 </label>
                 <label className="text-[10px]">Satır Tutarı
-                  <input type="number" step="0.01" min="0" className={input} value={line.lineTotal}
-                    onChange={e=>editLine(i,j,{lineTotal:num(e.target.value)})}/>
+                  <DukkanMoneyInput min="0" className={input} value={line.lineTotal}
+                    onValueChange={v=>editLine(i,j,{lineTotal:num(v)})}/>
                 </label>
                 <button type="button" className="text-xs font-bold text-rose-700 sm:col-span-6 sm:justify-self-end"
                   onClick={()=>removeLine(i,j)}>Hatalı ürün satırını kaldır</button>
