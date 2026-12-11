@@ -678,7 +678,7 @@ export default function HomeScreen() {
               <Text style={styles.newArrivalLabel}>SON 24 SAAT</Text>
             </View>
             <Text style={styles.sectionTitle}>Yeni Gelen Ürünler</Text>
-            <Text style={styles.sectionSubtitle}>Kataloğumuza son 24 saatte eklenen ürünler</Text>
+            <Text style={styles.sectionSubtitle}>Son 24 saatte öne çıkan ürünler</Text>
           </View>
           <Text style={styles.productCount}>{newArrivals.length} yeni ürün</Text>
         </View>
@@ -701,7 +701,7 @@ export default function HomeScreen() {
           </>
         ) : (
           <View style={styles.newArrivalEmpty}>
-            <Text style={styles.newArrivalEmptyText}>Son 24 saatte eklenen yeni ürün bulunmuyor.</Text>
+            <Text style={styles.newArrivalEmptyText}>Son 24 saatte öne çıkan ürün bulunmuyor.</Text>
           </View>
         )}
 
