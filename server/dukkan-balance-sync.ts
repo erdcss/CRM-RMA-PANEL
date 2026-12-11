@@ -86,6 +86,7 @@ export function registerBalanceSync(app:Express,d:Deps){
    // Briefly serialize ledger writes; ordinary sales, payments and imports cannot
    // change the balances between verification and the adjustment commit.
    await c.query("LOCK TABLE dukkan_cari_entries IN SHARE ROW EXCLUSIVE MODE");
+   await c.query("SELECT id FROM dukkan_parties WHERE store_id=$1 AND id=ANY($2::bigint[]) ORDER BY id FOR SHARE",[sid,(selected as ReviewRow[]).map(r=>r.partyId)]);
    const fresh=compareBalances(rows,await loadParties(c,sid));
    for(const r of selected as ReviewRow[]){
     const now=fresh.find(v=>v.index===r.index);
@@ -96,6 +97,8 @@ export function registerBalanceSync(app:Express,d:Deps){
     const entry=await c.query("INSERT INTO dukkan_cari_entries(store_id,party_id,debit,credit,description) VALUES($1,$2,$3,$4,$5) RETURNING id",[sid,r.partyId,Math.max(delta,0),Math.max(-delta,0),"Cari bakiye eşitleme · PDF "+String(review.filename).slice(0,120)+" · "+input.reviewId]);
     await c.query("INSERT INTO dukkan_balance_sync_audit(review_id,store_id,party_id,entry_id,actor_id,before_balance,target_balance,delta) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",[input.reviewId,sid,r.partyId,entry.rows[0].id,actor,r.before,r.target,delta]);
    }
+   const verified=await loadParties(c,sid);
+   for(const r of selected as ReviewRow[]){const p=verified.find(p=>String(p.id)===r.partyId);if(!p||cents(Number(p.balance))!==cents(r.target!))fail("Son bakiye doğrulaması başarısız; işlem geri alındı.",409);}
    await c.query("UPDATE dukkan_balance_sync_reviews SET applied_at=NOW() WHERE id=$1",[input.reviewId]);
    return {updated:selected.length};
   });
