@@ -92,6 +92,7 @@ async function loadThermalLogo(sources:string[],signal:AbortSignal):Promise<Ther
   return null;
 }
 function labelCanvas(label:Label,logo:ThermalLogo|null){
+  if(!label.shippingType.trim())throw Error("Gönderim tipini seçin.");
   if(label.packageCount!=null&&(!Number.isInteger(label.packageCount)||label.packageCount<1||label.packageCount>999999))throw Error("Geçerli toplam koli miktarı girin.");
   // Native 203 DPI portrait artwork: 94 x 141 mm printable inset on 100 x 150 mm stock.
   // All geometry and barcode modules are integer printer dots. No 90-degree rotation.
@@ -243,10 +244,10 @@ export function DukkanShippingLabelDialog({base,invoiceId,onClose,mode="label"}:
     return()=>{ctl.abort();window.clearTimeout(timeout);};
   },[logoUrl]);
   const [printError,setPrintError]=useState(""),[pdfBusy,setPdfBusy]=useState(false),[printBusy,setPrintBusy]=useState(false);
-  useEffect(()=>{let active=true;setLabel(null);setError("");fetch(base+"/invoices/"+encodeURIComponent(invoiceId)+"/shipping-label",{credentials:"include",cache:"no-store"}).then(async r=>{const data=await r.json();if(!r.ok)throw Error(data.error||"Etiket yüklenemedi.");if(active)setLabel(data);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[base,invoiceId]);
+  useEffect(()=>{let active=true;setLabel(null);setError("");fetch(base+"/invoices/"+encodeURIComponent(invoiceId)+"/shipping-label",{credentials:"include",cache:"no-store"}).then(async r=>{const data=await r.json();if(!r.ok)throw Error(data.error||"Etiket yüklenemedi.");if(active)setLabel({...data,shippingType:String(data.shippingType||"")||(freightDocument?"Ambar":""),packageCount:data.packageCount==null?null:Number(data.packageCount)});}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[base,invoiceId,freightDocument]);
   const exportFreight=async(print:boolean)=>{
     if(!label||documentBusy)return;
-    if(!label.packageCount||!Number.isInteger(label.packageCount)||label.packageCount>999999||label.packageCount<1||!label.receiver.address.trim()||!label.freightName?.trim()||!dispatchDate){setPrintError("Ambar adı, sevk adresi, sevk tarihi ve toplam koli miktarını tamamlayın.");return;}
+    if(!label.shippingType.trim()||!label.packageCount||!Number.isInteger(label.packageCount)||label.packageCount>999999||label.packageCount<1||!label.receiver.address.trim()||!label.freightName?.trim()||!dispatchDate){setPrintError("Gönderim tipi, ambar adı, sevk adresi, sevk tarihi ve toplam koli miktarını tamamlayın.");return;}
     const win=print?window.open("","_blank"):null;setDocumentBusy(true);setPrintError("");
     try{await exportFreightReceipt(label,dispatchDate,print,win);}catch(e){win?.close();setPrintError((e as Error).message);}finally{setDocumentBusy(false);}
   };
@@ -262,7 +263,9 @@ export function DukkanShippingLabelDialog({base,invoiceId,onClose,mode="label"}:
     <Dialog.Content className="fixed left-1/2 top-1/2 z-[111] flex max-h-[92dvh] w-[calc(100%_-_1.5rem)] max-w-[720px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-white text-[#142b4e] shadow-2xl">
       <div className="flex items-center justify-between gap-2 bg-[#122a51] p-4 text-white"><div><Dialog.Title className="flex items-center gap-2 text-lg font-black"><Barcode size={22}/> {freightDocument?"Ambar Gönderim Belgesi":"Barkod Etiketi"}</Dialog.Title><Dialog.Description className="text-xs text-slate-200">{freightDocument?"Tek sayfa · İki nüsha · Ambar fişi":"100 × 150 mm · Dikey gönderim etiketi"}</Dialog.Description></div><Dialog.Close asChild><button type="button" aria-label="Kapat"><X size={22}/></button></Dialog.Close></div>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">{error?<p role="alert" className="text-red-700">{error}</p>:!label?<p>Etiket hazırlanıyor...</p>:<>
-        <p className="mb-3 text-sm font-bold">{label.shippingType} · Fatura {label.invoiceNo}</p>
+        <p className="mb-3 text-sm font-bold">Fatura {label.invoiceNo}</p>
+        <label className="mb-3 block text-xs font-bold">Gönderim Tipi<input className={field+" mt-1"} maxLength={80} list="dukkan-print-shipping-types" value={label.shippingType} placeholder="Kargo, Ambar, Nakliye..." onChange={e=>setLabel(old=>old?{...old,shippingType:e.target.value}:old)}/><datalist id="dukkan-print-shipping-types">{standard.map(v=><option key={v} value={v}/>)}</datalist></label>
+        {!label.shippingType.trim()&&<p className="mb-3 text-xs text-amber-800">Faturada gönderim tipi kayıtlı değil. Baskı için bu ekrandan seçebilirsiniz.</p>}
         <p className="mb-3 text-xs text-slate-600">{freightDocument?"Firmada kalacak ve nakliye şirketinde kalacak nüshalar":"100 mm rulo genişliği × 150 mm ilerleme · 203 DPI · Tek sayfa · Siyah-beyaz"}</p>
         {!freightDocument&&!logoLoading&&!logo&&<p className="mb-3 text-xs text-amber-800">Logo yüklenemedi; etikette ÇALIŞKAN B2B yazısı kullanılacak.</p>}
         <div className="grid gap-3 sm:grid-cols-2">{(["sender","receiver"] as const).map(side=><section key={side} className="space-y-2 rounded-xl border p-3"><h3 className="font-bold">{side==="sender"?"Gönderen firma":"Alıcı firma"}</h3>{(["name","contact","address","phone"] as const).map(key=><label key={key} className="block text-xs font-semibold">{{name:"Firma adı",contact:"Yetkili kişi",address:"Adres",phone:"Telefon"}[key]}{key==="address"?<textarea className={field} rows={3} maxLength={250} value={label[side][key]||""} onChange={e=>update(side,key,e.target.value)}/>:<input className={field} maxLength={key==="name"?140:key==="phone"?45:80} value={label[side][key]||""} onChange={e=>update(side,key,e.target.value)}/>}</label>)}</section>)}</div>
