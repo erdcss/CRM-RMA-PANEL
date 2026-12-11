@@ -5,7 +5,7 @@ export const CARI_MOVEMENT_EDIT_SCHEMA_SQL = "ALTER TABLE dukkan_cari_entries AD
 const fail=(message:string,status=409):never=>{throw Object.assign(Error(message),{status});};
 const amount=z.number().finite().min(0).max(9999999999).refine(v=>Math.abs(v*100-Math.round(v*100))<.001);
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{const d=new Date(v+"T00:00:00Z");return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===v;});
-export const movementEditSchema=z.object({token:z.string().length(64),date,debit:amount,credit:amount,description:z.string().trim().min(1).max(500),reason:z.string().trim().min(3).max(500)}).refine(v=>v.debit===0||v.credit===0,"Borç veya alacak alanından yalnız biri dolu olmalıdır.");
+export const movementEditSchema=z.object({token:z.string().length(64),date,debit:amount,credit:amount,description:z.string().trim().min(1).max(500),reason:z.string().trim().max(500).optional().default("")}).refine(v=>v.debit===0||v.credit===0,"Borç veya alacak alanından yalnız biri dolu olmalıdır.");
 type Change=z.infer<typeof movementEditSchema>;
 type Row=Record<string,any>;
 const same=(a:unknown,b:unknown)=>Math.round(Number(a)*100)===Math.round(Number(b)*100);
