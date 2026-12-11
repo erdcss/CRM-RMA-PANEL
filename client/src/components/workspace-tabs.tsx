@@ -18,7 +18,7 @@ const shopPages: Record<string,string> = {
   overview:"Genel Bakış", sales:"Satış Faturaları", "sales-drafts":"Taslak Faturalar", purchases:"Satın Alma Faturaları", "purchase-drafts":"Alış Taslakları",
   products:"Ürünler", stock:"Stok Hareketleri", orders:"Siparişler", instruments:"Çek ve Senetler",
   banks:"Bankalar", parties:"Cari Hesaplar", suppliers:"Tedarikçi Firmalar",
-  reports:"Raporlar", settings:"Ayarlar"
+  logistics:"Lojistik",freight:"Ambar",reports:"Raporlar", settings:"Ayarlar"
 };
 
 export function workspaceTabTitle(href: string, restricted: boolean): string | null {
