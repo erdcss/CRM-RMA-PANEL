@@ -1,3 +1,4 @@
+import {invoiceBalanceRows} from "@shared/dukkan-invoice-balance-rows";
 import {resolveInvoiceForm} from "@shared/dukkan-invoice-forms";
 import {isCaliskanGroup} from "./dukkan-b2b-print-logo";
 import type {SalesInvoicePdfData} from "./dukkan-invoice-pdf";
@@ -94,13 +95,11 @@ export function drawClassicSalesPage(ctx:CanvasRenderingContext2D,data:SalesInvo
  if(!items.length){box(X,y,R-X,rowH);text(data.importedArchive?"Kaynak ekstrede ürün kalemi bulunamadı.":"Ürün kalemi bulunamadı.",X+10,y+18,15);y+=rowH;}
  y+=14;
  if(page===pages-1){
-  const sx=710,mid=1018,sh=36;
+  const sx=650,mid=1018,sh=36;
   const summary=(label:string,value:string,top:number)=>{box(sx,top,R-sx,sh);line(mid,top,mid,top+sh);text(label,sx+12,top+24,16,true,mid-sx-24);text(value,R-11,top+24,20,true,R-mid-22,"right");};
   summary(data.importedArchive?"Arşiv Ekstre Tutarı":data.invoice.kind==="sale_return"?"İade Tutarı":"Şimdi Alınan Mal",num(data.invoice.grand_total)+" ₺",y);
   y+=sh;
-  const prior=data.invoice.party_previous_balance,after=data.invoice.party_invoice_balance;
-  summary("Bu Listeden Önceki Bakiye",prior==null?"—":num(prior)+" ₺",y);y+=sh;
-  summary("Toplam Bakiye",after==null?"—":num(after)+" ₺",y);y+=sh;
+  for(const row of invoiceBalanceRows(data.invoice)){summary(row.label,row.value==null?"—":num(row.value)+" ₺",y);y+=sh;}
  }else{text("Belgenin devamı sonraki sayfadadır.",R,y+18,15,true,500,"right");y+=25;}
  // Keep optional notes and the applicable internal-document warning close to the content,
  // leaving the remaining page blank. Never silently turn a return or archive into a sale.
