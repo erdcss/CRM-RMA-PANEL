@@ -1,12 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {bannerDestination,bannerDisplayHeight} from './home-banner';
+import {bannerDestination,bannerDisplayHeight,mobileBannerImageId} from './home-banner';
 
-test('banner frame preserves exact 1600 × 400 (4:1) ratio on every screen',()=>{
-  assert.equal(bannerDisplayHeight(1600),400);
-  assert.equal(bannerDisplayHeight(400),100);
-  assert.equal(bannerDisplayHeight(390),97.5);
-  assert.equal(bannerDisplayHeight(320),80);
+test('banner frame preserves exact 1200 × 900 (4:3) ratio on every screen',()=>{
+  assert.equal(bannerDisplayHeight(1200),900);
+  assert.equal(bannerDisplayHeight(400),300);
+  assert.equal(bannerDisplayHeight(390),292.5);
+  assert.equal(bannerDisplayHeight(320),240);
   assert.equal(bannerDisplayHeight(0),0);
   assert.equal(bannerDisplayHeight(NaN),0);
   assert.equal(bannerDisplayHeight(-10),0);
@@ -40,4 +40,11 @@ test('banner opens parent and child collections and rejects missing targets',()=
  assert.deepEqual(bannerDestination({...base,linkType:'subcategory',category,subcategoryId}),{kind:'subcategory',category,subcategoryId});
  assert.equal(bannerDestination({...base,linkType:'subcategory',category}),null);
  assert.equal(bannerDestination({...base,linkType:'category',category:'..'}),null);
+});
+
+test('mobile artwork takes priority and legacy desktop is fallback',()=>{
+ const base={id:'x',title:'',subtitle:'',buttonText:'',imageId:'a'.repeat(32)};
+ assert.equal(mobileBannerImageId(base),base.imageId);
+ assert.equal(mobileBannerImageId({...base,mobileImageId:'b'.repeat(32)}),'b'.repeat(32));
+ assert.equal(mobileBannerImageId({...base,mobileImageId:'invalid'}),base.imageId);
 });
