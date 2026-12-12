@@ -999,7 +999,10 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
         }
       }
       res.setHeader("Cache-Control", "no-store, max-age=0");
-      return res.json({ categories: config.categories, ...layout, bestSellerProductIds });
+      // Old app builds only know imageId. Preserve the desktop artwork when
+      // present; a mobile-only banner remains usable in legacy builds.
+      const banners=layout.banners.filter(b=>b.imageId||b.mobileImageId).map(b=>b.imageId?b:{...b,imageId:b.mobileImageId!,imageWidth:b.mobileImageWidth,imageHeight:b.mobileImageHeight});
+      return res.json({ categories: config.categories, ...layout, banners, bestSellerProductIds });
     } catch (error) {
       console.error("Public homepage config load failed:", error);
       return res.json({ categories: [] });
