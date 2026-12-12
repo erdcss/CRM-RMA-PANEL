@@ -201,6 +201,7 @@ export type MarketplaceCart = {
 export type HomeBanner = {
   id:string;title:string;subtitle:string;buttonText:string;imageId:string;
   imageWidth?:number;imageHeight?:number;
+  mobileImageId?:string;mobileImageWidth?:number;mobileImageHeight?:number;
   linkType?:'none'|'product'|'page'|'url'|'category'|'subcategory';productId?:string|number|null;
   category?:string;subcategoryId?:string;
   pagePath?:string;externalUrl?:string;
