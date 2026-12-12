@@ -183,7 +183,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
       const uploaded:string[]=[];
       for(const file of files)uploaded.push(await fileToProductDataUrl(file));
       setImages(current=>[...current,...uploaded].slice(0,6));
-      setNotice(files.length+" görsel eklendi. Kalıcı olması için Değişiklikleri Kaydet'e basın.");
+      setNotice(files.length+" görsel 1600 × 1600 piksel olarak eklendi. Kalıcı olması için Değişiklikleri Kaydet'e basın.");
     }catch(e){setError((e as Error).message);}
     finally{imageInFlight.current=false;setProcessingImages(false);}
   };
@@ -443,7 +443,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
           <section className="rounded-[24px] border border-[#dce6f3] bg-white p-5 shadow-sm sm:p-7">
             <div className="mb-4">
               <h2 className="text-base font-black">Ürün Görselleri</h2>
-              <p className="mt-1 text-xs text-slate-500">Zorunlu: 1600 × 1600 px (1:1) · En fazla 6 fotoğraf · PNG, JPG, WebP · Dosya başına 15 MB. İlk görsel kapaktır.</p>
+              <p className="mt-1 text-xs text-slate-500">Otomatik: 1600 × 1600 px (1:1) · En fazla 6 fotoğraf · PNG, JPG, WebP · Dosya başına 15 MB. İlk görsel kapaktır.</p>
             </div>
             <div
               onDragEnter={imagesDragEnter} onDragOver={imagesDragOver}
@@ -457,7 +457,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
               {processingImages?<Loader2 size={30} className="mx-auto animate-spin text-[#205a93]"/>:
                 <UploadCloud size={30} className="mx-auto text-[#205a93]"/>}
               <p className="mt-2 text-sm font-bold text-[#17385f]">
-                {processingImages?"Görseller hazırlanıyor…":
+                {processingImages?"Görseller 1600 × 1600 boyutuna getiriliyor…":
                  draggingImages?"Görselleri buraya bırakın":
                  "Görselleri sürükleyip buraya bırakın"}
               </p>
