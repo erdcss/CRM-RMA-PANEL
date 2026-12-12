@@ -1,4 +1,5 @@
-/** Activity date is the actual event timestamp in Europe/Istanbul, not the invoice's issue date. */
+/** Activity date is the actual event timestamp in Europe/Istanbul, not the invoice's issue date.
+ * Invoice revisions stay in audit history and are not separate dashboard events. */
 export const dukkanTodaySql = `
 WITH bounds AS (
  SELECT date_trunc('day',NOW() AT TIME ZONE 'Europe/Istanbul') AT TIME ZONE 'Europe/Istanbul' AS start_at,
@@ -26,13 +27,9 @@ WITH bounds AS (
  AND NOT EXISTS(SELECT 1 FROM dukkan_cari_import_entries ie WHERE ie.entry_id=a.id)
  UNION ALL SELECT 'archive:'||b.id,'archive',b.imported_at,p.name,b.source_filename,NULL,b.entry_count::numeric
  FROM dukkan_cari_import_batches b JOIN dukkan_parties p ON p.store_id=b.store_id AND p.id=b.party_id WHERE b.store_id=$1
- UNION ALL SELECT 'invoice-audit:'||a.id,'invoice_revision',a.changed_at,'Fatura #'||i.invoice_no,a.action,NULL,NULL
- FROM dukkan_invoice_audit a JOIN dukkan_invoices i ON i.store_id=a.store_id AND i.id=a.invoice_id WHERE a.store_id=$1
  UNION ALL SELECT 'stock-audit:'||a.id,'stock_revision',a.changed_at,p.name,a.action,NULL,a.new_delta-a.previous_delta
  FROM dukkan_stock_movement_audit a JOIN dukkan_stock_movements m ON m.id=a.movement_id AND m.store_id=a.store_id
  JOIN dukkan_products p ON p.id=m.product_id AND p.store_id=m.store_id WHERE a.store_id=$1
- UNION ALL SELECT 'archive-audit:'||a.id,'archive_revision',a.changed_at,'Arşiv #'||i.document_no,a.action,NULL,NULL
- FROM dukkan_archive_invoice_audit a JOIN dukkan_cari_import_entries i ON i.id=a.import_entry_id AND i.store_id=a.store_id WHERE a.store_id=$1
 ), today AS (
  SELECT events.* FROM events CROSS JOIN bounds WHERE at>=start_at AND at<end_at
 )
