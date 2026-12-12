@@ -8,7 +8,7 @@ import {DukkanInvoiceFormSettings} from "@/components/dukkan-invoice-form-settin
 import {DukkanDesktopDownload} from "@/components/dukkan-desktop-download";
 import {DukkanTextSizeSettings} from "@/components/dukkan-text-size-settings";
 import {DukkanAiDocumentImport,type AiDocumentDraft} from "@/components/dukkan-ai-document-import";
-import {fileToCompressedDataUrl} from "@/lib/compress-image";
+import {fileToProductSquareDataUrl} from "@/lib/compress-image";
 import {DukkanProductToolbar} from "@/components/dukkan-product-toolbar";
 import {DukkanImageRecovery} from "@/components/dukkan-image-recovery";
 import {DukkanProductThumbnailDrop} from "@/components/dukkan-product-thumbnail-drop";
@@ -628,7 +628,8 @@ export default function Dukkan() {
         throw new Error("Yalnızca PNG, JPG ve WebP görseller desteklenir.");
       if(productImages.length+files.length>6)
         throw new Error("En fazla 6 ürün görseli yükleyebilirsiniz.");
-      const images=await Promise.all(files.map(fileToCompressedDataUrl));
+      const images:string[]=[];
+      for(const file of files)images.push(await fileToProductSquareDataUrl(file));
       setProductImages(current=>[...current,...images].slice(0,6));
     }catch(e){setError((e as Error).message);}
     finally{productImagesInFlight.current=false;setProcessingProductImages(false);}
@@ -1079,7 +1080,7 @@ export default function Dukkan() {
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h4 className="text-sm font-extrabold text-[#122b4f]">Ürün Görselleri</h4>
-                      <p className="text-xs text-slate-500">En fazla 6 fotoğraf · JPG, PNG veya WebP · İlk görsel kapak fotoğrafı olur</p>
+                      <p className="text-xs text-slate-500">Otomatik 1600 × 1600 px (1:1) · En fazla 6 fotoğraf · JPG, PNG veya WebP · Dosya başına 15 MB · İlk görsel kapaktır</p>
                     </div>
                     <button type="button" disabled={busy||processingProductImages||productImages.length>=6}
                       onClick={()=>productImageFileInput.current?.click()}
@@ -1094,7 +1095,7 @@ export default function Dukkan() {
                     ?"border-sky-400 bg-sky-100 text-sky-800":"border-slate-200 bg-slate-50 text-slate-500")}>
                     {processingProductImages?<Loader2 className="mx-auto animate-spin" size={25}/>:
                       <UploadCloud className="mx-auto text-[#356a9c]" size={27}/>}
-                    <strong>{processingProductImages?"Görseller hazırlanıyor...":draggingProductImages
+                    <strong>{processingProductImages?"Görseller 1600 × 1600 boyutuna getiriliyor...":draggingProductImages
                       ?"Görselleri buraya bırakın":"Görselleri sürükleyip buraya bırakın"}</strong>
                     <span className="text-xs">{productImages.length} / 6 görsel · Sürükleyin veya Görsel Ekle ile seçin</span>
                   </div>
