@@ -179,3 +179,17 @@ test('category banner destinations survive normalization and clear irrelevant ta
  assert.equal(child.linkType,'subcategory');assert.equal(child.category,category);assert.equal(child.subcategoryId,subcategoryId);
  assert.equal(bad.linkType,'none');assert.equal(empty.linkType,'none');
 });
+
+test("separate mobile and desktop media survive layout round trip, legacy media retained",()=>{
+ const desktop="a".repeat(32),mobile="b".repeat(32);
+ const layout=normalizeHomeLayout({banners:[{id:"c".repeat(32),imageId:desktop,imageWidth:1600,imageHeight:400,mobileImageId:mobile,mobileImageWidth:1200,mobileImageHeight:900,linkType:"product",productId:145},{id:"d".repeat(32),imageId:desktop},{id:"e".repeat(32),mobileImageId:"invalid"}]});
+ const [first,legacy,bad]=normalizeHomeLayout(layout).banners;
+ assert.equal(first.imageId,desktop);
+ assert.equal(first.mobileImageId,mobile);
+ assert.equal(first.mobileImageWidth,1200);
+ assert.equal(first.mobileImageHeight,900);
+ assert.equal(first.productId,145);
+ assert.equal(legacy.imageId,desktop);
+ assert.equal(legacy.mobileImageId,"");
+ assert.equal(bad.mobileImageId,"");
+});
