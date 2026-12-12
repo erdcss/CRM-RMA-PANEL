@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useLocation } from "wouter";
 import { ArrowLeft, Check, ImagePlus, Loader2, Package, Plus, Save, ShieldCheck, Trash2, UploadCloud } from "lucide-react";
-import { fileToCompressedDataUrl } from "@/lib/compress-image";
+import { fileToProductSquareDataUrl } from "@/lib/compress-image";
 import { DukkanCampaignPriceControl } from "@/components/dukkan-campaign-price-control";
 import { parseMarkupPercent, parsePriceInput, productProfitPreview, suggestedSaleFromMarkup } from "@/lib/dukkan-profit-price";
 
@@ -155,9 +155,9 @@ export default function DukkanProductEdit({id}:{id:string}){
       if(files.some(file=>!["image/png","image/jpeg","image/webp"].includes(file.type)))
         throw new Error("Yalnızca PNG, JPG ve WebP görseller desteklenir.");
       const uploaded:string[]=[];
-      for(const file of files)uploaded.push(await fileToCompressedDataUrl(file));
+      for(const file of files)uploaded.push(await fileToProductSquareDataUrl(file));
       setImages(current=>[...current,...uploaded].slice(0,6));
-      setNotice(files.length+" görsel eklendi. Kalıcı olması için Değişiklikleri Kaydet'e basın.");
+      setNotice(files.length+" görsel 1600 × 1600 piksel olarak eklendi. Kalıcı olması için Değişiklikleri Kaydet'e basın.");
     }catch(e){setError((e as Error).message);}
     finally{imageInFlight.current=false;setProcessingImages(false);}
   };
@@ -414,7 +414,7 @@ export default function DukkanProductEdit({id}:{id:string}){
           <section className="rounded-[24px] border border-[#dce6f3] bg-white p-5 shadow-sm sm:p-7">
             <div className="mb-4">
               <h2 className="text-base font-black">Ürün Görselleri</h2>
-              <p className="mt-1 text-xs text-slate-500">En fazla 6 fotoğraf · PNG, JPG, WebP · Dosya başına en fazla 15 MB. İlk görsel kapaktır.</p>
+              <p className="mt-1 text-xs text-slate-500">Otomatik 1600 × 1600 px (1:1) · En fazla 6 fotoğraf · PNG, JPG, WebP · Dosya başına 15 MB. İlk görsel kapaktır.</p>
             </div>
             <div
               onDragEnter={imagesDragEnter} onDragOver={imagesDragOver}
@@ -428,7 +428,7 @@ export default function DukkanProductEdit({id}:{id:string}){
               {processingImages?<Loader2 size={30} className="mx-auto animate-spin text-[#205a93]"/>:
                 <UploadCloud size={30} className="mx-auto text-[#205a93]"/>}
               <p className="mt-2 text-sm font-bold text-[#17385f]">
-                {processingImages?"Görseller hazırlanıyor…":
+                {processingImages?"Görseller 1600 × 1600 boyutuna getiriliyor…":
                  draggingImages?"Görselleri buraya bırakın":
                  "Görselleri sürükleyip buraya bırakın"}
               </p>
