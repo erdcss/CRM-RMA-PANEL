@@ -44,8 +44,12 @@ export function bannerDestination(banner:HomeBanner):BannerDestination {
   return null;
 }
 
-// Match the admin's 1600 × 400 mobile banner specification exactly (4:1).
+// Match the admin mobile artwork 1200 × 900 (4:3).
 export function bannerDisplayHeight(width:number):number{
   if(!Number.isFinite(width)||width<=0)return 0;
-  return width/4;
+  return width*3/4;
+}
+
+export function mobileBannerImageId(banner:HomeBanner):string {
+ return [banner.mobileImageId,banner.imageId].find(id=>typeof id==="string"&&/^[a-f0-9]{32}$/i.test(id))||"";
 }
