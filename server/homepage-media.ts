@@ -1,4 +1,4 @@
-import { SLIDER_BANNER_PURPOSE, isExactSliderBannerSize, sliderBannerSizeError } from "../shared/b2b-slider-banner";
+import { MOBILE_SLIDER_BANNER_PURPOSE, isExactMobileSliderBannerSize, mobileSliderBannerSizeError, SLIDER_BANNER_PURPOSE, isExactSliderBannerSize, sliderBannerSizeError } from "../shared/b2b-slider-banner";
 import { randomBytes } from "node:crypto";
 import type { Express, RequestHandler } from "express";
 import { pool } from "./db";
@@ -75,6 +75,7 @@ export type BannerLinkType = 'none' | 'product' | 'page' | 'url' | 'category' | 
 type Banner = {
   id:string;title:string;subtitle:string;buttonText:string;imageId:string;
   imageWidth?:number;imageHeight?:number;
+  mobileImageId?:string;mobileImageWidth?:number;mobileImageHeight?:number;
   linkType:BannerLinkType;productId:string|number|null;pagePath:string;externalUrl:string;
   category?:string;subcategoryId?:string;
 };
@@ -240,6 +241,9 @@ export function normalizeHomeLayout(raw: any): MobileHomeLayout {
     imageId: validId.test(String(item?.imageId || "")) ? String(item.imageId) : "",
     imageWidth: Number.isSafeInteger(item?.imageWidth) && item.imageWidth > 0 && item.imageWidth <= 16384 ? item.imageWidth : undefined,
     imageHeight: Number.isSafeInteger(item?.imageHeight) && item.imageHeight > 0 && item.imageHeight <= 16384 ? item.imageHeight : undefined,
+    mobileImageId: validId.test(String(item?.mobileImageId || "")) ? String(item.mobileImageId) : "",
+    mobileImageWidth: item?.mobileImageWidth===1200?1200:undefined,
+    mobileImageHeight: item?.mobileImageHeight===900?900:undefined,
     ...safeBannerLink(item),
   }));
   const categoryCards = (Array.isArray(input.categoryCards) ? input.categoryCards : []).slice(0, 30).map((item: any) => ({
@@ -381,16 +385,24 @@ export class SliderBannerValidationError extends Error {}
 
 export async function validateNewSliderBannerImages(raw: unknown, previous: MobileHomeLayout): Promise<MobileHomeLayout> {
   const result = normalizeHomeLayout(raw);
-  const oldImages = new Map(previous.banners.map(banner=>[banner.id,banner.imageId]));
+  const oldImages = new Map(previous.banners.map(banner=>[banner.id,banner]));
   for (const banner of result.banners) {
-    if (!banner.imageId || oldImages.get(banner.id) === banner.imageId) continue;
-    const asset = await getCachedHomepageMedia(banner.imageId);
-    if (!asset) throw new SliderBannerValidationError("Banner görseli bulunamadı.");
-    const size = imageDimensions(asset.bytes,asset.mime);
-    if (!size || !isExactSliderBannerSize(size)) throw new SliderBannerValidationError(sliderBannerSizeError(size));
-    // Never trust dimensions submitted by the browser.
-    banner.imageWidth = size.width;
-    banner.imageHeight = size.height;
+    const old=oldImages.get(banner.id);
+    for(const mobile of [false,true]){
+      const id=mobile?banner.mobileImageId:banner.imageId;
+      if(!id)continue;
+      if(id===(mobile?old?.mobileImageId:old?.imageId)){
+        if(mobile){banner.mobileImageWidth=old?.mobileImageWidth;banner.mobileImageHeight=old?.mobileImageHeight;}
+        else{banner.imageWidth=old?.imageWidth;banner.imageHeight=old?.imageHeight;}
+        continue;
+      }
+      const asset=await getCachedHomepageMedia(id);
+      if(!asset)throw new SliderBannerValidationError("Banner görseli bulunamadı.");
+      const size=imageDimensions(asset.bytes,asset.mime);
+      if(!size||!(mobile?isExactMobileSliderBannerSize(size):isExactSliderBannerSize(size)))throw new SliderBannerValidationError(mobile?mobileSliderBannerSizeError(size):sliderBannerSizeError(size));
+      if(mobile){banner.mobileImageWidth=size.width;banner.mobileImageHeight=size.height;}
+      else{banner.imageWidth=size.width;banner.imageHeight=size.height;}
+    }
   }
   return result;
 }
@@ -476,6 +488,7 @@ export function registerHomepageMediaRoutes(app: Express, requireAdmin: RequestH
     if (req.body?.purpose === SLIDER_BANNER_PURPOSE && !isExactSliderBannerSize(dimensions)) {
       return res.status(400).json({ error: sliderBannerSizeError(dimensions) });
     }
+    if(req.body?.purpose===MOBILE_SLIDER_BANNER_PURPOSE&&!isExactMobileSliderBannerSize(dimensions))return res.status(400).json({error:mobileSliderBannerSizeError(dimensions)});
     const id = randomBytes(16).toString("hex");
     try {
       await pool.query(
