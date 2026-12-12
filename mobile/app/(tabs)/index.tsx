@@ -39,7 +39,7 @@ import {
 import { useAppearance, type AppPalette } from '@/contexts/AppearanceContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { asCatalogProduct, productParams } from '@/lib/marketplace-products';
-import {bannerDestination,bannerDisplayHeight} from '@/lib/home-banner';
+import {bannerDestination,bannerDisplayHeight,mobileBannerImageId} from '@/lib/home-banner';
 import {splitHomepageProducts,nextHomepageArrivalExpiry} from '@/lib/home-arrivals';
 import { ManagedHomeSections, DEFAULT_MOBILE_HOME_SECTIONS } from '@/components/home/ManagedHomeSections';
 import { CompactProductCard, stripProductWidth, gridProductWidth } from '@/components/products/CompactProductCard';
@@ -187,7 +187,7 @@ export default function HomeScreen() {
   const applyHomepage = useCallback((homepage: B2BHomepage) => {
     setCategories(homepage.categories || []);
     setCategoryCards(homepage.categoryCards || []);
-    setBanners(homepage.banners || []);
+    setBanners((homepage.banners || []).filter(b=>mobileBannerImageId(b)));
     setRoundBottomBanner(homepage.roundBottomBanner);
     setSliderAutoPlay(homepage.sliderAutoPlay !== false);
     setSliderIntervalMs(homepage.sliderIntervalMs || 5000);
@@ -606,9 +606,9 @@ export default function HomeScreen() {
                       disabled={!bannerDestination(banner)}
                       onPress={()=>onBannerPress(banner)}
                       style={[styles.carouselSlide,{width:bannerWidth,height:bannerHeight}]}>
-                      {homepageMediaUrl(banner.imageId) ? (
+                      {homepageMediaUrl(mobileBannerImageId(banner)) ? (
                           <Image
-                            source={{ uri: homepageMediaUrl(banner.imageId)! }}
+                            source={{ uri: homepageMediaUrl(mobileBannerImageId(banner))! }}
                             style={hasCopy?styles.carouselSideImage:styles.carouselImage}
                             // Render ready-made banners once, preserving the complete source artwork.
                             contentFit="contain"
@@ -653,6 +653,9 @@ export default function HomeScreen() {
           </>
         ) : null}
 
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8,paddingVertical:8}} accessibilityLabel="Alt kategoriler">
+          {categoryCards.filter(card=>categories.includes(card.category)).flatMap(card=>(card.subcategories||[]).map(sub=><Pressable key={card.category+":"+sub.id} onPress={()=>router.push({pathname:"/collection/[category]",params:{category:card.category,subcategoryId:sub.id}} as never)} style={{width:174,flexShrink:0,flexDirection:"row",alignItems:"center",gap:8,borderRadius:10,borderWidth:1,borderColor:palette.border,backgroundColor:palette.surfaceSecondary,padding:10}}><Ionicons name="cube-outline" size={22} color="#E99A00"/><Text numberOfLines={2} style={{flex:1,fontSize:13,fontWeight:"700",color:palette.text}}>{sub.name}</Text><Ionicons name="chevron-forward" size={14} color="#E99A00"/></Pressable>))}
+        </ScrollView>
         <ManagedHomeSections
           sections={homeSections}
           products={products}
@@ -914,8 +917,8 @@ const buildStyles = (palette: AppPalette) => StyleSheet.create({
   searchResultTitle: { color: palette.text, fontSize: 14, fontWeight: '700', lineHeight: 19 },
   searchResultSku: { color: palette.textSecondary, fontSize: 11, marginTop: 5 },
   searchResultEmpty: { color: palette.textSecondary, fontSize: 14, padding: 15, textAlign: 'center' },
-  carouselContainer: {marginTop:2,alignSelf:'center',borderRadius:13,overflow:'hidden',backgroundColor:'#171719'},
-  carouselOutline:{...StyleSheet.absoluteFillObject,borderWidth:1,borderColor:'#737375',borderRadius:13},
+  carouselContainer: {marginTop:2,alignSelf:'center',borderRadius:5,overflow:'hidden',backgroundColor:'#171719'},
+  carouselOutline:{...StyleSheet.absoluteFillObject,borderWidth:1,borderColor:'#737375',borderRadius:5},
   carouselImage: {...StyleSheet.absoluteFillObject,width:'100%',height:'100%'},
   carouselSideImage:{position:'absolute',right:0,top:0,bottom:0,width:'53%',height:'100%'},
   bannerError:{position:'absolute',top:4,right:5,flexDirection:'row',gap:4,alignItems:'center',padding:4,borderRadius:6,backgroundColor:'rgba(0,0,0,0.65)'},
