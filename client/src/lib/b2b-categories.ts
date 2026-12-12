@@ -17,7 +17,7 @@ export type RoundBottomBanner = {
   heroImageMode?:'full'|'background';
   heroCropPercent?:number;
 };
-export type HomeBanner = { id:string; title?:string; imageId:string; imageWidth?:number; imageHeight?:number; linkType?:string; productId?:string|number|null; pagePath?:string; externalUrl?:string; category?:string; subcategoryId?:string };
+export type HomeBanner = { id:string; title?:string; imageId:string; imageWidth?:number; imageHeight?:number; mobileImageId?:string;mobileImageWidth?:number;mobileImageHeight?:number; linkType?:string; productId?:string|number|null; pagePath?:string; externalUrl?:string; category?:string; subcategoryId?:string };
 export type B2BHomepageCategories = {
   banners?: HomeBanner[];
   sliderAutoPlay?: boolean;
@@ -38,7 +38,7 @@ export async function loadB2BHomepageCategories(): Promise<B2BHomepageCategories
     categories: Array.isArray(data?.categories)
       ? data.categories.filter((item: unknown): item is string => typeof item === "string" && Boolean(item.trim()))
       : [],
-    banners: Array.isArray(data?.banners) ? data.banners.filter((b: HomeBanner) => b && typeof b.imageId === "string" && /^[a-f0-9]{32}$/i.test(b.imageId)) : [],
+    banners: Array.isArray(data?.banners) ? data.banners.filter((b: HomeBanner) => b && [b.imageId,b.mobileImageId].some(id=>typeof id==="string"&&/^[a-f0-9]{32}$/i.test(id))) : [],
     sliderAutoPlay: data?.sliderAutoPlay !== false,
     sliderIntervalMs: Number(data?.sliderIntervalMs) || 5000,
     categoryCards: Array.isArray(data?.categoryCards) ? data.categoryCards : [],
