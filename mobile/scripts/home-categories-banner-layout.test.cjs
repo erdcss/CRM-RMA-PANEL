@@ -25,7 +25,7 @@ test('mini categories appear below slim search, pinned all categories at right a
 test('banner has equal 16px page gutters, rounded edges and correct snapping',()=>{
   assert.match(home,/paddingHorizontal:\s*spacing\.lg/);
   assert.match(home,/const bannerWidth\s*=\s*Math\.max\(1,\s*screenWidth\s*-\s*spacing\.lg\s*\*\s*2\)/);
-  assert.match(home,/carouselContainer:\s*\{[^}]*borderRadius:\s*13/);
+  assert.match(home,/carouselContainer:\s*\{[^}]*borderRadius:\s*5/);
   assert.doesNotMatch(home,/carouselContainer:\s*\{[^}]*marginHorizontal:\s*-spacing\.lg/);
   assert.match(home,/bannerDisplayHeight\(\s*bannerWidth/);
   assert.match(home,/ref=\{bannerScrollRef\}/);
@@ -48,7 +48,7 @@ test('banner and quick-action spacing matches compact mobile reference',()=>{
   // 1px category padding + 2px banner margin gives a 3px visual gap.
   assert.match(home,/categoryQuickRow:\{[^}]*paddingBottom:1/);
   assert.match(home,/carouselContainer:\s*\{marginTop:2/);
-  assert.match(home,/carouselOutline:\{[^}]*borderRadius:13/);
+  assert.match(home,/carouselOutline:\{[^}]*borderRadius:5/);
   assert.match(sections,/actions:\{[^}]*gap:4,marginTop:4/);
   assert.ok(home.includes('width: bannerWidth, height: bannerHeight'), 'banner size and side gutters must remain stable');
   assert.ok(home.includes('overflow:\'hidden\',backgroundColor:\'#171719\''), 'banner image must be clipped to rounded corners');
@@ -81,4 +81,10 @@ test('sticky header, search and category strip have matching 16px symmetric bann
     assert.doesNotMatch(block[1],/margin(?:Left|Right|Horizontal)\s*:\s*-/);
   }
   assert.doesNotMatch(home,/homeBrowseBlock,\{width:screenWidth\}/);
+});
+
+test('mobile uses its own artwork and one horizontal subcategory rail',()=>{
+ assert.ok(home.includes('homepageMediaUrl(mobileBannerImageId(banner))'));
+ assert.match(home,/<ScrollView horizontal showsHorizontalScrollIndicator=\{false\}[^>]*accessibilityLabel="Alt kategoriler"/);
+ assert.ok(home.includes('subcategoryId:sub.id'));
 });
