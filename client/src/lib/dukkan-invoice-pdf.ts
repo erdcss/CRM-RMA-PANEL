@@ -1,3 +1,4 @@
+import {invoiceBalanceRows,type InvoiceDayPayment} from "@shared/dukkan-invoice-balance-rows";
 import { jsPDF } from "jspdf";
 import {isCaliskanGroup,loadB2BPrintLogo} from "./dukkan-b2b-print-logo";
 import {drawClassicSalesPage,CLASSIC_SALES_LINES_PER_PAGE} from "./dukkan-sales-form-classic";
@@ -9,7 +10,7 @@ export type SalesInvoicePdfData={
     id:number;invoice_no:string;kind:"sale"|"sale_return"|"purchase"|"purchase_return";issued_at:string;
     party_name:string;party_tax_number?:string|null;party_phone?:string|null;
     store_name:string;subtotal:string|number|null;tax_total:string|number|null;grand_total:string|number;
-    party_balance?:string|number|null;party_previous_balance?:string|number|null;party_invoice_balance?:string|number|null;
+    party_balance?:string|number|null;party_previous_balance?:string|number|null;party_invoice_balance?:string|number|null;party_same_day_payments?:InvoiceDayPayment[];
   };
   lines:Array<{id:number;quantity:string|number;unit_price:string|number;tax_rate:string|number|null;line_total:string|number;
     sku:string;product_name:string;unit:string}>;
@@ -77,7 +78,8 @@ function drawModernSalesPage(ctx:CanvasRenderingContext2D,data:SalesInvoicePdfDa
     right(money(item.line_total),1152,y,17,ink,700);
   });
   if(archived&&!items.length)text("Kaynak cari ekstresinde ürün kalemleri bulunamadı.",90,610,18,subtle);
-  const footY=1430;
+  const balanceRows=invoiceBalanceRows(data.invoice);
+  const footY=1430-32*Math.max(0,balanceRows.length-2);
   rect(74,footY,1092,2,line);
   if(page===pages-1){
     if(archived){
@@ -93,10 +95,7 @@ function drawModernSalesPage(ctx:CanvasRenderingContext2D,data:SalesInvoicePdfDa
       text("GENEL TOPLAM",719,footY+138,21,"#ffffff",700);
     }
     right(money(data.invoice.grand_total),1151,footY+138,23,"#ffffff",800);
-    text("Bu Listeden Önceki Bakiye",695,footY+193,18,ink,700);
-    right(data.invoice.party_previous_balance==null?"—":money(data.invoice.party_previous_balance),1152,footY+193,20,ink,700);
-    text("Toplam Bakiye",695,footY+225,18,ink,700);
-    right(data.invoice.party_invoice_balance==null?"—":money(data.invoice.party_invoice_balance),1152,footY+225,20,ink,700);
+    balanceRows.forEach((row,i)=>{const y=footY+193+i*32;text(row.label,650,y,17,ink,700,315);right(row.value==null?"—":money(row.value),1152,y,20,ink,700);});
   }else text("Kalemler sonraki sayfada devam ediyor.",78,footY+44,19,subtle);
   if(config.footerNote)text(config.footerNote,75,1683,15,subtle,400,1070);
   rect(74,1706,1092,2,line);
@@ -108,18 +107,15 @@ function drawModernSalesPage(ctx:CanvasRenderingContext2D,data:SalesInvoicePdfDa
 /** Purchase documents are intentionally ink-only, regardless of saved theme.
  * Sales documents continue using the custom form selected in Settings.
  * Historical imports are presented as source-statement evidence, not tax invoices. */
-function paintPlainPurchasePage(
-  data:SalesInvoicePdfData,page:number,pages:number,items:SalesInvoicePdfData["lines"],
-):HTMLCanvasElement{
+function drawPlainPurchasePage(
+  ctx:CanvasRenderingContext2D,data:SalesInvoicePdfData,page:number,pages:number,items:SalesInvoicePdfData["lines"],
+){
   const config=resolveInvoiceForm("purchase",data.template);
   const archived=Boolean(data.importedArchive);
-  const canvas=document.createElement("canvas");
-  canvas.width=1240;canvas.height=1754;
-  const ctx=canvas.getContext("2d");
-  if(!ctx)throw Error("Alış belgesi çizim alanı açılamadı");
+
   const black="#000000";
   ctx.fillStyle="#ffffff";
-  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillRect(0,0,1240,1754);
   ctx.strokeStyle=black;
   ctx.lineWidth=1.5;
   const text=(value:unknown,x:number,y:number,size:number,bold=false,width?:number)=>{
@@ -183,20 +179,23 @@ function paintPlainPurchasePage(
   if(!items.length)text(
     archived?"Kaynak ekstresinde ürün kalemleri bulunamadı.":"Bu belgede ürün kalemi yok.",
     left+8,620,17);
-  line(left,1490,rightEdge,1490);
+  const balanceRows=invoiceBalanceRows(data.invoice);
+  const footY=1490-32*balanceRows.length;
+  line(left,footY,rightEdge,footY);
   if(page===pages-1){
     if(archived){
-      text("KDV ve matrah kaynaktan doğrulanamadı.",670,1526,16);
-      text("EKSTRE BELGE TUTARI",670,1580,20,true);
+      text("KDV ve matrah kaynaktan doğrulanamadı.",670,footY+36,16);
+      text("EKSTRE BELGE TUTARI",670,footY+90,20,true);
     }else{
-      text("Ara Toplam",750,1525,18);
-      right(money(data.invoice.subtotal),rightEdge,1525,18,true);
-      text("KDV Toplamı",750,1560,18);
-      right(money(data.invoice.tax_total),rightEdge,1560,18,true);
-      text("GENEL TOPLAM",750,1614,20,true);
+      text("Ara Toplam",750,footY+35,18);
+      right(money(data.invoice.subtotal),rightEdge,footY+35,18,true);
+      text("KDV Toplamı",750,footY+70,18);
+      right(money(data.invoice.tax_total),rightEdge,footY+70,18,true);
+      text("GENEL TOPLAM",750,footY+124,20,true);
     }
-    right(money(data.invoice.grand_total),rightEdge,archived?1580:1614,22,true);
-  }else text("Belgenin diğer ürünleri sonraki sayfada devam eder.",left,1540,18);
+    right(money(data.invoice.grand_total),rightEdge,archived?footY+90:footY+124,22,true);
+    balanceRows.forEach((row,i)=>{const y=footY+156+i*32;text(row.label,650,y,17,true,310);right(row.value==null?"—":money(row.value),rightEdge,y,19,true);});
+  }else text("Belgenin diğer ürünleri sonraki sayfada devam eder.",left,footY+50,18);
   if(config.footerNote)text(config.footerNote,left,1670,15,false,1060);
   line(left,1700,rightEdge,1700);
   text(archived?
@@ -204,7 +203,6 @@ function paintPlainPurchasePage(
     "Dahili alış belgesidir; GİB e-Fatura / e-Arşiv yerine geçmez.",
     left,1732,15);
   right((page+1)+" / "+pages,rightEdge,1732,15);
-  return canvas;
 }
 
 export async function renderDukkanInvoicePdf(data:SalesInvoicePdfData,options?:{registerFonts?:(pdf:jsPDF)=>Promise<void>;skipBrowserLogo?:boolean}){
@@ -213,13 +211,13 @@ export async function renderDukkanInvoicePdf(data:SalesInvoicePdfData,options?:{
     throw Error("Geçerli satış veya alış belgesi bulunamadı");
   const kind:InvoiceFormKind=data.invoice.kind.startsWith("purchase")?"purchase":"sale";
   const config=resolveInvoiceForm(kind,data.template);
-  const pageSize=config.paperSize==="a5"?[148,210] as const:[210,297] as const;
   const classic=kind==="sale"&&config.layout==="classic";
   const logo=classic&&!options?.skipBrowserLogo&&isCaliskanGroup(data.invoice.store_name)?await loadB2BPrintLogo():null;
-  const perPage=classic?CLASSIC_SALES_LINES_PER_PAGE:kind==="sale"?14:16;
+  const paymentCount=Math.max(0,invoiceBalanceRows(data.invoice).length-2);
+  const perPage=classic?Math.max(1,CLASSIC_SALES_LINES_PER_PAGE-Math.ceil(paymentCount*36/26)):kind==="sale"?Math.max(1,Math.min(14,Math.floor((1430-32*paymentCount-607)/58)+1)):Math.max(1,Math.min(16,Math.floor((1490-32*(paymentCount+2)-620)/54)+1));
   const pages=Math.max(1,Math.ceil(data.lines.length/perPage));
   const pdf=new jsPDF({orientation:"portrait",unit:"mm",format:config.paperSize,compress:true,putOnlyUsedFonts:true});
-  if(kind==="sale")await (options?.registerFonts||registerInvoiceFonts)(pdf);
+  await (options?.registerFonts||registerInvoiceFonts)(pdf);
   for(let page=0;page<pages;page++){
     if(page)pdf.addPage();
     const items=data.lines.slice(page*perPage,(page+1)*perPage);
@@ -228,8 +226,7 @@ export async function renderDukkanInvoicePdf(data:SalesInvoicePdfData,options?:{
       if(classic)drawClassicSalesPage(ctx,data,page,pages,items,logo);
       else drawModernSalesPage(ctx,data,page,pages,items);
     }else{
-      const canvas=paintPlainPurchasePage(data,page,pages,items);
-      pdf.addImage(canvas.toDataURL("image/jpeg",0.9),"JPEG",0,0,pageSize[0],pageSize[1],undefined,"FAST");
+      drawPlainPurchasePage(vectorInvoiceContext(pdf),data,page,pages,items);
     }
   }
   return pdf;
