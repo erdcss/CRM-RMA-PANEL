@@ -1,6 +1,6 @@
 import {useRef,useState,type DragEvent,type ChangeEvent} from "react";
 import {ImagePlus,Loader2,Package} from "lucide-react";
-import {fileToCompressedDataUrl} from "@/lib/compress-image";
+import {fileToProductSquareDataUrl} from "@/lib/compress-image";
 
 export function DukkanProductThumbnailDrop({
   productName,imageUrl,endpoint,enabled,onSaved,onError,
@@ -33,7 +33,7 @@ export function DukkanProductThumbnailDrop({
     uploadingRef.current=true;
     setUploading(true);setInlineError("");
     try{
-      const image=await fileToCompressedDataUrl(file);
+      const image=await fileToProductSquareDataUrl(file);
       if(image.length>3_000_000)throw new Error("Sıkıştırılmış görsel 3 MB sınırını aşıyor.");
       const response=await fetch(endpoint,{
         method:"PATCH",credentials:"include",cache:"no-store",
