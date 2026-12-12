@@ -1,4 +1,4 @@
-import { SLIDER_BANNER_PURPOSE, isExactSliderBannerSize, sliderBannerSizeError } from "@shared/b2b-slider-banner";
+import { MOBILE_SLIDER_BANNER_PURPOSE, isExactMobileSliderBannerSize, mobileSliderBannerSizeError, SLIDER_BANNER_PURPOSE, isExactSliderBannerSize, sliderBannerSizeError } from "@shared/b2b-slider-banner";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronRight, Home, Plus, Save, Trash2 } from "lucide-react";
@@ -17,6 +17,7 @@ import { AdminHomeSections, DEFAULT_HOME_SECTIONS, type HomeHeader, type HomeSec
 type HomeBanner = {
   id:string;title:string;subtitle:string;buttonText:string;imageId:string;
   imageWidth?:number;imageHeight?:number;
+  mobileImageId?:string;mobileImageWidth?:number;mobileImageHeight?:number;
   linkType:'none'|'product'|'page'|'url'|'category'|'subcategory';productId:string|number|null;pagePath:string;externalUrl:string;
   category?:string;subcategoryId?:string;
 };
@@ -117,7 +118,7 @@ export default function AdminHomepage() {
     });
   }
 
-  async function uploadMedia(file: File, onReady: (id: string, imageWidth?: number, imageHeight?: number) => void | Promise<void>, purpose?: "mobile_banner" | typeof SLIDER_BANNER_PURPOSE, publishImmediately=false) {
+  async function uploadMedia(file: File, onReady: (id: string, imageWidth?: number, imageHeight?: number) => void | Promise<void>, purpose?: "mobile_banner" | typeof SLIDER_BANNER_PURPOSE | typeof MOBILE_SLIDER_BANNER_PURPOSE, publishImmediately=false) {
     if (file.size > 3 * 1024 * 1024) {
       toast({ title: "Görsel büyük", description: "En fazla 3 MB PNG, JPEG, WebP veya GIF yüklenebilir.", variant: "destructive" });
       return;
@@ -130,14 +131,14 @@ export default function AdminHomepage() {
         reader.onerror = () => reject(new Error("Görsel okunamadı"));
         reader.readAsDataURL(file);
       });
-      if (purpose === SLIDER_BANNER_PURPOSE) {
+      if (purpose === SLIDER_BANNER_PURPOSE || purpose === MOBILE_SLIDER_BANNER_PURPOSE) {
         const size = await new Promise<{width:number;height:number}>((resolve,reject)=>{
           const image = new Image();
           image.onload=()=>resolve({width:image.naturalWidth,height:image.naturalHeight});
           image.onerror=()=>reject(new Error("Görsel ölçüleri okunamadı."));
           image.src=dataUrl;
         });
-        if(!isExactSliderBannerSize(size)) throw new Error(sliderBannerSizeError(size));
+        if(!(purpose===MOBILE_SLIDER_BANNER_PURPOSE?isExactMobileSliderBannerSize(size):isExactSliderBannerSize(size))) throw new Error(purpose===MOBILE_SLIDER_BANNER_PURPOSE?mobileSliderBannerSizeError(size):sliderBannerSizeError(size));
       }
       const response = await fetch("/api/admin/homepage/media", {
         method: "POST", credentials: "include",
@@ -474,8 +475,8 @@ export default function AdminHomepage() {
         />
         </AdminHomepageDrawer>
 
-        <AdminHomepageDrawer id="banners" title="Mobil Ana Sayfa Bannerları"
-          description="Mobil banner görsellerini, bağlantılarını, otomatik kaydırma ve süre ayarlarını yönetin."
+        <AdminHomepageDrawer id="banners" title="Ana Sayfa Bannerları · Mobil ve Masaüstü"
+          description="Mobil ve masaüstü görsellerini ayrı yükleyin; bağlantı ve kaydırma ayarları ortaktır."
           summary={banners.length+" banner"} open={drawers.banners}
           onToggle={()=>toggleDrawer("banners")}
           actions={<Button type="button" size="sm" variant="outline"
@@ -603,32 +604,29 @@ export default function AdminHomepage() {
                     Bağlantı yoksa banner yalnızca görsel olarak gösterilir.
                   </p>
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-4">
-                  <label className="cursor-pointer rounded-lg border px-4 py-2 text-sm font-semibold hover:bg-muted">
-                    {banner.imageId ? "Görseli Değiştir" : "Banner Görseli Ekle"}
-                    <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" disabled={uploading}
-                      onChange={(e) => { const file = e.target.files?.[0]; if (file) void (async () => { await uploadMedia(file, (imageId, imageWidth, imageHeight) => setBanners(items => items.map(x => x.id === banner.id ? { ...x, imageId, imageWidth, imageHeight } : x)), SLIDER_BANNER_PURPOSE); })(); e.target.value = ""; }} />
-                  </label>
-                  <div className="rounded-lg border border-dashed bg-muted/30 px-3 py-2 text-xs text-muted-foreground" role="note">
-                    <strong className="block text-sm text-foreground">Zorunlu mobil banner: 1600 × 400 px (4:1)</strong>
-                    <span>Maksimum 3 MB · PNG, JPG, WebP veya GIF</span>
-                     <span className="block font-semibold text-destructive">Farklı piksel ölçüleri kabul edilmez.</span>
-                    <span className="block">Hazır tasarımın üzerinde yazı varsa başlık, açıklama ve buton metnini boş bırakın. Yazılar girilirse sol panelde, görsel sağda gösterilir.</span>
-                  </div>
-                  {banner.imageId ? <div className="w-full max-w-[420px]">
-                    <div className="relative aspect-[4/1] overflow-hidden rounded-xl border border-[#737375] bg-[#171719]">
-                      <img src={`/api/public/homepage/media/${banner.imageId}`} alt={banner.title||"Banner önizlemesi"}
-                        className={banner.title?.trim()||banner.subtitle?.trim()||banner.buttonText?.trim()?"absolute right-0 top-0 h-full w-[53%] object-cover":"absolute inset-0 h-full w-full object-contain"}/>
-                      {banner.title?.trim()||banner.subtitle?.trim()||banner.buttonText?.trim()?<div className="absolute inset-y-0 left-0 flex w-[48%] flex-col items-start justify-center gap-0.5 bg-[#171719] px-2.5 text-white">
-                        {banner.title?.trim()?<strong className="line-clamp-2 text-[13px] leading-[14px]">{banner.title}</strong>:null}
-                        {banner.subtitle?.trim()?<span className="line-clamp-2 text-[8px] leading-[9px]">{banner.subtitle}</span>:null}
-                        {banner.buttonText?.trim()?<span className="mt-0.5 max-w-full truncate rounded bg-[#FFCD00] px-1.5 py-0.5 text-[9px] font-semibold text-black">{banner.buttonText} ›</span>:null}
-                      </div>:null}
-                      {banners.length>1?<div className="absolute inset-x-0 bottom-[3px] flex justify-center gap-1">{banners.map((item,i)=><span key={item.id} className={i===index?"h-[5px] w-[11px] rounded-full bg-[#FFCD00]":"h-[5px] w-[5px] rounded-full bg-white/65"}/>)}</div>:null}
-                    </div>
-                    <p className="mt-1 text-xs text-muted-foreground">Mobil görünüm · sabit 4:1 çerçeve</p>
-                  </div> : null}
+                <div className="mt-4 grid gap-3 md:grid-cols-2">
+                  {([false,true] as const).map(mobile=>{
+                    const id=mobile?banner.mobileImageId:banner.imageId;
+                    const preview=id||(mobile?banner.imageId:banner.mobileImageId);
+                    const label=mobile?"Mobil":"Masaüstü";
+                    return <section key={label} className="min-w-0 space-y-3 rounded-xl border bg-muted/20 p-3">
+                      <div><h4 className="text-sm font-bold">{label} Banner Görseli</h4><p className="text-xs text-muted-foreground">{mobile?"1200 × 900 px (4:3)":"1600 × 400 px (4:1)"} · En fazla 3 MB · PNG, JPG, WebP, GIF</p></div>
+                      <div className="flex flex-wrap gap-2">
+                        <label className="cursor-pointer rounded-lg border bg-background px-3 py-2 text-sm font-semibold hover:bg-muted">{id?"Görseli Değiştir":"Görsel Ekle"}
+                          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" disabled={uploading} aria-label={label+" banner görseli yükle"} onChange={e=>{
+                            const file=e.target.files?.[0];e.target.value="";
+                            if(file)void uploadMedia(file,(imageId,imageWidth,imageHeight)=>setBanners(items=>items.map(x=>x.id===banner.id?(mobile?{...x,mobileImageId:imageId,mobileImageWidth:imageWidth,mobileImageHeight:imageHeight}:{...x,imageId,imageWidth,imageHeight}):x)),mobile?MOBILE_SLIDER_BANNER_PURPOSE:SLIDER_BANNER_PURPOSE);
+                          }}/></label>
+                        {id&&<Button type="button" variant="outline" size="sm" disabled={uploading} onClick={()=>setBanners(items=>items.map(x=>x.id===banner.id?(mobile?{...x,mobileImageId:"",mobileImageWidth:undefined,mobileImageHeight:undefined}:{...x,imageId:"",imageWidth:undefined,imageHeight:undefined}):x))}>Kaldır</Button>}
+                      </div>
+                      <div className={"relative overflow-hidden rounded-md border bg-[#171719] "+(mobile?"mx-auto w-full max-w-[270px] aspect-[4/3]":"w-full aspect-[4/1]")}>
+                        {preview?<img src={"/api/public/homepage/media/"+preview} alt={label+" banner önizlemesi"} className="absolute inset-0 h-full w-full object-contain"/>:<div className="absolute inset-0 flex items-center justify-center text-xs text-white/70">Görsel eklenmedi</div>}
+                      </div>
+                      {!id&&preview&&<p className="text-xs text-amber-700">Ayrı görsel yüklenene kadar diğer cihaz görseli kullanılır.</p>}
+                    </section>;
+                  })}
                 </div>
+                <p className="mt-2 text-xs text-muted-foreground">Farklı piksel ölçüleri kabul edilmez. Görselleri yayımlamak için değişiklikleri kaydedin. Hazır tasarım üzerinde yazı varsa metin alanlarını boş bırakın.</p>
               </div>
             )) : <p className="rounded-xl border border-dashed p-5 text-sm text-muted-foreground">Banner bulunmuyor. Yeni bir banner ekleyerek başlayın.</p>}
           </div>
