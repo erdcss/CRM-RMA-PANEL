@@ -92,7 +92,7 @@ export function DukkanProductThumbnailDrop({
     }}
     onDrop={drop}>
     <button type="button"
-      title={productName+" · 1600 × 1600 px görsel sürükleyin veya seçin"}
+      title={productName+" · Görsel sürükleyin veya seçin · Otomatik 1600 × 1600 px"}
       aria-label={productName+" · Küçük görsel ekle veya değiştir"}
       disabled={uploading}
       onClick={()=>inputRef.current?.click()}
