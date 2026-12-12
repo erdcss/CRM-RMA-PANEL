@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useEffect } from "react";
 import { trackSearch } from "@/lib/analytics";
-import { Search, Package, BadgeCheck, Store, X } from "lucide-react";
+import { Search, Package, BadgeCheck, Store, X, ChevronRight } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { B2BHeader } from "@/components/b2b-header";
 import { B2BFooter, B2BDesktopAppBanners } from "@/components/b2b-footer";
@@ -182,6 +182,7 @@ export default function B2BStorefront() {
       ) : null}
 
       <HomepageBanners homepage={homepage}/>
+      <HomepageSubcategoryRail homepage={homepage}/>
       </>}
 
       <main className={`mx-auto max-w-6xl px-4 ${isSearching ? "py-4 sm:py-6" : "py-8 sm:py-10"}`}>
@@ -331,6 +332,14 @@ function bannerHref(banner:HomeBanner):string|null {
   if(banner.linkType==="url")try{const url=new URL(banner.externalUrl||"");if(url.protocol==="https:"&&!url.username&&!url.password)return url.href;}catch{}
   return null;
 }
+function HomepageSubcategoryRail({homepage}:{homepage:B2BHomepageCategories}){
+ const entries=(homepage.categoryCards||[]).filter(card=>homepage.categories.includes(card.category)).flatMap(card=>(card.subcategories||[]).map(sub=>({category:card.category,...sub})));
+ if(!entries.length)return null;
+ return <section aria-label="Alt kategoriler" className="mx-auto max-w-6xl min-w-0 px-4 pb-2">
+ <div className="flex flex-nowrap gap-2 overflow-x-auto overscroll-x-contain snap-x snap-proximity pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+ {entries.map(sub=><Link key={sub.category+":"+sub.id} href={b2bSubcategoryHref(sub.category,sub.id)} className="flex w-[174px] shrink-0 snap-start items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-sm font-bold hover:border-amber-400"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-50">{sub.imageId?<img alt="" src={b2bCategoryImage(sub.imageId)||undefined} className="h-full w-full object-contain"/>:<Package size={20} className="text-amber-600"/>}</span><span className="min-w-0 flex-1 break-words leading-tight">{sub.name}</span><ChevronRight size={14} className="shrink-0 text-amber-500"/></Link>)}
+ </div></section>;
+}
 function HomepageBanners({homepage}:{homepage:B2BHomepageCategories}){
   const banners=homepage.banners||[];
   const [index,setIndex]=useState(0);
@@ -353,11 +362,13 @@ function HomepageBanners({homepage}:{homepage:B2BHomepageCategories}){
   },[banners.length,homepage.sliderAutoPlay,homepage.sliderIntervalMs,playing]);
   if(!banners.length)return null;
   return <section aria-label="Kampanya bannerları" className="mx-auto max-w-6xl px-4 pb-2">
-    <div ref={rail} onScroll={()=>{const el=rail.current;if(el?.clientWidth)setIndex(Math.min(banners.length-1,Math.round(el.scrollLeft/el.clientWidth)));}} onPointerDown={()=>{pauseUntil.current=Date.now()+8000;}} onTouchStart={()=>{pauseUntil.current=Date.now()+8000;}} className="flex items-start snap-x snap-mandatory overflow-x-auto rounded-2xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div ref={rail} onScroll={()=>{const el=rail.current;if(el?.clientWidth)setIndex(Math.min(banners.length-1,Math.round(el.scrollLeft/el.clientWidth)));}} onPointerDown={()=>{pauseUntil.current=Date.now()+8000;}} onTouchStart={()=>{pauseUntil.current=Date.now()+8000;}} className="flex items-start snap-x snap-mandatory overflow-x-auto rounded-md md:rounded-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {banners.map((banner,i)=>{
         const href=bannerHref(banner);
-        const image=<img src={b2bCategoryImage(banner.imageId)||undefined} alt={banner.title||"Çalışkan B2B kampanya görseli"} width={banner.imageWidth||undefined} height={banner.imageHeight||undefined} className="block h-auto w-full object-contain" loading={i===0?"eager":"lazy"}/>;
-        return <div key={banner.id||banner.imageId} className="w-full shrink-0 snap-start overflow-hidden rounded-2xl">{href?<a href={href} className="block">{image}</a>:image}</div>;
+        const desktop=b2bCategoryImage(banner.imageId)||b2bCategoryImage(banner.mobileImageId);
+        const mobile=b2bCategoryImage(banner.mobileImageId)||desktop;
+        const image=<picture className="block aspect-[4/3] w-full bg-[#171719] md:aspect-[4/1]"><source media="(max-width: 767px)" srcSet={mobile||undefined}/><img src={desktop||undefined} alt={banner.title||"Çalışkan B2B kampanya görseli"} className="block h-full w-full object-contain" loading={i===0?"eager":"lazy"}/></picture>;
+        return <div key={banner.id||banner.imageId} className="w-full shrink-0 snap-start overflow-hidden rounded-md md:rounded-xl">{href?<a href={href} className="block">{image}</a>:image}</div>;
       })}
     </div>
     {banners.length>1&&<div className="mt-2 flex flex-wrap items-center justify-center gap-2">{banners.map((b,i)=><button key={b.id||b.imageId} type="button" aria-label={`Banner ${i+1}`} aria-current={index===i} onClick={()=>{pauseUntil.current=Date.now()+8000;go(i);}} className={`h-2.5 rounded-full ${index===i?"w-6 bg-[#ffcc00]":"w-2.5 bg-slate-300"}`}/>)}<button type="button" onClick={()=>setPlaying(v=>!v)} className="ml-2 text-xs text-slate-600">{playing?"Duraklat":"Başlat"}</button></div>}
