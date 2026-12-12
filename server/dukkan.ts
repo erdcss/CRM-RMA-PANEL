@@ -328,9 +328,38 @@ type SafeHandler = (req: Request, res: Response) => Promise<unknown>;
 function safe(fn: SafeHandler): RequestHandler {
   return (req,res) => { void Promise.resolve().then(() => fn(req,res)).catch((error: any) => {
     if (res.headersSent) return;
-    const status = error instanceof ZodError ? 400 : error.code === "23505" ? 409 : error.code === "23503" ? 400 : error.status || 500;
-    const message = error instanceof ZodError ? "Geçersiz alanlar: " + error.issues.map(i => i.path.join(".")).join(", ") : status === 500 ? "İşlem tamamlanamadı" : error.message;
-    if (status === 500) console.error("Dukkan API:", error);
+    const code = String(error?.code ?? "");
+    const constraint = String(error?.constraint ?? "");
+    const conflicts: Record<string, string> = {
+      dukkan_products_store_id_sku_key: "Bu mağazada aynı stok koduna (SKU) sahip bir ürün zaten mevcut. Farklı bir stok kodu girin.",
+      dukkan_products_barcode_unique: "Bu barkod mağazanızda başka bir ürüne kayıtlı. Farklı bir barkod girin.",
+      dukkan_b2b_product_link_unique: "Bu B2B ürünü zaten bir mağaza ürününe bağlı.",
+      dukkan_parties_source_cari_unique: "Bu cari numarası zaten mevcut.",
+      dukkan_invoices_store_id_kind_invoice_no_key: "Bu fatura numarası zaten kullanılıyor. Farklı bir numara girin.",
+      dukkan_orders_store_id_kind_order_no_key: "Bu sipariş numarası zaten kullanılıyor. Farklı bir numara girin.",
+      dukkan_instruments_store_id_kind_direction_document_no_key: "Bu çek veya senet numarası zaten kayıtlı.",
+    };
+    const dbErrors: Record<string, {status: number; message: string}> = {
+      "23505": {status: 409, message: conflicts[constraint] ?? "Bu kayıt zaten mevcut. Bilgileri kontrol edin."},
+      "23503": {status: 400, message: "İşlem tamamlanamadı. Bağlı kayıt mevcut değil veya başka bir işlemde kullanılıyor."},
+      "23502": {status: 400, message: "Zorunlu alanlardan biri eksik. Lütfen bilgileri tamamlayın."},
+      "23514": {status: 400, message: "Girilen bilgiler geçerli değil. Lütfen alanları kontrol edin."},
+      "22P02": {status: 400, message: "Girilen değer geçerli biçimde değil."},
+      "22001": {status: 400, message: "Girilen metin izin verilen uzunluğu aşıyor."},
+      "22003": {status: 400, message: "Girilen sayısal değer izin verilen aralığı aşıyor."},
+      "22007": {status: 400, message: "Girilen tarih geçerli değil."},
+      "40001": {status: 409, message: "Kayıt aynı anda güncellendi. Lütfen tekrar deneyin."},
+      "40P01": {status: 409, message: "İşlem başka bir işlemle çakıştı. Lütfen tekrar deneyin."},
+      "57014": {status: 503, message: "İşlem zaman aşımına uğradı. Lütfen tekrar deneyin."},
+    };
+    const dbError = dbErrors[code];
+    const isDbError = /^[0-9A-Z]{5}$/.test(code);
+    const explicitStatus = Number(error?.status);
+    const status = error instanceof ZodError ? 400 : dbError?.status ?? (isDbError ? 500 : Number.isInteger(explicitStatus) && explicitStatus >= 400 && explicitStatus <= 599 ? explicitStatus : 500);
+    const fieldLabels: Record<string, string> = {name:"Ad", sku:"Stok kodu (SKU)", barcode:"Barkod", unit:"Birim", stock:"Stok", purchasePrice:"Alış fiyatı", salePrice:"Satış fiyatı", quantity:"Miktar", unitPrice:"Birim fiyat", taxRate:"KDV oranı", partyId:"Cari hesap", productId:"Ürün", number:"Belge numarası", date:"Tarih", amount:"Tutar", dueDate:"Vade tarihi", lines:"Belge satırları", email:"E-posta", phone:"Telefon"};
+    const invalidFields = error instanceof ZodError ? Array.from(new Set(error.issues.map(i => i.path.map(p => typeof p === "number" ? String(p + 1) : fieldLabels[String(p)] ?? "Alan").join(" / ")).filter(Boolean))) : [];
+    const message = error instanceof ZodError ? "Geçersiz veya eksik bilgiler" + (invalidFields.length ? ": " + invalidFields.join(", ") : ". Lütfen alanları kontrol edin.") : dbError?.message ?? (status === 500 || isDbError ? "İşlem tamamlanamadı. Lütfen tekrar deneyin." : typeof error?.message === "string" && error.message.trim() ? error.message : "İşlem tamamlanamadı. Lütfen tekrar deneyin.");
+    if (status >= 500 || isDbError) console.error("Dukkan API:", error);
     res.status(status).json({ error: message });
   }); };
 }
