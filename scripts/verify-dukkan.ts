@@ -28,6 +28,13 @@ await pool.query(`CREATE TABLE IF NOT EXISTS b2b_products (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 )`);
 
+// The stock evidence query reads B2B orders, even when no orders exist.
+await pool.query(`CREATE TABLE IF NOT EXISTS b2b_orders (
+  id TEXT PRIMARY KEY, order_number TEXT, created_at TIMESTAMPTZ DEFAULT NOW(),
+  status TEXT, payment_method TEXT, payment_status TEXT,
+  billing_details JSONB, items JSONB DEFAULT '[]'::jsonb
+)`);
+
 const users=await pool.query(
   "INSERT INTO users(username,password,role,app_access,is_active) VALUES($1,$2,'admin','business',1),($3,$2,'admin','business',1) RETURNING id",
   ["dukkan-integration-admin","integration-not-for-login","dukkan-integration-outsider"]
@@ -292,7 +299,7 @@ try {
   assert.ok(statement.entries.some((m:any)=>m.reason==="sale"&&m.party_name==="Test Müşteri"));
   const today=await call("GET",base+"/report/today");
   assert.ok(today.entries.some((e:any)=>e.id==="invoice:"+syncPurchase.id&&e.kind==="purchase"));
-  assert.ok(today.entries.some((e:any)=>e.kind==="invoice_revision"));
+  assert.ok(!today.entries.some((e:any)=>e.kind==="invoice_revision"),"Invoice revisions belong in audit history, not separate daily dashboard events");
   assert.ok(today.entries.every((e:any)=>new Date(e.at).toLocaleDateString("en-CA",{timeZone:"Europe/Istanbul"})===new Date().toLocaleDateString("en-CA",{timeZone:"Europe/Istanbul"})));
   // Cancelling purchases must reverse stock, supplier balance and B2B stock atomically.
   const deletionProduct=await call("POST",base+"/products",{name:"Silme Test Ürünü",sku:"DEL-003",purchasePrice:50,salePrice:100},201);
