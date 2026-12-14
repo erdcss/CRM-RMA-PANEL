@@ -147,7 +147,7 @@ export default function B2BStorefront() {
   const catalogProducts = useMemo(() => availableProductsFirst(filtered), [filtered]);
 
   return (
-    <div className="min-h-screen bg-[#f6f7f9] text-slate-950">
+    <div className="min-h-screen w-full min-w-0 max-w-full bg-[#f6f7f9] text-slate-950">
       <B2BHeader
         middle={
           <div role="search" className="relative flex min-w-0 items-center">
@@ -174,7 +174,7 @@ export default function B2BStorefront() {
 
       {!isSearching && <>
       {homepage.categories.length > 0 ? (
-        <section className="mx-auto max-w-6xl px-4 pb-3 pt-3 sm:pb-4 sm:pt-4" aria-labelledby="homepage-categories-title">
+        <section className="mx-auto w-full min-w-0 max-w-6xl px-4 pb-3 pt-3 sm:pb-4 sm:pt-4" aria-labelledby="homepage-categories-title">
           <div className="mb-2 flex items-center justify-between gap-3">
             <h2 id="homepage-categories-title" className="text-sm font-black sm:text-base">Kategoriler</h2>
             <Link href="/kategoriler" className="shrink-0 text-xs font-bold text-amber-800 hover:underline">Tüm kategoriler</Link>
@@ -188,7 +188,7 @@ export default function B2BStorefront() {
       <WebFeaturedCategories />
       </>}
 
-      <main className={`mx-auto max-w-6xl px-4 ${isSearching ? "py-4 sm:py-6" : "py-5 sm:py-6"}`}>
+      <main className={`mx-auto w-full min-w-0 max-w-6xl px-4 ${isSearching ? "py-4 sm:py-6" : "py-5 sm:py-6"}`}>
         {isSearching ? (
           <section aria-labelledby="search-results-title" className="min-w-0">
             <div className="mb-4 flex min-w-0 items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white p-3 shadow-sm sm:p-4">
@@ -328,8 +328,8 @@ function WebFeaturedCategories(){
   const categories=Array.isArray(data?.categories)?data.categories:[];
   if(!categories.length)return null;
   const iconFor=(name:string)=>{const s=name.toLocaleLowerCase("tr-TR");if(/elektronik|bilgisayar|uydu/.test(s))return Laptop;if(/hırdavat|el alet|nalbur/.test(s))return Wrench;if(/elektrik|aydınlatma/.test(s))return Zap;if(/züccaciye|mutfak|çay|tencere/.test(s))return CookingPot;if(/tekstil|giyim/.test(s))return Shirt;if(/oyuncak/.test(s))return ToyBrick;return Package;};
-  return <section aria-label="Seçili ürün kategorileri" className="mx-auto max-w-6xl px-4 pb-1 pt-4 sm:pt-5">
-    <div className="flex flex-nowrap gap-2 overflow-x-auto overscroll-x-contain snap-x snap-proximity pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-3 md:gap-3 lg:grid-cols-6">
+  return <section aria-label="Seçili ürün kategorileri" className="mx-auto w-full min-w-0 max-w-6xl px-4 pb-1 pt-4 sm:pt-5">
+    <div className="flex w-full min-w-0 max-w-full flex-nowrap gap-2 overflow-x-auto overscroll-x-contain snap-x snap-proximity pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-3 md:gap-3 lg:grid-cols-6">
       {categories.map(name=>{const Icon=iconFor(name);return <Link key={name} href={b2bCategoryHref(name)} className="group flex w-[174px] shrink-0 snap-start min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-transparent md:w-auto px-2.5 py-3 text-slate-950 transition hover:border-[#ffcc00] hover:bg-amber-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 sm:px-3 sm:py-4">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-amber-100/70 text-amber-600"><Icon size={20}/></span>
         <span className="min-w-0 flex-1 break-words text-xs font-bold">{name}</span><ChevronRight size={14} className="shrink-0 text-amber-500"/>
@@ -346,7 +346,7 @@ const homepageBenefits = [
 
 function HomepageBenefits() {
   return (
-    <section aria-label="Çalışkan B2B alışveriş avantajları" className="mx-auto mt-2 max-w-6xl px-4">
+    <section aria-label="Çalışkan B2B alışveriş avantajları" className="mx-auto mt-2 w-full min-w-0 max-w-6xl px-4">
       <ul className="grid grid-cols-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm md:grid-cols-4">
         {homepageBenefits.map(({ icon: Icon, title, subtitle }, index) => (
           <li
@@ -405,8 +405,8 @@ function HomepageBanners({homepage}:{homepage:B2BHomepageCategories}){
     return ()=>window.clearInterval(timer);
   },[banners.length,homepage.sliderAutoPlay,homepage.sliderIntervalMs,playing]);
   if(!banners.length)return null;
-  return <section aria-label="Kampanya bannerları" className="mx-auto max-w-6xl px-4 pb-2">
-    <div ref={rail} onScroll={()=>{const el=rail.current;if(el?.clientWidth)setIndex(Math.min(banners.length-1,Math.round(el.scrollLeft/el.clientWidth)));}} onPointerDown={()=>{pauseUntil.current=Date.now()+8000;}} onTouchStart={()=>{pauseUntil.current=Date.now()+8000;}} className="flex items-start snap-x snap-mandatory overflow-x-auto rounded-md md:rounded-2xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+  return <section aria-label="Kampanya bannerları" className="mx-auto w-full min-w-0 max-w-6xl px-4 pb-2">
+    <div ref={rail} onScroll={()=>{const el=rail.current;if(el?.clientWidth)setIndex(Math.min(banners.length-1,Math.round(el.scrollLeft/el.clientWidth)));}} onPointerDown={()=>{pauseUntil.current=Date.now()+8000;}} onTouchStart={()=>{pauseUntil.current=Date.now()+8000;}} className="flex w-full min-w-0 max-w-full items-start snap-x snap-mandatory overflow-x-auto rounded-md md:rounded-2xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {banners.map((banner,i)=>{
         const href=bannerHref(banner);
         const desktop=b2bCategoryImage(banner.imageId)||b2bCategoryImage(banner.mobileImageId);
