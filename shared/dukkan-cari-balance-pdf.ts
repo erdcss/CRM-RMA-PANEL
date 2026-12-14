@@ -27,7 +27,7 @@ export async function renderCariBalanceReport(report:CariReport,registerFonts:(p
  const font=(size:number,bold=false)=>{pdf.setFont("InvoiceUnicode",bold?"bold":"normal");pdf.setFontSize(size);pdf.setTextColor(17);};
  const fit=(s:string,x:number,y:number,width:number,size=8,bold=false,align:"left"|"right"="left")=>{font(size,bold);const tw=pdf.getTextWidth(s);if(tw>width)pdf.setFontSize(size*width/tw);pdf.text(s,x,y,{align});};
  const line=(x:number,y:number,x2:number,y2:number)=>{pdf.setDrawColor(17);pdf.setLineWidth(.16);pdf.line(x,y,x2,y2);};
- const rect=(x:number,y:number,width:number,height:number,fill?:number)=>{pdf.setDrawColor(17);pdf.setLineWidth(.16);if(fill!==undefined){pdf.setFillColor(fill);pdf.rect(x,y,width,height,"FD");}else pdf.rect(x,y,width,height,"S");};
+ const rect=(x:number,y:number,width:number,height:number,fill?:number)=>{pdf.setDrawColor(17);pdf.setLineWidth(.16);if(fill!==undefined){pdf.setFillColor(fill,fill,fill);pdf.rect(x,y,width,height,"FD");}else pdf.rect(x,y,width,height,"S");};
  rect(m,7,usable,23);line(m+53,7,m+53,30);line(w-m-46,7,w-m-46,30);
  if(group&&logo&&logo.width>0&&logo.height>0){const s=Math.min(48/logo.width,18/logo.height),dw=logo.width*s,dh=logo.height*s;pdf.addImage(logo.data,"PNG",m+2.5+(48-dw)/2,9.5+(18-dh)/2,dw,dh,"cari-report-logo","FAST");}
  else fit(group?"ÇALIŞKAN B2B":cell(report.company.companyName||report.storeName),m+2,20,49,15,true);
