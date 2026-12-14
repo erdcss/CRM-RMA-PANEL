@@ -1411,13 +1411,14 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
   app.put("/api/admin/homepage", requireAdmin, async (req, res) => {
     if (!pool) return res.status(503).json({ error: "Veritabanı bağlantısı yok" });
 
-    const categories = normalizeHomepageCategories(req.body?.categories);
-    const containsLayout = ["banners", "categoryCards", "sliderAutoPlay", "sliderIntervalMs", "roundBottomBanner", "homeSections", "homeHeader"].some(key => Object.prototype.hasOwnProperty.call(req.body || {}, key));
+    const hasCategories=Object.prototype.hasOwnProperty.call(req.body||{},"categories");
+    const containsLayout = ["banners", "categoryCards", "sliderAutoPlay", "sliderIntervalMs", "roundBottomBanner", "homeSections", "homeHeader","ledgerTileImageId","refreshAnimationImageId"].some(key => Object.prototype.hasOwnProperty.call(req.body || {}, key));
 
     try {
+      const categories=hasCategories?normalizeHomepageCategories(req.body?.categories):(await homepageConfig()).categories;
       const previousLayout = containsLayout ? await getMobileHomeLayout() : null;
       const nextLayout = previousLayout ? await validateNewSliderBannerImages({...previousLayout,...req.body},previousLayout) : null;
-      await pool.query(
+      if(hasCategories)await pool.query(
         `INSERT INTO platform_settings (key, value, updated_at)
          VALUES ('b2b_home_categories', $1, NOW())
          ON CONFLICT (key)
