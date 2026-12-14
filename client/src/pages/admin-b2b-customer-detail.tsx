@@ -1,3 +1,4 @@
+import {CustomerExclusiveProducts} from "@/components/customer-exclusive-products";
 import {PreviousPageLink} from "@/components/previous-page-link";
 import {useEffect,useMemo,useState} from "react";
 import {useQuery,useMutation} from "@tanstack/react-query";
@@ -524,6 +525,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
             <TabsTrigger value="ledger">Defter</TabsTrigger>
             <TabsTrigger value="activity">Tüm Hareketler</TabsTrigger>
             <TabsTrigger value="insights">Kullanım Analizi</TabsTrigger>
+            <TabsTrigger value="exclusive-products">İşletmeye Özel Ürün</TabsTrigger>
           </>:null}
         </TabsList>
         <TabsContent value="overview" className="space-y-4">
@@ -616,6 +618,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
                 :"Başvuru beklemede. Firma onaylandığında müşteri hareketleri ve dashboard bu sayfada açılır."}
           </div>
         </TabsContent>
+        <TabsContent value="exclusive-products"><CustomerExclusiveProducts key={customer.id} id={customer.id} company={customer.companyName||customer.email||"Müşteri"}/></TabsContent>
         <TabsContent value="orders"><ItemList items={data.orders} kind="orders"/></TabsContent>
         <TabsContent value="invoices"><ItemList items={data.invoices} kind="invoices"/></TabsContent>
         <TabsContent value="returns"><ItemList items={data.returns} kind="returns"/></TabsContent>
