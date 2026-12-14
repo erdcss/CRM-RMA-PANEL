@@ -115,6 +115,7 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
         <span className="font-bold text-slate-900">{displayName}</span>
       </nav>
       {desktopBanner&&<picture className="mb-4 block w-full overflow-hidden rounded-md"><source media="(max-width: 767px)" srcSet={mobileBanner||undefined}/><img src={desktopBanner} alt={displayName+" kategori bannerı"} className="block h-auto w-full object-contain" fetchPriority="high"/></picture>}
+      {isSubcategory?<h1 id="category-title" className="sr-only">{displayName}</h1>:<>
       <section className="mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="category-title">
         <div className="flex items-center gap-4 p-4 sm:gap-6 sm:p-6">
           <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-slate-100 sm:h-36 sm:w-36">
@@ -128,6 +129,8 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
           </div>
         </div>
       </section>
+      </>}
+
       <label className="relative mb-5 block" aria-label="Bu kategoride ürün ara">
         <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400"/>
         <Input value={search} onChange={event=>setSearch(event.target.value)}
