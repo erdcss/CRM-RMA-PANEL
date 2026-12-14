@@ -4,7 +4,9 @@ import { LayoutDashboard, Plus, X } from "lucide-react";
 import { useLocation, useSearch } from "wouter";
 
 const adminPages: Record<string,string> = {
-  "/":"Dashboard", "/ana-sayfa":"Ana Sayfa", "/pazaryeri":"Pazaryeri",
+  "/":"Dashboard", "/ana-sayfa":"Uygulama İçi Düzen",
+  "/ana-sayfa/mobil-bolumler":"Mobil Ana Sayfa Bölümleri", "/ana-sayfa/kategoriler":"Kategoriler",
+  "/ana-sayfa/yuvarlak-banner":"Yuvarlak Alt Banner", "/ana-sayfa/bannerlar":"Ana Sayfa Mobil ve Masaüstü", "/pazaryeri":"Pazaryeri",
   "/kayitlar":"Kayıtlar", "/istatistikler":"İstatistikler", "/musteriler":"Müşteriler",
   "/depolar":"Depolar", "/tedarikciler":"Tedarikçiler", "/faturalar":"Faturalar",
   "/urunler":"Ürünler", "/urunler/ekle":"Yeni Ürün", "/urun-ekle":"Yeni Ürün",
