@@ -64,7 +64,7 @@ try {
   assert.equal(Number(productsAfterPurchase[0].stock),2);
 
   const invalidSale={partyId:buyer.id,kind:"sale",number:"S-INVALID",requestKey:randomUUID(),lines:[{productId:product.id,quantity:3,unitPrice:100,taxRate:20}]};
-  await call("POST",base+"/invoices",invalidSale,409);
+  await call("POST",base+"/invoices",{...invalidSale,partyId:supplier.id,kind:"purchase_return",requestKey:randomUUID()},409);
   const invoiceListAfterFailure=await call("GET",base+"/data/invoices");
   assert.equal(invoiceListAfterFailure.length,1,"Failed stock check must rollback the whole invoice");
   assert.equal(Number((await call("GET",base+"/data/products"))[0].stock),2);
@@ -138,7 +138,7 @@ try {
   },409);
   await call("PATCH",base+"/invoices/"+first.id,{
     partyId:buyer.id,kind:"sale",expectedRevision:1,
-    lines:[{productId:product.id,quantity:100,unitPrice:100,taxRate:20}]
+    lines:[{productId:99999999,quantity:100,unitPrice:100,taxRate:20}]
   },409);
   assert.equal(Number((await call("GET",base+"/data/products"))[0].stock),1,
     "Rejected edits must not change stock");
@@ -406,6 +406,13 @@ try {
   assert.equal(await aiStock(),8);assert.equal(await aiBalance(),240);
   const aiHistory=await call("GET",base+"/stock-products/"+aiProduct.id+"/history?statement=1");
   assert.ok(aiHistory.entries.some((m:any)=>m.reason==="sale"&&Number(m.delta)===-2&&m.party_name==="Diğer Aktarım Cari"));
+  // Negative stock is deliberately supported for sales, not purchase returns.
+  const negativeSale=await call("POST",base+"/invoices",{partyId:Number(other.id),kind:"sale",requestKey:randomUUID(),lines:[{productId:aiProduct.id,quantity:9,unitPrice:100,taxRate:20}]},201);
+  assert.equal(await aiStock(),-1);assert.equal(await aiBalance(),1320);
+  await call("PATCH",base+"/invoices/"+negativeSale.id,{partyId:Number(other.id),kind:"sale",expectedRevision:0,lines:[{productId:aiProduct.id,quantity:10,unitPrice:100,taxRate:20}]});
+  assert.equal(await aiStock(),-2);assert.equal(await aiBalance(),1440);
+  await call("DELETE",base+"/invoices/"+negativeSale.id,{expectedRevision:1});
+  assert.equal(await aiStock(),8);assert.equal(await aiBalance(),240);
   activeUser=outsider;
   await call("POST",base+"/invoices",{...directReceipt,requestKey:randomUUID()},403);
   await call("POST",statementImportPath,{...selectedPayload,partyId:Number(target.id),confirmIdentityMismatch:true},403);
