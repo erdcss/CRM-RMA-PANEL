@@ -291,9 +291,9 @@ export default function AdminHomepage() {
   }
 
   return (
-    <div className="h-full overflow-y-auto bg-muted/20">
-      <div className="mx-auto max-w-6xl p-5 sm:p-8">
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-clip bg-muted/20">
+      <div className="z-10 shrink-0 border-b bg-background">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 items-center justify-center rounded-xl border bg-background">
               <Home className="h-5 w-5" />
@@ -318,6 +318,9 @@ export default function AdminHomepage() {
           </div>
         </div>
 
+      </div>
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain [scrollbar-gutter:stable]" data-testid="admin-homepage-scroll">
+        <div className="mx-auto w-full max-w-6xl px-5 pb-10 pt-1 sm:px-8">
         <AdminHomepageDrawer id="sections" title="Mobil Ana Sayfa Bölümleri"
           description="Flash ürünler, özel fırsatlar, çok satanlar, markalar, video, tekrar sipariş, hızlı işlemler ve logolu üst alanı yönet."
           summary={homeSections.filter(item=>item.enabled).length+" bölüm açık"}
@@ -612,8 +615,8 @@ export default function AdminHomepage() {
                     return <section key={label} className="min-w-0 space-y-3 rounded-xl border bg-muted/20 p-3">
                       <div><h4 className="text-sm font-bold">{label} Banner Görseli</h4><p className="text-xs text-muted-foreground">{mobile?"1200 × 900 px (4:3)":"1600 × 400 px (4:1)"} · En fazla 3 MB · PNG, JPG, WebP, GIF</p></div>
                       <div className="flex flex-wrap gap-2">
-                        <label className="cursor-pointer rounded-lg border bg-background px-3 py-2 text-sm font-semibold hover:bg-muted">{id?"Görseli Değiştir":"Görsel Ekle"}
-                          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" disabled={uploading} aria-label={label+" banner görseli yükle"} onChange={e=>{
+                        <label className={"relative inline-flex min-h-10 items-center overflow-clip rounded-lg border bg-background px-3 py-2 text-sm font-semibold focus-within:ring-2 focus-within:ring-amber-500 "+(uploading?"cursor-not-allowed opacity-50":"cursor-pointer hover:bg-muted")}>{id?"Görseli Değiştir":"Görsel Ekle"}
+                          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed" disabled={uploading} aria-label={label+" banner görseli yükle"} onChange={e=>{
                             const file=e.target.files?.[0];e.target.value="";
                             if(file)void uploadMedia(file,(imageId,imageWidth,imageHeight)=>setBanners(items=>items.map(x=>x.id===banner.id?(mobile?{...x,mobileImageId:imageId,mobileImageWidth:imageWidth,mobileImageHeight:imageHeight}:{...x,imageId,imageWidth,imageHeight}):x)),mobile?MOBILE_SLIDER_BANNER_PURPOSE:SLIDER_BANNER_PURPOSE);
                           }}/></label>
@@ -632,6 +635,7 @@ export default function AdminHomepage() {
             )) : <p className="rounded-xl border border-dashed p-5 text-sm text-muted-foreground">Banner bulunmuyor. Yeni bir banner ekleyerek başlayın.</p>}
           </div>
         </AdminHomepageDrawer>
+        </div>
       </div>
     </div>
   );
