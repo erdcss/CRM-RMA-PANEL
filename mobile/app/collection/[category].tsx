@@ -167,6 +167,7 @@ export default function CollectionScreen() {
               <Text numberOfLines={1} style={styles.breadcrumbCurrent}>{title}</Text>
             </View>
 
+            {(subcategory?.mobileBannerImageId||subcategory?.bannerImageId)&&<Image source={{uri:homepageMediaUrl(subcategory.mobileBannerImageId||subcategory.bannerImageId||"")||""}} accessibilityLabel={title+" kategori bannerı"} contentFit="contain" cachePolicy="memory-disk" style={{width:"100%",aspectRatio:subcategory.mobileBannerImageId?4/3:4,borderRadius:6}}/>}
             <View style={styles.hero}>
               {subcategory?.imageId || categoryCard?.imageId ? (
                 <Image
