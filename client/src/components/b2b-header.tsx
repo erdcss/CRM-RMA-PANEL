@@ -111,8 +111,8 @@ export function B2BHeader({ middle }: { middle?: ReactNode }) {
   return (
     <>
     <header className="sticky top-0 z-40 border-b bg-white/95 backdrop-blur">
-      <div className="mx-auto flex h-[60px] w-full min-w-0 max-w-6xl items-center gap-1.5 overflow-hidden px-2 sm:gap-3 sm:px-4">
-        <button type="button" onClick={()=>setDrawerOpen(true)} aria-label="Menüyü aç" aria-expanded={drawerOpen} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#111] transition hover:bg-[#fff1ae] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcc00] md:hidden"><Menu className="h-6 w-6"/></button>
+      <div className="mx-auto flex h-[60px] w-full min-w-0 max-w-6xl items-center gap-1.5 overflow-hidden px-4 sm:gap-3">
+        <button type="button" onClick={()=>setDrawerOpen(true)} aria-label="Menüyü aç" aria-expanded={drawerOpen} className="flex h-11 w-9 shrink-0 items-center justify-center rounded-xl text-[#111] transition hover:bg-[#fff1ae] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcc00] md:hidden"><Menu className="h-6 w-6"/></button>
         <Link href="/" className="flex min-w-0 flex-1 items-center overflow-hidden sm:flex-none">
           <span className="block min-w-0 max-w-[124px] sm:max-w-none"><B2BWebLogo logo={branding?.b2b_logo} /></span>
         </Link>
@@ -160,7 +160,7 @@ export function B2BHeader({ middle }: { middle?: ReactNode }) {
           </div>
         )}
       </div>
-      {middle ? <div className="mx-auto w-full max-w-6xl px-3 pb-2 md:hidden">{middle}</div> : null}
+      {middle ? <div className="mx-auto w-full min-w-0 max-w-6xl px-4 pb-2 md:hidden">{middle}</div> : null}
     </header>
     {typeof document !== "undefined" ? createPortal(
       <div
