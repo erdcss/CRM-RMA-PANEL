@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { AdminSubcategoryDrawer, type HomeSubcategory } from "@/components/admin-subcategory-drawer";
+import { type HomeSubcategory } from "@/components/admin-subcategory-drawer";
 import { AdminRoundBottomBanner, DEFAULT_ROUND_BOTTOM_BANNER, type RoundBottomBanner } from "@/components/admin-round-bottom-banner";
 import {AdminHomepageDrawer,type HomepageDrawerId} from "@/components/admin-homepage-drawer";
 import {campaignProductId,type CampaignProductOption} from "@/lib/campaign-product-picker";
@@ -92,6 +92,7 @@ export default function AdminHomepage({section}:{section:HomepageDrawerId}) {
   const [homeHeader,setHomeHeader]=useState<HomeHeader>({enabled:true,tagline:"Toptan alışverişin akıllı yolu"});
   const [homeSections,setHomeSections]=useState<HomeSection[]>(DEFAULT_HOME_SECTIONS);
   const [drawerOpen,setDrawerOpen]=useState(true);
+  const [categorySearch,setCategorySearch]=useState("");
   const details=pageDetails[section];
 
   useEffect(() => {
@@ -114,13 +115,6 @@ export default function AdminHomepage({section}:{section:HomepageDrawerId}) {
       (item) => !selected.has(item.toLocaleLowerCase("tr-TR")),
     );
   }, [categories, data?.detectedCategories]);
-
-  function updateCategoryCard(category: string, change: Partial<HomeCategoryCard>) {
-    setCategoryCards((current) => {
-      const prior = current.find((entry) => entry.category === category);
-      return [...current.filter((entry) => entry.category !== category), { category, label: category, imageId: "", ...prior, ...change }];
-    });
-  }
 
   async function uploadMedia(file: File, onReady: (id: string, imageWidth?: number, imageHeight?: number) => void | Promise<void>, purpose?: "mobile_banner" | typeof SLIDER_BANNER_PURPOSE | typeof MOBILE_SLIDER_BANNER_PURPOSE, publishImmediately=false) {
     if (file.size > 3 * 1024 * 1024) {
@@ -381,46 +375,31 @@ export default function AdminHomepage({section}:{section:HomepageDrawerId}) {
                 {ledgerTileImageId ? <Button variant="ghost" size="sm" onClick={()=>setLedgerTileImageId('')}>Görseli kaldır</Button>:null}
               </div>
             </div>
-            <div className="mt-5 space-y-2">
-              {isLoading ? (
-                <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-                  Kategoriler yükleniyor…
-                </div>
-              ) : categories.length === 0 ? (
-                <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-                  Henüz kategori eklenmedi.
-                </div>
-              ) : (
-                categories.map((category, index) => (
-                  <div key={category} className="rounded-xl border bg-muted/10 px-3 py-3">
-                    <div className="flex items-center gap-3">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-xs font-bold">{index + 1}</span>
-                    {categoryCards.find(card => card.category === category)?.imageId ? (
-                      <img alt="" className="h-12 w-12 rounded-lg object-cover"
-                        src={`/api/public/homepage/media/${categoryCards.find(card => card.category === category)?.imageId}`} />
-                    ) : <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-muted"><Home className="h-5 w-5" /></span>}
-                    <Link href={`/ana-sayfa/kategori/${encodeURIComponent(category)}`}
-                      className="min-w-0 flex-1 cursor-pointer rounded-lg p-2 hover:bg-muted">
-                      <div className="font-bold">{category}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {(categoryCards.find(card => card.category === category)?.tags || []).length} etiket · Düzenlemek için tıklayın
-                      </div>
-                    </Link>
-                    <Button type="button" size="icon" variant="ghost" disabled={index === 0} onClick={() => move(index, -1)} aria-label="Yukarı taşı"><ArrowUp className="h-4 w-4" /></Button>
-                    <Button type="button" size="icon" variant="ghost" disabled={index === categories.length - 1} onClick={() => move(index, 1)} aria-label="Aşağı taşı"><ArrowDown className="h-4 w-4" /></Button>
-                    <Button type="button" size="icon" variant="ghost" onClick={() => setCategories(current => current.filter((_, i) => i !== index))} aria-label="Kategoriyi sil"><Trash2 className="h-4 w-4" /></Button>
-                    <Link href={`/ana-sayfa/kategori/${encodeURIComponent(category)}`} aria-label="Kategoriyi düzenle"><ChevronRight className="h-5 w-5 text-muted-foreground" /></Link>
-                    </div>
-                    <AdminSubcategoryDrawer
-                      category={category}
-                      subcategories={categoryCards.find(card => card.category === category)?.subcategories || []}
-                      availableTags={data?.availableTags || []}
-                      uploading={uploading} setUploading={setUploading}
-                      onChange={items => updateCategoryCard(category, { subcategories: items })}
-                    />
-                  </div>
-                ))
-              )}
+            <div className="mt-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Kategori Listesi <span className="text-xs font-normal text-muted-foreground">· {categories.length} kategori</span></h3><Input value={categorySearch} onChange={event=>setCategorySearch(event.target.value)} placeholder="Kategori ara..." className="w-full sm:w-64"/></div>
+              <div className="overflow-x-auto rounded-xl border bg-background">
+                <table className="w-full min-w-[660px] text-left text-sm">
+                  <thead className="border-b bg-muted/40 text-xs text-muted-foreground"><tr>{["Sıra","Görsel","Kategori","Alt kategori","Etiket","İşlem"].map(h=><th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
+                  <tbody>{categories.map((category,index)=>({category,index})).filter(({category})=>category.toLocaleLowerCase("tr-TR").includes(categorySearch.trim().toLocaleLowerCase("tr-TR"))).map(({category,index})=>{
+                    const card=categoryCards.find(item=>item.category===category),saved=Boolean(data?.categories?.includes(category));
+                    const href="/ana-sayfa/kategori/"+encodeURIComponent(category);
+                    return <tr key={category} className="border-b last:border-b-0 hover:bg-muted/20">
+                      <td className="px-3 py-2 tabular-nums text-muted-foreground">{index+1}</td>
+                      <td className="px-3 py-2">{card?.imageId?<img alt="" className="h-10 w-10 rounded-md border object-contain" src={"/api/public/homepage/media/"+card.imageId}/>:<span className="flex h-10 w-10 items-center justify-center rounded-md bg-muted"><PanelsTopLeft className="h-4 w-4"/></span>}</td>
+                      <td className="px-3 py-2 font-semibold">{saved?<Link href={href} className="hover:underline">{card?.label||category}</Link>:<span>{category}</span>}{card?.label&&card.label!==category&&<span className="block text-xs font-normal text-muted-foreground">{category}</span>}</td>
+                      <td className="px-3 py-2 tabular-nums">{card?.subcategories?.length||0}</td>
+                      <td className="px-3 py-2 tabular-nums">{card?.tags?.length||0}</td>
+                      <td className="px-3 py-2"><div className="flex items-center justify-end gap-1">
+                        <Button type="button" size="icon" variant="ghost" disabled={index===0||saving} onClick={()=>move(index,-1)} aria-label="Yukarı taşı"><ArrowUp className="h-4 w-4"/></Button>
+                        <Button type="button" size="icon" variant="ghost" disabled={index===categories.length-1||saving} onClick={()=>move(index,1)} aria-label="Aşağı taşı"><ArrowDown className="h-4 w-4"/></Button>
+                        <Button type="button" size="icon" variant="ghost" disabled={saving} onClick={()=>{if(window.confirm(category+" kategorisi listeden çıkarılsın mı?"))setCategories(current=>current.filter(item=>item!==category));}} aria-label="Kategoriyi sil"><Trash2 className="h-4 w-4"/></Button>
+                        {saved?<Link href={href} className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold hover:bg-muted">Detaylar <ChevronRight className="h-4 w-4"/></Link>:<span className="whitespace-nowrap text-xs text-muted-foreground">Önce kaydedin</span>}
+                      </div></td>
+                    </tr>;
+                  })}</tbody>
+                </table>
+                {!categories.some(category=>category.toLocaleLowerCase("tr-TR").includes(categorySearch.trim().toLocaleLowerCase("tr-TR")))&&<p className="p-6 text-center text-sm text-muted-foreground">Kategori bulunamadı.</p>}
+              </div>
             </div>
 
             {suggestions.length > 0 ? (
