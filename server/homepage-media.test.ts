@@ -178,3 +178,10 @@ test("storefront preserves the CRM's distinct device artworks and category desti
  assert.equal(legacy.imageId,desktop);
  assert.equal(legacy.mobileImageId,"");
 });
+
+test("subcategory banner references are preserved by the storefront public layout",()=>{
+ const id="a".repeat(24),imageId="b".repeat(32),desktop="c".repeat(32),mobile="d".repeat(32);
+ const config=normalizeHomeLayout({categoryCards:[{category:"Elektronik",subcategories:[{id,name:"Isıtıcı",imageId,bannerImageId:desktop,mobileBannerImageId:mobile,tags:["ısıtıcı"]},{id:"e".repeat(24),name:"Fırın",bannerImageId:"invalid"}]}]});
+ const [first,second]=normalizeHomeLayout(config).categoryCards[0].subcategories;
+ assert.equal(first.id,id);assert.equal(first.imageId,imageId);assert.equal(first.bannerImageId,desktop);assert.equal(first.mobileBannerImageId,mobile);assert.equal(second.bannerImageId,undefined);
+});
