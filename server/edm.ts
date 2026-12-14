@@ -113,7 +113,7 @@ const messages: Record<Diagnostic,string> = {
 function diagnostic(error: unknown, operation: Operation, source: Contract["source"]) {
   const e = error instanceof EdmError ? error : new EdmError("UNKNOWN",operation);
   // Never send or log provider response bodies, fault strings, credentials or session IDs.
-  const parts = [e.code, e.operation, source];
+  const parts: string[] = [e.code, e.operation, source];
   if(e.status!==undefined)parts.push("HTTP "+e.status);
   if(e.providerCode!==undefined)parts.push("EDM "+e.providerCode);
   return {error: messages[e.code]+" ("+parts.join(" / ")+")",code:e.code,operation:e.operation,contractSource:source};
