@@ -64,12 +64,12 @@ export function B2BCategoryTiles({
   const className = "group block shrink-0 snap-start overflow-hidden border border-slate-200 bg-white text-left shadow-sm transition-all hover:border-amber-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 " +
     (horizontal ? "w-[88px] rounded-xl sm:w-[112px] lg:w-auto lg:min-w-[112px] lg:flex-1" : "w-[65vw] max-w-[240px] rounded-2xl sm:w-auto sm:max-w-none");
 
-  const railClasses = "-mx-4 flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain px-4 [-webkit-overflow-scrolling:touch] " +
+  const railClasses = "flex w-full min-w-0 max-w-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch] " +
     (horizontal
-      ? "gap-2 pb-1 pt-1 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      : "gap-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-5 xl:grid-cols-6");
+      ? "gap-2 p-0.5 pb-1 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      : "-mx-4 w-auto px-4 gap-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-5 xl:grid-cols-6");
 
-  return <div className={horizontal ? "relative min-w-0" : undefined}>
+  return <div className={horizontal ? "relative w-full min-w-0 max-w-full" : undefined}>
     <div ref={railRef} className={railClasses}
       onScroll={horizontal ? updateRailPosition : undefined}
       aria-label="Kategoriler, sağa kaydırarak gezebilirsiniz">
