@@ -179,7 +179,7 @@ export function B2BMobileDownloadHeader() {
   return (
     <aside
       aria-label="Çalışkan B2B uygulamasını indir"
-      className="grid w-full min-w-0 max-w-full grid-cols-[24px_48px_minmax(0,1fr)_64px] items-center gap-2 overflow-hidden border-b border-[#e7e7e7] bg-white px-2 py-2 text-[#171717] shadow-sm md:hidden"
+      className="grid w-full min-w-0 max-w-full grid-cols-[24px_48px_minmax(0,1fr)_64px] items-center gap-2 overflow-hidden border-b border-[#e7e7e7] bg-white px-4 py-2 text-[#171717] shadow-sm md:hidden"
     >
       <button
         type="button"
