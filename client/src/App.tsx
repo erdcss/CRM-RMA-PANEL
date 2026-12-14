@@ -187,10 +187,10 @@ function AppContent() {
             </div>
           </div>
         ) : user && ["super_admin", "admin"].includes(user.role) ? (
-          <SidebarProvider defaultOpen={typeof document === "undefined" || !document.cookie.split(";").some(item => item.trim() === "sidebar_state=false")} style={style as React.CSSProperties}>
-            <div className="flex h-dvh max-h-dvh w-full overflow-hidden">
+          <SidebarProvider className="!h-dvh !min-h-0 max-h-dvh overflow-clip" defaultOpen={typeof document === "undefined" || !document.cookie.split(";").some(item => item.trim() === "sidebar_state=false")} style={style as React.CSSProperties}>
+            <div className="flex h-dvh max-h-dvh min-h-0 w-full overflow-clip">
               <AppSidebar username={user.username} role={user.role} />
-              <div className="flex flex-col flex-1 min-w-0 min-h-0">
+              <div className="flex h-full flex-col flex-1 min-w-0 min-h-0 overflow-clip">
                 <header className="flex items-center justify-between p-4 border-b shrink-0 pt-[max(1rem,env(safe-area-inset-top))]">
                   <SidebarTrigger className="shrink-0" aria-label="Sol menüyü aç veya kapat" data-testid="button-sidebar-toggle" />
                   <div className="flex items-center gap-2">
@@ -205,7 +205,7 @@ function AppContent() {
                   </div>
                 </header>
                 <WorkspaceTabs key={user.id + ":admin"} userId={user.id} />
-                <div className="flex-1 min-h-0 overflow-hidden">
+                <div className="relative flex-1 min-h-0 min-w-0 overflow-clip" data-testid="admin-route-viewport">
                   <Router />
                 </div>
               </div>
