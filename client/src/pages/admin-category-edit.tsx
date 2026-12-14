@@ -108,15 +108,14 @@ export default function AdminCategoryEdit() {
       const previous = data.categoryCards?.find(item => item.category === originalName);
       categoryCards.push({ category: clean, label: label.trim() || clean, imageId, tags: selectedTags, subcategories: previous?.subcategories || [] });
       await apiRequest("PUT", "/api/admin/homepage", {
-        categories, categoryCards, ledgerTileImageId: data.ledgerTileImageId || '', banners: data.banners || [],
-        sliderAutoPlay: data.sliderAutoPlay, sliderIntervalMs: data.sliderIntervalMs,
+        categories, categoryCards,
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["/api/admin/homepage"] }),
         queryClient.invalidateQueries({ queryKey: ["/api/public/homepage"] }),
       ]);
       toast({ title: "Kategori kaydedildi", description: "Görsel, ad ve etiketler mobil koleksiyona yansıyacak." });
-      setLocation("/ana-sayfa");
+      setLocation("/ana-sayfa/kategoriler");
     } catch (error) {
       toast({ title: "Kaydedilemedi", description: error instanceof Error ? error.message : "Beklenmeyen hata", variant: "destructive" });
     } finally { setSaving(false); }
@@ -125,7 +124,7 @@ export default function AdminCategoryEdit() {
   return (
     <div className="h-full overflow-y-auto bg-muted/20">
       <div className="mx-auto max-w-3xl p-5 sm:p-8">
-        <PreviousPageLink href="/ana-sayfa" className="mb-5 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+        <PreviousPageLink href="/ana-sayfa/kategoriler" className="mb-5 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" /> Kategorilere dön
         </PreviousPageLink>
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
