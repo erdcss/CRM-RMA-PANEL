@@ -1,6 +1,6 @@
 import type { UnifiedB2BProduct } from "@/lib/b2b-marketplace-products";
 
-export type B2BSubcategory = { id: string; name: string; imageId?: string; tags: string[]; titleKeywords?: string[] };
+export type B2BSubcategory = { id: string; name: string; imageId?: string; tags: string[]; titleKeywords?: string[]; bannerImageId?:string;mobileBannerImageId?:string };
 export type B2BCategoryCard = {
   category: string;
   label?: string;
