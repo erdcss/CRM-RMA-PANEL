@@ -1,3 +1,5 @@
+import {useEffect,useState} from "react";
+import {AnimatePresence,motion,useReducedMotion} from "framer-motion";
 import {
   LayoutDashboard,
   FileText,
@@ -12,7 +14,11 @@ import {
   RotateCcw,
   ChevronDown,
   ClipboardList,
-  Home,
+  PanelsTopLeft,
+  Smartphone,
+  LayoutGrid,
+  CircleDot,
+  Images,
   WalletCards,
   Film,
   Bell,
@@ -41,6 +47,13 @@ import { BRAND } from "@/lib/brand";
 import { apiRequest } from "@/lib/queryClient";
 import { useBranding } from "@/hooks/use-branding";
 
+const layoutItems = [
+  {title:"Mobil Ana Sayfa Bölümleri",url:"/ana-sayfa/mobil-bolumler",icon:Smartphone},
+  {title:"Kategoriler",url:"/ana-sayfa/kategoriler",icon:LayoutGrid},
+  {title:"Yuvarlak Alt Banner",url:"/ana-sayfa/yuvarlak-banner",icon:CircleDot},
+  {title:"Ana Sayfa Mobil ve Masaüstü",url:"/ana-sayfa/bannerlar",icon:Images},
+];
+
 const rmaItems = [
   { title: "Kayıtlar", url: "/kayitlar", icon: FileText },
   { title: "İstatistikler", url: "/istatistikler", icon: BarChart3 },
@@ -64,10 +77,14 @@ const standaloneItems = [
 
 export function AppSidebar({ username, role }: { username: string; role: string }) {
   const [location] = useLocation();
-  const { setOpenMobile, isMobile, state } = useSidebar();
+  const { setOpenMobile, isMobile, state, setOpen } = useSidebar();
   const { data: branding } = useBranding();
   const onDukkan = location === "/dukkan" || location.startsWith("/dukkan/");
   const collapsed = !isMobile && state === "collapsed";
+  const layoutActive=location==="/ana-sayfa"||location.startsWith("/ana-sayfa/");
+  const [layoutOpen,setLayoutOpen]=useState(layoutActive);
+  const reduced=useReducedMotion();
+  useEffect(()=>{if(layoutActive)setLayoutOpen(true);},[location,layoutActive]);
   const rmaActive = rmaItems.some((item) => location === item.url || location.startsWith("/kayit/"));
 
   return (
@@ -108,12 +125,20 @@ export function AppSidebar({ username, role }: { username: string; role: string 
               </SidebarMenuItem>
 
               <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={location === "/ana-sayfa"}>
-                  <Link href="/ana-sayfa" onClick={() => setOpenMobile(false)}>
-                    <Home className="h-4 w-4" />
-                    <span>Ana Sayfa</span>
-                  </Link>
+                <SidebarMenuButton type="button" isActive={layoutActive} aria-expanded={layoutOpen&&!collapsed} aria-controls="app-layout-submenu" tooltip="Uygulama İçi Düzen" onClick={()=>{if(collapsed){setOpen(true);setLayoutOpen(true);}else setLayoutOpen(open=>!open);}}>
+                  <PanelsTopLeft className="h-4 w-4"/>
+                  <span>Uygulama İçi Düzen</span>
+                  <ChevronDown className={"ml-auto h-4 w-4 shrink-0 transition-transform duration-200 group-data-[collapsible=icon]:hidden "+(layoutOpen?"rotate-180":"")}/>
                 </SidebarMenuButton>
+                <AnimatePresence initial={false}>
+                  {layoutOpen&&!collapsed&&<motion.div id="app-layout-submenu" initial={{height:0,opacity:0}} animate={{height:"auto",opacity:1}} exit={{height:0,opacity:0}} transition={{duration:reduced?0:0.22,ease:"easeInOut"}} className="overflow-hidden">
+                    <div className="ml-4 mt-1 space-y-1 border-l border-sidebar-border pl-2">
+                      {layoutItems.map(item=><SidebarMenuButton key={item.url} asChild size="sm" isActive={location===item.url||(item.url==="/ana-sayfa/kategoriler"&&location.startsWith("/ana-sayfa/kategori/"))} className="h-auto min-h-8 py-1.5">
+                        <Link href={item.url} onClick={()=>setOpenMobile(false)}><item.icon className="h-3.5 w-3.5 shrink-0"/><span className="!whitespace-normal !overflow-visible !text-clip leading-tight">{item.title}</span></Link>
+                      </SidebarMenuButton>)}
+                    </div>
+                  </motion.div>}
+                </AnimatePresence>
               </SidebarMenuItem>
 
               <Collapsible defaultOpen={rmaActive && !collapsed}>
