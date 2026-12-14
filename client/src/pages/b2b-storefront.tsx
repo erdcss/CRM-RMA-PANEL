@@ -9,7 +9,7 @@ import { B2BHeader } from "@/components/b2b-header";
 import { B2BFooter, B2BDesktopAppBanners } from "@/components/b2b-footer";
 import { B2BProductRail } from "@/components/b2b-product-rail";
 import { loadApprovedSupplierProducts, type UnifiedB2BProduct } from "@/lib/b2b-marketplace-products";
-import { loadB2BHomepageCategories, b2bCategoryImage, b2bCategoryHref, type HomeBanner, type B2BHomepageCategories } from "@/lib/b2b-categories";
+import { loadB2BHomepageCategories, b2bCategoryImage, b2bCategoryHref, b2bSubcategoryHref, type HomeBanner, type B2BHomepageCategories } from "@/lib/b2b-categories";
 import { B2BCategoryTiles } from "@/components/b2b-category-tiles";
 import { availableProductsFirst, splitHomepageProducts, nextHomepageArrivalExpiry } from "@/lib/b2b-homepage-products";
 import {B2BRoundCampaignButton} from "@/components/b2b-round-campaign-button";
@@ -329,8 +329,8 @@ function WebFeaturedCategories(){
   if(!categories.length)return null;
   const iconFor=(name:string)=>{const s=name.toLocaleLowerCase("tr-TR");if(/elektronik|bilgisayar|uydu/.test(s))return Laptop;if(/hırdavat|el alet|nalbur/.test(s))return Wrench;if(/elektrik|aydınlatma/.test(s))return Zap;if(/züccaciye|mutfak|çay|tencere/.test(s))return CookingPot;if(/tekstil|giyim/.test(s))return Shirt;if(/oyuncak/.test(s))return ToyBrick;return Package;};
   return <section aria-label="Seçili ürün kategorileri" className="mx-auto max-w-6xl px-4 pb-1 pt-4 sm:pt-5">
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6 sm:gap-3">
-      {categories.map(name=>{const Icon=iconFor(name);return <Link key={name} href={b2bCategoryHref(name)} className="group flex min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-transparent px-2.5 py-3 text-slate-950 transition hover:border-[#ffcc00] hover:bg-amber-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 sm:px-3 sm:py-4">
+    <div className="flex flex-nowrap gap-2 overflow-x-auto overscroll-x-contain snap-x snap-proximity pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-3 md:gap-3 lg:grid-cols-6">
+      {categories.map(name=>{const Icon=iconFor(name);return <Link key={name} href={b2bCategoryHref(name)} className="group flex w-[174px] shrink-0 snap-start min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-transparent md:w-auto px-2.5 py-3 text-slate-950 transition hover:border-[#ffcc00] hover:bg-amber-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 sm:px-3 sm:py-4">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-amber-100/70 text-amber-600"><Icon size={20}/></span>
         <span className="min-w-0 flex-1 break-words text-xs font-bold">{name}</span><ChevronRight size={14} className="shrink-0 text-amber-500"/>
       </Link>;})}
@@ -366,6 +366,12 @@ function HomepageBenefits() {
 }
 
 function bannerHref(banner:HomeBanner):string|null {
+  if(banner.linkType==="category"||banner.linkType==="subcategory"){
+    const category=typeof banner.category==="string"?banner.category.trim():"";
+    if(!category||category.length>80||/[\x00-\x1f\x7f]/.test(category)||category==="."||category==="..")return null;
+    if(banner.linkType==="category")return b2bCategoryHref(category);
+    const id=banner.subcategoryId||"";return /^[a-f0-9]{24}$/i.test(id)?b2bSubcategoryHref(category,id.toLowerCase()):null;
+  }
   if(banner.linkType==="product"){
     const raw=banner.productId;
     const id=typeof raw==="string"?raw.trim():typeof raw==="number"&&Number.isSafeInteger(raw)&&raw>0?String(raw):"";
@@ -400,11 +406,13 @@ function HomepageBanners({homepage}:{homepage:B2BHomepageCategories}){
   },[banners.length,homepage.sliderAutoPlay,homepage.sliderIntervalMs,playing]);
   if(!banners.length)return null;
   return <section aria-label="Kampanya bannerları" className="mx-auto max-w-6xl px-4 pb-2">
-    <div ref={rail} onScroll={()=>{const el=rail.current;if(el?.clientWidth)setIndex(Math.min(banners.length-1,Math.round(el.scrollLeft/el.clientWidth)));}} onPointerDown={()=>{pauseUntil.current=Date.now()+8000;}} onTouchStart={()=>{pauseUntil.current=Date.now()+8000;}} className="flex items-start snap-x snap-mandatory overflow-x-auto rounded-[26px] md:rounded-2xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div ref={rail} onScroll={()=>{const el=rail.current;if(el?.clientWidth)setIndex(Math.min(banners.length-1,Math.round(el.scrollLeft/el.clientWidth)));}} onPointerDown={()=>{pauseUntil.current=Date.now()+8000;}} onTouchStart={()=>{pauseUntil.current=Date.now()+8000;}} className="flex items-start snap-x snap-mandatory overflow-x-auto rounded-md md:rounded-2xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {banners.map((banner,i)=>{
         const href=bannerHref(banner);
-        const image=<img src={b2bCategoryImage(banner.imageId)||undefined} alt={banner.title||"Çalışkan B2B kampanya görseli"} width={banner.imageWidth||undefined} height={banner.imageHeight||undefined} className="block h-auto w-full object-contain" loading={i===0?"eager":"lazy"}/>;
-        return <div key={banner.id||banner.imageId} className="w-full shrink-0 snap-start overflow-hidden rounded-[26px] md:rounded-2xl">
+        const desktop=b2bCategoryImage(banner.imageId)||b2bCategoryImage(banner.mobileImageId);
+        const mobile=b2bCategoryImage(banner.mobileImageId)||desktop;
+        const image=<picture className="block aspect-[4/3] w-full bg-[#171719] md:aspect-[4/1]"><source media="(max-width: 767px)" srcSet={mobile||undefined}/><img src={desktop||undefined} alt={banner.title||"Çalışkan B2B kampanya görseli"} className="block h-full w-full object-contain" loading={i===0?"eager":"lazy"}/></picture>;
+        return <div key={banner.id||banner.imageId} className="w-full shrink-0 snap-start overflow-hidden rounded-md md:rounded-2xl">
           {href?<a href={href} className="block">{image}</a>:image}
         </div>;
       })}
