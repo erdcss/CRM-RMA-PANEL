@@ -79,6 +79,8 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
   const subcategory=useMemo(()=>card?.subcategories?.find(item=>item.id===subcategoryId),[card,subcategoryId]);
   const isSubcategory=Boolean(subcategoryId);
   const picture=b2bCategoryImage(subcategory?.imageId || card?.imageId);
+  const desktopBanner=b2bCategoryImage(subcategory?.bannerImageId)||b2bCategoryImage(subcategory?.mobileBannerImageId);
+  const mobileBanner=b2bCategoryImage(subcategory?.mobileBannerImageId)||desktopBanner;
   const label=card?.label||category;
   const displayName=subcategory?.name||label;
   useResetCategoryScroll(category + (subcategoryId || ""));
@@ -112,6 +114,7 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
         </> : null}
         <span className="font-bold text-slate-900">{displayName}</span>
       </nav>
+      {desktopBanner&&<picture className="mb-4 block w-full overflow-hidden rounded-md"><source media="(max-width: 767px)" srcSet={mobileBanner||undefined}/><img src={desktopBanner} alt={displayName+" kategori bannerı"} className="block h-auto w-full object-contain" fetchPriority="high"/></picture>}
       <section className="mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="category-title">
         <div className="flex items-center gap-4 p-4 sm:gap-6 sm:p-6">
           <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-slate-100 sm:h-36 sm:w-36">
