@@ -61,6 +61,7 @@ const rmaItems = [
   { title: "Depolar", url: "/depolar", icon: Package },
   { title: "Tedarikçiler", url: "/tedarikciler", icon: Truck },
   { title: "Faturalar", url: "/faturalar", icon: Receipt },
+  { title: "EDM e-Belge", url: "/edm", icon: Receipt },
 ];
 
 const standaloneItems = [
