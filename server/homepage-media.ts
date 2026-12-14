@@ -70,14 +70,16 @@ export const HOME_BANNER_PAGES = [
   '/(tabs)', '/(tabs)/products', '/(tabs)/discover', '/(tabs)/menu',
   '/ledger', '/notifications',
 ] as const;
-export type BannerLinkType = 'none' | 'product' | 'page' | 'url';
+export type BannerLinkType = 'none' | 'product' | 'page' | 'url' | 'category' | 'subcategory';
 type Banner = {
   id:string;title:string;subtitle:string;buttonText:string;imageId:string;
   imageWidth?:number;imageHeight?:number;
+  mobileImageId?:string;mobileImageWidth?:number;mobileImageHeight?:number;
   linkType:BannerLinkType;productId:string|number|null;pagePath:string;externalUrl:string;
+  category?:string;subcategoryId?:string;
 };
-function safeBannerLink(item:any):Pick<Banner,'linkType'|'productId'|'pagePath'|'externalUrl'> {
-  const type:BannerLinkType = ['product','page','url'].includes(item?.linkType)
+function safeBannerLink(item:any):Pick<Banner,'linkType'|'productId'|'pagePath'|'externalUrl'|'category'|'subcategoryId'> {
+  const type:BannerLinkType = ['product','page','url','category','subcategory'].includes(item?.linkType)
     ? item.linkType : 'none';
   const rawId=item?.productId;
   const id=typeof rawId==='string'?rawId.trim():typeof rawId==='number'&&Number.isSafeInteger(rawId)&&rawId>0?String(rawId):'';
@@ -96,6 +98,11 @@ function safeBannerLink(item:any):Pick<Banner,'linkType'|'productId'|'pagePath'|
        !/^(?:127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(parsed.hostname)&&
        url.length<=1500)externalUrl=parsed.toString();
   }catch{/* Malformed or missing URL. */}
+  const category=typeof item?.category==='string'?item.category.trim():'';
+  const validCategory=category.length>0&&category.length<=80&&!/[\x00-\x1f\x7f]/.test(category)&&category!=='.'&&category!=='..';
+  const subcategoryId=typeof item?.subcategoryId==='string'?item.subcategoryId.trim().toLowerCase():'';
+  if(type==='category'&&validCategory)return {linkType:type,productId:null,pagePath:'',externalUrl:'',category};
+  if(type==='subcategory'&&validCategory&&/^[a-f0-9]{24}$/.test(subcategoryId))return {linkType:type,productId:null,pagePath:'',externalUrl:'',category,subcategoryId};
   if(type==='product'&&productId)return {linkType:type,productId,pagePath:'',externalUrl:''};
   if(type==='page'&&pagePath)return {linkType:type,productId:null,pagePath,externalUrl:''};
   if(type==='url'&&externalUrl)return {linkType:type,productId:null,pagePath:'',externalUrl};
@@ -233,6 +240,9 @@ export function normalizeHomeLayout(raw: any): MobileHomeLayout {
     imageId: validId.test(String(item?.imageId || "")) ? String(item.imageId) : "",
     imageWidth: Number.isSafeInteger(item?.imageWidth) && item.imageWidth > 0 && item.imageWidth <= 16384 ? item.imageWidth : undefined,
     imageHeight: Number.isSafeInteger(item?.imageHeight) && item.imageHeight > 0 && item.imageHeight <= 16384 ? item.imageHeight : undefined,
+    mobileImageId: validId.test(String(item?.mobileImageId || "")) ? String(item.mobileImageId) : "",
+    mobileImageWidth: item?.mobileImageWidth===1200?1200:undefined,
+    mobileImageHeight: item?.mobileImageHeight===900?900:undefined,
     ...safeBannerLink(item),
   }));
   const categoryCards = (Array.isArray(input.categoryCards) ? input.categoryCards : []).slice(0, 30).map((item: any) => ({
