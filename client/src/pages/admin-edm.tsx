@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Receipt, Plug } from "lucide-react";
 
 type Status = { configured: boolean; mode: "test"; sendingEnabled: false };
-type Result = { connected: boolean; mode: "test"; counter: number | null; checkedAt: string };
+type Result = { connected: boolean; mode: "test"; counter: number | null; counterError?: string; checkedAt: string };
 async function request<T>(url: string, method = "GET"): Promise<T> {
   const response = await fetch(url, { method, credentials: "same-origin", cache: "no-store" });
   const result = await response.json();
@@ -26,7 +26,7 @@ export default function AdminEdm() {
       <div className="flex flex-wrap gap-2"><Button onClick={() => test.mutate()} disabled={!status.data?.configured || test.isPending}>{test.isPending ? "Bağlanıyor..." : "Bağlantıyı test et"}</Button><Button variant="outline" onClick={() => { setResult(null); test.reset(); void status.refetch(); }}>Durumu yenile</Button></div>
       {status.isError && <p role="alert" className="text-sm text-destructive">EDM yapılandırması okunamadı.</p>}
       {test.isError && <p role="alert" className="text-sm text-destructive">{test.error.message}</p>}
-      {result && <div role="status" className="rounded-lg border p-3 space-y-1"><p className="font-medium">Test bağlantısı başarılı</p><p>Kalan kontör: {result.counter === null ? "Sorgulanamadı" : result.counter}</p><p className="text-xs text-muted-foreground">{new Date(result.checkedAt).toLocaleString("tr-TR")}</p></div>}
+      {result && <div role="status" className="rounded-lg border p-3 space-y-1"><p className="font-medium">Test bağlantısı başarılı</p><p>Kalan kontör: {result.counter === null ? "Sorgulanamadı" : result.counter}</p>{result.counterError && <p className="text-sm text-destructive">{result.counterError}</p>}<p className="text-xs text-muted-foreground">{new Date(result.checkedAt).toLocaleString("tr-TR")}</p></div>}
     </CardContent></Card>
     <Card><CardHeader><CardTitle>Planlanan e-belge işlemleri</CardTitle></CardHeader><CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {["Gelen faturalar","Giden faturalar","E-Arşiv","İade faturaları","E-İrsaliye","Belge durumları"].map(label => <div key={label} className="rounded-lg border p-4"><p className="font-medium">{label}</p><p className="text-xs text-muted-foreground mt-1">Henüz etkin değil</p></div>)}
