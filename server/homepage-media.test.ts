@@ -193,3 +193,10 @@ test("separate mobile and desktop media survive layout round trip, legacy media 
  assert.equal(legacy.mobileImageId,"");
  assert.equal(bad.mobileImageId,"");
 });
+
+test("subcategory banners are optional and preserved independently from the category tile",()=>{
+ const id="a".repeat(24),imageId="b".repeat(32),desktop="c".repeat(32),mobile="d".repeat(32);
+ const config=normalizeHomeLayout({categoryCards:[{category:"Elektronik",subcategories:[{id,name:"Isıtıcı",imageId,bannerImageId:desktop,mobileBannerImageId:mobile,tags:["ısıtıcı"],titleKeywords:["soba"]},{id:"e".repeat(24),name:"Fırın",bannerImageId:"invalid"}]}]});
+ const [first,second]=normalizeHomeLayout(config).categoryCards[0].subcategories;
+ assert.equal(first.id,id);assert.equal(first.imageId,imageId);assert.equal(first.bannerImageId,desktop);assert.equal(first.mobileBannerImageId,mobile);assert.deepEqual(first.titleKeywords,["soba"]);assert.equal(second.bannerImageId,undefined);assert.equal(second.mobileBannerImageId,undefined);
+});
