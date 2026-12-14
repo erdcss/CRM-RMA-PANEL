@@ -10,6 +10,7 @@ import {
   Package,
   Truck,
   Receipt,
+  Calculator,
   Sparkles,
   RotateCcw,
   ChevronDown,
@@ -60,8 +61,11 @@ const rmaItems = [
   { title: "Müşteriler", url: "/musteriler", icon: Users },
   { title: "Depolar", url: "/depolar", icon: Package },
   { title: "Tedarikçiler", url: "/tedarikciler", icon: Truck },
+];
+
+const accountingItems = [
   { title: "Faturalar", url: "/faturalar", icon: Receipt },
-  { title: "EDM e-Belge", url: "/edm", icon: Receipt },
+  { title: "EDM e-Belge", url: "/edm", icon: FileText },
 ];
 
 const standaloneItems = [
@@ -87,6 +91,9 @@ export function AppSidebar({ username, role }: { username: string; role: string 
   const reduced=useReducedMotion();
   useEffect(()=>{if(layoutActive)setLayoutOpen(true);},[location,layoutActive]);
   const rmaActive = rmaItems.some((item) => location === item.url || location.startsWith("/kayit/"));
+  const accountingActive = accountingItems.some(item => location === item.url || location.startsWith(item.url + "/"));
+  const [accountingOpen,setAccountingOpen] = useState(accountingActive);
+  useEffect(()=>{if(accountingActive)setAccountingOpen(true);},[location,accountingActive]);
 
   return (
     <Sidebar collapsible={isMobile ? "offcanvas" : "icon"} className="shrink-0">
@@ -168,6 +175,23 @@ export function AppSidebar({ username, role }: { username: string; role: string 
                   </CollapsibleContent>
                 </SidebarMenuItem>
               </Collapsible>
+
+              <SidebarMenuItem>
+                <SidebarMenuButton type="button" isActive={accountingActive} aria-expanded={accountingOpen&&!collapsed} aria-controls="app-accounting-submenu" tooltip="Muhasebe" onClick={()=>{if(collapsed){setOpen(true);setAccountingOpen(true);}else setAccountingOpen(open=>!open);}}>
+                  <Calculator className="h-4 w-4"/>
+                  <span>Muhasebe</span>
+                  <ChevronDown className={"ml-auto h-4 w-4 shrink-0 transition-transform duration-200 group-data-[collapsible=icon]:hidden "+(accountingOpen?"rotate-180":"")}/>
+                </SidebarMenuButton>
+                <AnimatePresence initial={false}>
+                  {accountingOpen&&!collapsed&&<motion.div id="app-accounting-submenu" initial={{height:0,opacity:0}} animate={{height:"auto",opacity:1}} exit={{height:0,opacity:0}} transition={{duration:reduced?0:0.22,ease:"easeInOut"}} className="overflow-hidden">
+                    <div className="ml-4 mt-1 space-y-1 border-l pl-3">
+                      {accountingItems.map(item=><SidebarMenuButton key={item.url} asChild size="sm" isActive={location===item.url||location.startsWith(item.url+"/")}>
+                        <Link href={item.url} onClick={()=>setOpenMobile(false)}><item.icon className="h-3.5 w-3.5"/><span>{item.title}</span></Link>
+                      </SidebarMenuButton>)}
+                    </div>
+                  </motion.div>}
+                </AnimatePresence>
+              </SidebarMenuItem>
 
               {standaloneItems.map((item) => (
                 <SidebarMenuItem key={item.title}>
