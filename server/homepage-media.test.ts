@@ -164,3 +164,17 @@ test('banner product assignment survives saving and reloading opaque catalog IDs
  assert.deepEqual(normalizeHomeLayout(layout).banners.map(b=>b.productId),ids);
  assert.ok(normalizeHomeLayout({banners:['../admin','mp-42','0','-1','a/b'].map(productId=>({linkType:'product',productId}))}).banners.every(b=>b.linkType==='none'));
 });
+
+test("storefront preserves the CRM's distinct device artworks and category destinations",()=>{
+ const desktop="a".repeat(32),mobile="b".repeat(32),child="d".repeat(24);
+ const result=normalizeHomeLayout({banners:[{id:"c".repeat(32),imageId:desktop,imageWidth:1600,imageHeight:400,mobileImageId:mobile,mobileImageWidth:1200,mobileImageHeight:900,linkType:"subcategory",category:"Elektronik",subcategoryId:child},{id:"e".repeat(32),imageId:desktop}]});
+ const [first,legacy]=normalizeHomeLayout(result).banners;
+ assert.equal(first.imageId,desktop);
+ assert.equal(first.mobileImageId,mobile);
+ assert.equal(first.mobileImageWidth,1200);
+ assert.equal(first.mobileImageHeight,900);
+ assert.equal(first.linkType,"subcategory");
+ assert.equal(first.subcategoryId,child);
+ assert.equal(legacy.imageId,desktop);
+ assert.equal(legacy.mobileImageId,"");
+});
