@@ -133,8 +133,8 @@ function Router() {
       <Route path="/urun-ekle" component={AdminProductAdd} />
       <Route path="/iade-islemleri" component={AdminReturns} />
       <Route path="/stok-durumu" component={AdminStock} />
-      <Route path="/siparisler/:id" component={AdminOrderDetail} />
-      <Route path="/siparisler" component={AdminOrders} />
+      <Route path="/siparisler/:id">{params => <AdminOrderDetail orderId={params.id} />}</Route>
+      <Route path="/siparisler">{() => <AdminOrders />}</Route>
       <Route path="/basvurular/:id">{(params) => <AdminB2BCustomerDetail id={params.id} source="application" />}</Route>
       <Route path="/basvurular" component={AdminApplications} />
       <Route path="/b2b-musteriler/:id">{(params) => <AdminB2BCustomerDetail id={params.id} source="customer" />}</Route>
