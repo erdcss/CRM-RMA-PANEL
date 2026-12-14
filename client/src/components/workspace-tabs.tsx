@@ -147,7 +147,13 @@ export function WorkspaceTabs({userId,restricted=false}:{userId:number;restricte
   try{sessionStorage.setItem(storageKey,JSON.stringify(model));}catch{/* optional storage */}
  },[model,storageKey]);
  useEffect(()=>{
-  scroller.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest",inline:"nearest"});
+  // Only scroll the tab strip horizontally. scrollIntoView can move the outer
+  // clipped admin viewport vertically and hide the header or current page.
+  const rail=scroller.current,tab=rail?.querySelector<HTMLElement>('[aria-selected="true"]')?.parentElement;
+  if(!rail||!tab)return;
+  const outer=rail.getBoundingClientRect(),inner=tab.getBoundingClientRect();
+  if(inner.left<outer.left)rail.scrollLeft+=inner.left-outer.left;
+  else if(inner.right>outer.right)rail.scrollLeft+=inner.right-outer.right;
  },[model.activeIndex,model.tabs]);
  const visible=model.tabs,activeIndex=model.activeIndex;
  const canLeave=()=>!dirty.current||window.confirm("Kaydedilmemiş değişiklikler kaybolabilir. Sekme değiştirilsin mi?");
