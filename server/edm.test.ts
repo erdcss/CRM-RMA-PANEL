@@ -2,7 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import express from "express";
 import type { AddressInfo } from "node:net";
-import { registerEdmRoutes } from "./edm";
+import { registerEdmRoutes, readSoap11Actions } from "./edm";
+
+const wsdl = `<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:soap12="http://schemas.xmlsoap.org/wsdl/soap12/" xmlns:tns="http://tempuri.org/">
+<wsdl:binding name="SOAP12" type="tns:EFaturaEDMPort"><soap12:binding transport="http://schemas.xmlsoap.org/soap/http"/><wsdl:operation name="Login"><soap12:operation soapAction="urn:wrong:Login"/></wsdl:operation></wsdl:binding>
+<wsdl:binding name="SOAP11" type="tns:EFaturaEDMPort"><soap:binding transport="http://schemas.xmlsoap.org/soap/http"/>
+${["Login","CheckCounter","Logout"].map(op=>`<wsdl:operation name="${op}"><soap:operation soapAction="urn:edm:${op}" style="document"/><wsdl:input><soap:body use="literal"/></wsdl:input></wsdl:operation>`).join("")}</wsdl:binding></wsdl:definitions>`;
+
+test("EDM WSDL selects complete SOAP 1.1 actions only",()=>{
+  assert.deepEqual(readSoap11Actions(wsdl),{Login:"urn:edm:Login",CheckCounter:"urn:edm:CheckCounter",Logout:"urn:edm:Logout"});
+  assert.equal(readSoap11Actions(wsdl.replace("urn:edm:Login","bad action")),null);
+  assert.equal(readSoap11Actions("<html>Unavailable</html>"),null);
+});
 
 test("EDM test-only route protects credentials, checks session and zero counter, and logs out", async (t) => {
   const priorUser = process.env.EDM_TEST_USERNAME;
@@ -11,29 +22,38 @@ test("EDM test-only route protects credentials, checks session and zero counter,
   const realFetch = globalThis.fetch;
   const calls: string[] = [];
   let rejectLogin = false;
+  let metadataAvailable = true;
+  let rejectNetwork = false;
   process.env.EDM_TEST_USERNAME = "demo&test";
   process.env.EDM_TEST_PASSWORD = "not-a-real-password<";
   delete process.env.EDM_TEST_SOAP_ACTION_PREFIX;
   t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
+    if (options.method==="GET") {
+      assert.equal(url,"https://test.edmbilisim.com.tr/EFaturaEDM21ea/EFaturaEDM.svc?singleWsdl");
+      assert.equal(options.body,undefined);
+      return new Response(metadataAvailable?wsdl:"<html>Unavailable</html>");
+    }
     assert.equal(url, "https://test.edmbilisim.com.tr/EFaturaEDM21ea/EFaturaEDM.svc");
     assert.equal(options.method, "POST");
     assert.equal(options.redirect, "error");
     const action = new Headers(options.headers).get("SOAPAction") || "";
     const body = String(options.body);
     assert.ok(body.includes("<CHANNEL_NAME>TEST</CHANNEL_NAME>"));
-    if (action.endsWith('/Login"')) {
+    if (action.endsWith('/Login"') || action==='"urn:edm:Login"') {
       calls.push("Login");
       assert.ok(body.includes("demo&amp;test"));
       assert.ok(body.includes("not-a-real-password&lt;"));
-      if (rejectLogin) return new Response("<s:Fault>private information</s:Fault>", {status:500});
+      if (rejectNetwork) throw Object.assign(new TypeError("fetch failed"),{cause:{code:"ENOTFOUND"}});
+      if (rejectLogin) return new Response("<s:Fault>private information<ERROR_CODE>17</ERROR_CODE></s:Fault>", {status:500});
+      assert.equal(action,metadataAvailable?'"urn:edm:Login"':'"http://tempuri.org/EFaturaEDMPort/Login"');
       return new Response('<LoginResponse xmlns="http://tempuri.org/"><SESSION_ID xmlns="">test-session-id</SESSION_ID></LoginResponse>');
     }
     assert.ok(body.includes("<SESSION_ID>test-session-id</SESSION_ID>"));
-    if (action.endsWith('/CheckCounter"')) {
+    if (action.endsWith('/CheckCounter"') || action==='"urn:edm:CheckCounter"') {
       calls.push("CheckCounter");
       return new Response('<CheckCounterResponse xmlns="http://tempuri.org/"><COUNTER_LEFT xmlns="">0</COUNTER_LEFT></CheckCounterResponse>');
     }
-    assert.ok(action.endsWith('/Logout"'));
+    assert.ok(action.endsWith('/Logout"') || action==='"urn:edm:Logout"');
     calls.push("Logout");
     return new Response('<LogoutResponse xmlns="http://tempuri.org/"><REQUEST_RETURN><RETURN_CODE>0</RETURN_CODE></REQUEST_RETURN></LogoutResponse>');
   });
@@ -69,11 +89,21 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     rejectLogin=true;
     const failure=await realFetch(base+"/api/admin/edm/test",{method:"POST",headers:authorized});
     assert.equal(failure.status,502);
-    assert.ok(!(await failure.text()).includes("private information"));
+    const details=await failure.json();
+    assert.equal(details.code,"SOAP_FAULT");
+    assert.equal(details.contractSource,"wsdl");
+    assert.ok(details.error.includes("HTTP 500"));
+    assert.ok(details.error.includes("EDM 17"));
+    assert.ok(!JSON.stringify(details).includes("private information"));
+    base=await start();
+    rejectLogin=false; metadataAvailable=false; rejectNetwork=true;
+    const network=await realFetch(base+"/api/admin/edm/test",{method:"POST",headers:authorized});
+    const networkDetails=await network.json();
+    assert.equal(network.status,502);assert.equal(networkDetails.code,"DNS");assert.equal(networkDetails.contractSource,"default");
     delete process.env.EDM_TEST_PASSWORD;
     base=await start();
     assert.equal((await realFetch(base+"/api/admin/edm/test",{method:"POST",headers:authorized})).status,409);
-    assert.deepEqual(calls, ["Login","CheckCounter","Logout","Login"]);
+    assert.deepEqual(calls, ["Login","CheckCounter","Logout","Login","Login"]);
   } finally {
     if (priorUser===undefined) delete process.env.EDM_TEST_USERNAME; else process.env.EDM_TEST_USERNAME=priorUser;
     if (priorPassword===undefined) delete process.env.EDM_TEST_PASSWORD; else process.env.EDM_TEST_PASSWORD=priorPassword;
