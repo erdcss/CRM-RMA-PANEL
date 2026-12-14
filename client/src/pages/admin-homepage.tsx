@@ -1,7 +1,7 @@
 import { MOBILE_SLIDER_BANNER_PURPOSE, isExactMobileSliderBannerSize, mobileSliderBannerSizeError, SLIDER_BANNER_PURPOSE, isExactSliderBannerSize, sliderBannerSizeError } from "@shared/b2b-slider-banner";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ChevronRight, Home, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Home, PanelsTopLeft, Plus, Save, Trash2 } from "lucide-react";
 import { Link } from "wouter";
 
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { AdminSubcategoryDrawer, type HomeSubcategory } from "@/components/admin-subcategory-drawer";
 import { AdminRoundBottomBanner, DEFAULT_ROUND_BOTTOM_BANNER, type RoundBottomBanner } from "@/components/admin-round-bottom-banner";
-import {AdminHomepageDrawer,loadHomepageDrawers,saveHomepageDrawers,type HomepageDrawerId,type HomepageDrawerState} from "@/components/admin-homepage-drawer";
+import {AdminHomepageDrawer,type HomepageDrawerId} from "@/components/admin-homepage-drawer";
 import {campaignProductId,type CampaignProductOption} from "@/lib/campaign-product-picker";
 import { AdminHomeSections, DEFAULT_HOME_SECTIONS, type HomeHeader, type HomeSection, type QuickActionId } from "@/components/admin-home-sections";
 
@@ -51,7 +51,13 @@ async function loadHomepageConfig(): Promise<HomepageConfig> {
   return response.json();
 }
 
-export default function AdminHomepage() {
+const pageDetails:Record<HomepageDrawerId,{title:string;description:string}>={
+ sections:{title:"Mobil Ana Sayfa Bölümleri",description:"Mobil uygulamanın vitrin bölümlerini, hızlı işlemlerini ve üst alanını düzenleyin."},
+ categories:{title:"Kategoriler",description:"Kategori kartlarını, görsellerini, alt kategorileri ve sıralamayı düzenleyin."},
+ campaign:{title:"Yuvarlak Alt Banner",description:"Yuvarlak kampanya görselini, ürünleri ve yayın ayarlarını düzenleyin."},
+ banners:{title:"Ana Sayfa Mobil ve Masaüstü",description:"Mobil ve masaüstü banner görsellerini, bağlantılarını ve kaydırma ayarlarını düzenleyin."}
+};
+export default function AdminHomepage({section}:{section:HomepageDrawerId}) {
   const { toast } = useToast();
   const { data, isLoading } = useQuery<HomepageConfig>({
     queryKey: ["/api/admin/homepage"],
@@ -85,10 +91,8 @@ export default function AdminHomepage() {
   const [refreshAnimationImageId,setRefreshAnimationImageId]=useState('');
   const [homeHeader,setHomeHeader]=useState<HomeHeader>({enabled:true,tagline:"Toptan alışverişin akıllı yolu"});
   const [homeSections,setHomeSections]=useState<HomeSection[]>(DEFAULT_HOME_SECTIONS);
-  const [drawers,setDrawers]=useState<HomepageDrawerState>(()=>loadHomepageDrawers());
-  useEffect(()=>{saveHomepageDrawers(drawers);},[drawers]);
-  const toggleDrawer=(id:HomepageDrawerId)=>setDrawers(current=>({...current,[id]:!current[id]}));
-  const showAllDrawers=(open:boolean)=>setDrawers({categories:open,campaign:open,banners:open,sections:open});
+  const [drawerOpen,setDrawerOpen]=useState(true);
+  const details=pageDetails[section];
 
   useEffect(() => {
     if (!data) return;
@@ -219,8 +223,8 @@ export default function AdminHomepage() {
   }
 
   async function save() {
-    if(uploading)return;
-    for (const category of categories) {
+    if(uploading||saving||!data)return;
+    if(section==="categories")for (const category of categories) {
       const subcategories = categoryCards.find(card => card.category === category)?.subcategories || [];
       const seen = new Set<string>();
       for (const item of subcategories) {
@@ -237,7 +241,7 @@ export default function AdminHomepage() {
         seen.add(key);
       }
     }
-    const invalid=banners.find(banner=>
+    const invalid=section==="banners"&&banners.find(banner=>
       (banner.linkType==='product'&&(!banner.productId||!productOptions.some(p=>isBannerProduct(p)&&campaignProductId(p.id)===campaignProductId(banner.productId))))||
       (banner.linkType==='page'&&!pageDestinations.some(page=>page.path===banner.pagePath))||
       ((banner.linkType==='category'||banner.linkType==='subcategory')&&!categories.includes(banner.category||''))||
@@ -249,7 +253,7 @@ export default function AdminHomepage() {
         description:"Ürün, kategori, alt kategori, uygulama sayfası veya HTTPS adresini kontrol edin.",variant:"destructive"});
       return;
     }
-    if(roundBottomBanner.enabled){
+    if(section==="campaign"&&roundBottomBanner.enabled){
       if(!roundBottomBanner.imageId||!roundBottomBanner.productIds.length){
         toast({title:"Yuvarlak Alt Banner tamamlanmadı",description:"Yayın için yuvarlak görsel ve en az bir ürün atayın.",variant:"destructive"});
         return;
@@ -261,7 +265,9 @@ export default function AdminHomepage() {
     }
     setSaving(true);
     try {
-      const response = await apiRequest("PUT", "/api/admin/homepage", { categories, categoryCards: categoryCards.filter(x => categories.includes(x.category)), ledgerTileImageId, banners, sliderAutoPlay, sliderIntervalMs, roundBottomBanner, refreshAnimationImageId, homeHeader, homeSections });
+      // Only save the settings edited on the current page.
+      const payload=section==="categories"?{categories,categoryCards:categoryCards.filter(x=>categories.includes(x.category)),ledgerTileImageId}:section==="banners"?{banners,sliderAutoPlay,sliderIntervalMs}:section==="campaign"?{roundBottomBanner}:{refreshAnimationImageId,homeHeader,homeSections};
+      const response = await apiRequest("PUT", "/api/admin/homepage", payload);
       const result = await response.json() as HomepageConfig;
       setCategories(result.categories || []);
       setBanners(result.banners || []);
@@ -277,7 +283,7 @@ export default function AdminHomepage() {
       ]);
       toast({
         title: "Ana sayfa güncellendi",
-        description: "Banner, kampanya ürünleri ve ana sayfa tasarımı web ve mobil için kaydedildi.",
+        description: details.title+" ayarları kaydedildi.",
       });
     } catch (error) {
       toast({
@@ -296,22 +302,19 @@ export default function AdminHomepage() {
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 items-center justify-center rounded-xl border bg-background">
-              <Home className="h-5 w-5" />
+              <PanelsTopLeft className="h-5 w-5" />
             </span>
             <div>
-              <h1 className="text-2xl font-black tracking-tight">Ana Sayfa</h1>
+              <p className="text-xs font-semibold text-muted-foreground">Uygulama İçi Düzen</p>
+              <h1 className="text-xl font-black tracking-tight sm:text-2xl">{details.title}</h1>
               <p className="text-sm text-muted-foreground">
-                B2B mobil uygulamasının banner, kategori ve vitrin bölümlerini buradan yönetin.
+                {details.description}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={()=>showAllDrawers(true)}
-              aria-label="Tüm ana sayfa bölümlerini aç">Tümünü Aç</Button>
-            <Button type="button" size="sm" variant="outline" onClick={()=>showAllDrawers(false)}
-              aria-label="Tüm ana sayfa bölümlerini kapat">Tümünü Kapat</Button>
-          <Button onClick={save} disabled={saving || uploading || isLoading}>
+          <Button onClick={save} disabled={saving || uploading || isLoading || !data}>
             <Save className="mr-2 h-4 w-4" />
             {saving ? "Kaydediliyor…" : "Değişiklikleri Kaydet"}
           </Button>
@@ -321,10 +324,12 @@ export default function AdminHomepage() {
       </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain [scrollbar-gutter:stable]" data-testid="admin-homepage-scroll">
         <div className="mx-auto w-full max-w-6xl px-5 pb-10 pt-1 sm:px-8">
-        <AdminHomepageDrawer id="sections" title="Mobil Ana Sayfa Bölümleri"
+        {!data&&<p role="status" className="mt-5 rounded-xl border bg-background p-4 text-sm">{isLoading?"Ayarlar yükleniyor…":"Ayarlar alınamadı. Sayfayı yenileyin."}</p>}
+        {data&&<>
+        {section==="sections"&&<AdminHomepageDrawer id="sections" title="Mobil Ana Sayfa Bölümleri"
           description="Flash ürünler, özel fırsatlar, çok satanlar, markalar, video, tekrar sipariş, hızlı işlemler ve logolu üst alanı yönet."
           summary={homeSections.filter(item=>item.enabled).length+" bölüm açık"}
-          open={drawers.sections} onToggle={()=>toggleDrawer("sections")}>
+          open={drawerOpen} onToggle={()=>setDrawerOpen(open=>!open)}>
           <AdminHomeSections sections={homeSections} onChange={setHomeSections}
             refreshAnimationImageId={refreshAnimationImageId}
             uploadRefreshGif={file=>{void uploadMedia(file,id=>setRefreshAnimationImageId(id));}}
@@ -336,12 +341,12 @@ export default function AdminHomepage() {
             uploadFlashBanner={file=>{void uploadMedia(file,id=>setHomeSections(current=>current.map(section=>section.id==="flash"?{...section,flashBannerImageId:id}:section)),"mobile_banner");}}
             uploadReorderBanner={file=>{void uploadMedia(file,id=>setHomeSections(current=>current.map(section=>section.id==="reorder"?{...section,reorderBannerImageId:id}:section)),"mobile_banner");}}
             removeActionIcon={slot=>{void removeActionIcon(slot);}} uploading={uploading||saving}/>
-        </AdminHomepageDrawer>
+        </AdminHomepageDrawer>}
 
-        <AdminHomepageDrawer id="categories" title="Kategoriler"
+        {section==="categories"&&<AdminHomepageDrawer id="categories" title="Kategoriler"
           description="Kategori kartlarını, görsellerini, alt kategorileri ve sıralamayı yönetin."
-          summary={categories.length+" kategori"} open={drawers.categories}
-          onToggle={()=>toggleDrawer("categories")}>
+          summary={categories.length+" kategori"} open={drawerOpen}
+          onToggle={()=>setDrawerOpen(open=>!open)}>
 
           <div className="p-5">
             <div className="flex max-w-xl gap-2">
@@ -457,12 +462,12 @@ export default function AdminHomepage() {
               </div>
             </div>
           </div>
-        </AdminHomepageDrawer>
+        </AdminHomepageDrawer>}
 
-        <AdminHomepageDrawer id="campaign" title="Yuvarlak Alt Banner"
+        {section==="campaign"&&<AdminHomepageDrawer id="campaign" title="Yuvarlak Alt Banner"
           description="Flash ürünler ve kampanyalar için sağ alt görseli, sayfa tasarımı ve ürün atamalarını düzenleyin."
           summary={roundBottomBanner.productIds.length+" ürün"}
-          open={drawers.campaign} onToggle={()=>toggleDrawer("campaign")}>
+          open={drawerOpen} onToggle={()=>setDrawerOpen(open=>!open)}>
           <AdminRoundBottomBanner
           value={roundBottomBanner}
           onChange={setRoundBottomBanner}
@@ -476,14 +481,14 @@ export default function AdminHomepage() {
           upload={(file,ready)=>uploadMedia(file,ready)}
           inDrawer
         />
-        </AdminHomepageDrawer>
+        </AdminHomepageDrawer>}
 
-        <AdminHomepageDrawer id="banners" title="Ana Sayfa Bannerları · Mobil ve Masaüstü"
+        {section==="banners"&&<AdminHomepageDrawer id="banners" title="Ana Sayfa Bannerları · Mobil ve Masaüstü"
           description="Mobil ve masaüstü görsellerini ayrı yükleyin; bağlantı ve kaydırma ayarları ortaktır."
-          summary={banners.length+" banner"} open={drawers.banners}
-          onToggle={()=>toggleDrawer("banners")}
+          summary={banners.length+" banner"} open={drawerOpen}
+          onToggle={()=>setDrawerOpen(open=>!open)}
           actions={<Button type="button" size="sm" variant="outline"
-            onClick={()=>{addBanner();setDrawers(current=>({...current,banners:true}));}}
+            onClick={()=>{addBanner();setDrawerOpen(true);}}
             disabled={banners.length>=12}>
             <Plus className="mr-2 h-4 w-4"/>Banner Ekle
           </Button>}>
@@ -634,7 +639,8 @@ export default function AdminHomepage() {
               </div>
             )) : <p className="rounded-xl border border-dashed p-5 text-sm text-muted-foreground">Banner bulunmuyor. Yeni bir banner ekleyerek başlayın.</p>}
           </div>
-        </AdminHomepageDrawer>
+        </AdminHomepageDrawer>}
+        </>}
         </div>
       </div>
     </div>
