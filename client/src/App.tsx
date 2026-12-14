@@ -1,4 +1,4 @@
-import { Switch, Route, useLocation } from "wouter";
+import { Switch, Route, Redirect, useLocation } from "wouter";
 import { WorkspaceTabs } from "@/components/workspace-tabs";
 import {useDukkanTextScaleRuntime} from "@/lib/dukkan-text-scale";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -139,7 +139,11 @@ function Router() {
       <Route path="/b2b-musteriler" component={AdminB2BCustomers} />
       <Route path="/whatsapp-kampanyalar" component={AdminWhatsAppCampaigns} />
       <Route path="/ana-sayfa/kategori/:category" component={AdminCategoryEdit} />
-      <Route path="/ana-sayfa" component={AdminHomepage} />
+      <Route path="/ana-sayfa/mobil-bolumler"><AdminHomepage key="sections" section="sections"/></Route>
+      <Route path="/ana-sayfa/kategoriler"><AdminHomepage key="categories" section="categories"/></Route>
+      <Route path="/ana-sayfa/yuvarlak-banner"><AdminHomepage key="campaign" section="campaign"/></Route>
+      <Route path="/ana-sayfa/bannerlar"><AdminHomepage key="banners" section="banners"/></Route>
+      <Route path="/ana-sayfa"><Redirect to="/ana-sayfa/mobil-bolumler" replace/></Route>
       <Route path="/odeme-ekrani" component={AdminPaymentSettingsPage} />
       <Route path="/reelsler" component={AdminReels} />
       <Route path="/bildirimler" component={AdminNotifications} />
