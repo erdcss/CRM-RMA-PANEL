@@ -155,7 +155,7 @@ export async function receiveB2BReturn(c:PoolClient,storeId:number,returnId:stri
   if(info.received)return {alreadyReceived:true};
   if(new Set(input.lines.map(l=>l.productId)).size!==input.lines.length)fail("Aynı ürün birden çok satırda bulunamaz.",400);
   for(const line of input.lines){
-    const product=info.items.find(p=>String(p.product_id)===String(line.productId));
+    const product=info.items.find((p:{product_id:string;remaining:number})=>String(p.product_id)===String(line.productId));
     if(!product||line.quantity>product.remaining)fail("İade miktarı kalan satış miktarını aşıyor.");
   }
   await c.query("INSERT INTO dukkan_b2b_return_receipts(return_id,order_id,store_id,created_by) VALUES($1,$2,$3,$4)",[returnId,info.order_id,storeId,actor]);
