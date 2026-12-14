@@ -210,6 +210,8 @@ export type HomeSubcategory = {
   id: string;
   name: string;
   imageId?: string;
+  bannerImageId?:string;
+  mobileBannerImageId?:string;
   tags: string[];
   titleKeywords?: string[];
 };
