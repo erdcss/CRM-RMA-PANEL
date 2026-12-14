@@ -1,3 +1,4 @@
+import {registerCustomerExclusiveProducts} from "./b2b-customer-exclusive-products";
 import {ensureB2BFulfillmentSchema} from "./b2b-order-fulfillment";
 import {assertNewProductImageSize} from "./dukkan-image-meta";
 import {groupedCategoryKey,groupedCategoryName} from "../shared/category-grouping";
@@ -1800,6 +1801,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
   });
 
   // Only active and approved B2B customer accounts can receive private stock.
+  registerCustomerExclusiveProducts(app,requireAdmin);
   app.get("/api/admin/b2b-product-recipients",requireAdmin,async(_req,res)=>{
     res.setHeader("Cache-Control","private,no-store");
     if(!pool)return res.status(503).json({error:"Veritabanına ulaşılamadı"});
