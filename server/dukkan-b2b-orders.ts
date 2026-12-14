@@ -18,7 +18,7 @@ const paidStatus=(order:any)=>["paid","completed","shipped","delivered"].include
   ((order.payment_method==="card"&&clean(order.payment_status).toLowerCase()==="success")||
    (order.payment_method==="bank_transfer"&&order.payment_status==="bank_confirmed"));
 function orderTotals(order:any){
-  const items=Array.isArray(order.items)?order.items:[];
+  const items: any[]=Array.isArray(order.items)?order.items:[];
   if(!items.length||items.length>200)fail("Sipariş ürün bilgileri eksik.");
   const weights:number[]=items.map((item:any)=>{
     if(!clean(item.productId)||item.supplierId||item.marketplaceRevisionId)fail("Pazaryeri veya bağlantısız ürün içeren sipariş otomatik faturalanamaz.");
@@ -144,7 +144,7 @@ async function returnInfo(db:DB,storeId:number,returnId:string,lock=false){
   const row=r.rows[0];
   if(!row||row.status!=="approved")fail("Onaylı iade ve bağlantılı B2B satış faturası gerekli.");
   const received=(await db.query("SELECT return_id FROM dukkan_b2b_return_receipts WHERE return_id=$1",[returnId])).rows[0];
-  const items=(await db.query("SELECT l.product_id::text AS product_id,p.name,SUM(l.quantity)::numeric AS sold,COALESCE((SELECT SUM(rl.quantity) FROM dukkan_b2b_return_receipt_lines rl JOIN dukkan_b2b_return_receipts rr ON rr.return_id=rl.return_id WHERE rr.order_id=$3 AND rr.store_id=$1 AND rl.product_id=l.product_id),0) AS returned FROM dukkan_invoice_lines l JOIN dukkan_products p ON p.id=l.product_id AND p.store_id=$1 WHERE l.invoice_id=$2 GROUP BY l.product_id,p.name ORDER BY p.name",[storeId,row.invoice_id,row.order_id])).rows;
+  const items=(await db.query<{product_id:string;name:string;sold:string;returned:string}>("SELECT l.product_id::text AS product_id,p.name,SUM(l.quantity)::numeric AS sold,COALESCE((SELECT SUM(rl.quantity) FROM dukkan_b2b_return_receipt_lines rl JOIN dukkan_b2b_return_receipts rr ON rr.return_id=rl.return_id WHERE rr.order_id=$3 AND rr.store_id=$1 AND rl.product_id=l.product_id),0) AS returned FROM dukkan_invoice_lines l JOIN dukkan_products p ON p.id=l.product_id AND p.store_id=$1 WHERE l.invoice_id=$2 GROUP BY l.product_id,p.name ORDER BY p.name",[storeId,row.invoice_id,row.order_id])).rows;
   return {...row,received:Boolean(received),items:items.map(i=>({...i,remaining:Math.max(0,Number(i.sold)-Number(i.returned))}))};
 }
 export const previewB2BReturn=(db:DB,storeId:number,returnId:string)=>returnInfo(db,storeId,returnId);
