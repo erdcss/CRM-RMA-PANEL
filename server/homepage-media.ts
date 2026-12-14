@@ -108,7 +108,7 @@ function safeBannerLink(item:any):Pick<Banner,'linkType'|'productId'|'pagePath'|
   if(type==='url'&&externalUrl)return {linkType:type,productId:null,pagePath:'',externalUrl};
   return {linkType:'none',productId:null,pagePath:'',externalUrl:''};
 }
-type Subcategory = { id: string; name: string; imageId: string; tags: string[]; titleKeywords: string[] };
+type Subcategory = { id: string; name: string; imageId: string; tags: string[]; titleKeywords: string[]; bannerImageId?:string;mobileBannerImageId?:string };
 type CategoryCard = { category: string; label: string; imageId: string; tags: string[]; subcategories: Subcategory[] };
 
 function normalizeSubcategories(raw: unknown): Subcategory[] {
@@ -125,6 +125,8 @@ function normalizeSubcategories(raw: unknown): Subcategory[] {
     seenIds.add(id);
     result.push({
       id, name,
+      ...(validId.test(String(item?.bannerImageId||""))?{bannerImageId:String(item.bannerImageId)}:{}),
+      ...(validId.test(String(item?.mobileBannerImageId||""))?{mobileBannerImageId:String(item.mobileBannerImageId)}:{}),
       imageId: validId.test(String(item?.imageId || "")) ? String(item.imageId) : "",
       titleKeywords: [...new Set<string>((Array.isArray(item?.titleKeywords) ? item.titleKeywords : [])
         .filter((term: unknown): term is string => typeof term === "string")
