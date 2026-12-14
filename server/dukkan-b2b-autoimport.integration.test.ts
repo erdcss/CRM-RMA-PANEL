@@ -16,12 +16,12 @@ test("automatically import every B2B product once, preserving colliding SKUs and
         "sale_price NUMERIC(18,2) NOT NULL DEFAULT 0,campaign_price NUMERIC(18,2),brand TEXT,category TEXT,description TEXT,"+
         "image_data TEXT,images JSONB DEFAULT '[]'::jsonb,units_per_box INTEGER NOT NULL DEFAULT 1,"+
         "min_order_qty INTEGER NOT NULL DEFAULT 1,publish_b2b BOOLEAN NOT NULL DEFAULT FALSE,"+
-        "b2b_product_id TEXT,UNIQUE(store_id,sku))",
+        "allow_backorder BOOLEAN NOT NULL DEFAULT FALSE,b2b_product_id TEXT,UNIQUE(store_id,sku))",
       "CREATE UNIQUE INDEX dukkan_products_barcode_unique ON dukkan_products(store_id,barcode) WHERE barcode IS NOT NULL",
       "CREATE UNIQUE INDEX dukkan_b2b_product_link_unique ON dukkan_products(b2b_product_id) WHERE b2b_product_id IS NOT NULL",
       "CREATE TABLE b2b_products(id TEXT PRIMARY KEY,sku TEXT NOT NULL UNIQUE,name TEXT NOT NULL,barcode TEXT,"+
         "stock INTEGER,price NUMERIC(18,2),campaign_price NUMERIC(18,2),brand TEXT,category TEXT,description TEXT,image_data TEXT,images JSONB,"+
-        "units_per_box INTEGER,min_order_qty INTEGER,is_active BOOLEAN,assigned_customer_id INTEGER,created_at TIMESTAMPTZ DEFAULT NOW())",
+        "units_per_box INTEGER,min_order_qty INTEGER,allow_backorder BOOLEAN NOT NULL DEFAULT FALSE,is_active BOOLEAN,assigned_customer_id INTEGER,created_at TIMESTAMPTZ DEFAULT NOW())",
     ].join(";\n")+";");
     await db.query("INSERT INTO dukkan_stores(id,name) VALUES(1,'ÇALIŞKAN GROUP'),(2,'SECONDARY')");
     await db.query("INSERT INTO dukkan_products(store_id,sku,barcode,name,unit) VALUES(1,'OVERLAP','EXISTING','Existing','adet')");

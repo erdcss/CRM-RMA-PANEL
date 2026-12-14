@@ -7,7 +7,7 @@ export const BALANCE_SYNC_SCHEMA_SQL = [
  "CREATE TABLE IF NOT EXISTS dukkan_balance_sync_reviews(id UUID PRIMARY KEY,store_id BIGINT NOT NULL REFERENCES dukkan_stores(id),actor_id INTEGER NOT NULL,filename TEXT NOT NULL,sha256 TEXT NOT NULL,report_date TEXT,rows JSONB NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW()+INTERVAL '1 hour',applied_at TIMESTAMPTZ)",
  "CREATE TABLE IF NOT EXISTS dukkan_balance_sync_audit(id BIGSERIAL PRIMARY KEY,review_id UUID NOT NULL REFERENCES dukkan_balance_sync_reviews(id),store_id BIGINT NOT NULL,party_id BIGINT NOT NULL,entry_id BIGINT NOT NULL,actor_id INTEGER NOT NULL,before_balance NUMERIC(18,2) NOT NULL,target_balance NUMERIC(18,2) NOT NULL,delta NUMERIC(18,2) NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),UNIQUE(review_id,party_id))"
 ].join(";\n");
-const fail=(message:string,status=400):never=>{throw Object.assign(Error(message),{status});};
+function fail(message:string,status=400):never{throw Object.assign(Error(message),{status});}
 const norm=(v:unknown)=>String(v??"").normalize("NFC").trim().toLocaleLowerCase("tr-TR").replace(/\s+/g," ");
 const cents=(v:number)=>Math.round(v*100);
 const amount=z.number().finite().min(-9999999999).max(9999999999).refine(v=>Math.abs(v*100-cents(v))<0.001);

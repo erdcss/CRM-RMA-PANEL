@@ -23,6 +23,7 @@ import AdminSupport from "@/pages/admin-support";
 import Depolar from "@/pages/depolar";
 import Tedarikciler from "@/pages/tedarikciler";
 import Faturalar from "@/pages/faturalar";
+import AdminEdm from "@/pages/admin-edm";
 import KayitDetay from "@/pages/kayit-detay";
 import NotFound from "@/pages/not-found";
 import Login from "@/pages/login";
@@ -118,6 +119,7 @@ function Router() {
       <Route path="/depolar" component={Depolar} />
       <Route path="/tedarikciler" component={Tedarikciler} />
       <Route path="/faturalar" component={Faturalar} />
+      <Route path="/edm" component={AdminEdm} />
       <Route path="/ayarlar" component={Ayarlar} />
       <Route path="/meta" component={AdminMeta} />
       <Route path="/kampanyalar/sureli" component={AdminTimedCampaigns} />
@@ -131,8 +133,8 @@ function Router() {
       <Route path="/urun-ekle" component={AdminProductAdd} />
       <Route path="/iade-islemleri" component={AdminReturns} />
       <Route path="/stok-durumu" component={AdminStock} />
-      <Route path="/siparisler/:id" component={AdminOrderDetail} />
-      <Route path="/siparisler" component={AdminOrders} />
+      <Route path="/siparisler/:id">{params => <AdminOrderDetail orderId={params.id} />}</Route>
+      <Route path="/siparisler">{() => <AdminOrders />}</Route>
       <Route path="/basvurular/:id">{(params) => <AdminB2BCustomerDetail id={params.id} source="application" />}</Route>
       <Route path="/basvurular" component={AdminApplications} />
       <Route path="/b2b-musteriler/:id">{(params) => <AdminB2BCustomerDetail id={params.id} source="customer" />}</Route>

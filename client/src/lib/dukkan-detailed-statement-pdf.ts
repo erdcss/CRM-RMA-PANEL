@@ -25,7 +25,7 @@ export async function renderDetailedStatementPdf(statement:Statement,label:(e:En
   font(size,bold);const t=str(v),w=pdf.getTextWidth(t);if(max&&w>max)pdf.setFontSize(size*max/w);
   pdf.setTextColor(white?255:0);pdf.text(t,x,y,{align});
  };
- const box=(x:number,y:number,w:number,h:number,black=false)=>{pdf.setLineWidth(.18);pdf.setDrawColor(0);if(black){pdf.setFillColor(0);pdf.rect(x,y,w,h,"FD");}else pdf.rect(x,y,w,h);};
+ const box=(x:number,y:number,w:number,h:number,black=false)=>{pdf.setLineWidth(.18);pdf.setDrawColor(0);if(black){pdf.setFillColor(0,0,0);pdf.rect(x,y,w,h,"FD");}else pdf.rect(x,y,w,h);};
  const lines=(v:unknown,w:number,size:number,bold=false):string[]=>{font(size,bold);return pdf.splitTextToSize(str(v),w) as string[];};
  const rule=(x:number,y:number,x2:number,y2:number)=>{pdf.setDrawColor(0);pdf.setLineWidth(.18);pdf.line(x,y,x2,y2);};
  let y=0;

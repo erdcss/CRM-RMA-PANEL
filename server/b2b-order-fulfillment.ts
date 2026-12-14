@@ -32,7 +32,7 @@ export function ensureB2BFulfillmentSchema():Promise<void>{
  })().catch(error=>{schema=null;throw error;});
  return schema;
 }
-const fail=(message:string,status=409):never=>{throw Object.assign(new Error(message),{status});};
+function fail(message:string,status=409):never{throw Object.assign(new Error(message),{status});}
 const escapeHtml=(s:string)=>s.replace(/[&<>"']/g,v=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[v]||v));
 const emailOK=(s:string)=>s.length<=254&&/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(s);
 const canManage=(o:any)=>{
@@ -108,7 +108,7 @@ export function registerB2BFulfillmentRoutes(app:Express,requireAdmin:RequestHan
  app.post("/api/admin/orders/:id/fulfillment",requireAdmin,handle(async(req,res)=>{
   if(!pool)fail("Veritabanı bağlantısı yok.",503);
   const db=pool!;
-  const id=String(req.params.id||""),next=req.body?.status,expected=req.body?.expectedStatus;
+  const id=String(req.params.id||""),next:unknown=req.body?.status,expected=req.body?.expectedStatus;
   if(!isValidB2BOrderId(id)||!isFulfillmentStatus(next)||!(expected===null||isFulfillmentStatus(expected)))fail("Geçersiz sevk durumu.",400);
   if(next==="cancelled"&&req.body?.confirmCancellation!==true)fail("Sipariş iptalini onaylayın.",400);
   const actor=actorId(req);if(!actor)fail("Yönetici oturumu yok.",401);
