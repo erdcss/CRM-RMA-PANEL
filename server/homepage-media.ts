@@ -109,7 +109,7 @@ function safeBannerLink(item:any):Pick<Banner,'linkType'|'productId'|'pagePath'|
   if(type==='url'&&externalUrl)return {linkType:type,productId:null,pagePath:'',externalUrl};
   return {linkType:'none',productId:null,pagePath:'',externalUrl:''};
 }
-type Subcategory = { id: string; name: string; imageId: string; tags: string[]; titleKeywords: string[] };
+type Subcategory = { id: string; name: string; imageId: string; tags: string[]; titleKeywords: string[]; bannerImageId?:string;mobileBannerImageId?:string };
 type CategoryCard = { category: string; label: string; imageId: string; tags: string[]; subcategories: Subcategory[] };
 
 function normalizeSubcategories(raw: unknown): Subcategory[] {
@@ -126,6 +126,8 @@ function normalizeSubcategories(raw: unknown): Subcategory[] {
     seenIds.add(id);
     result.push({
       id, name,
+      ...(validId.test(String(item?.bannerImageId||""))?{bannerImageId:String(item.bannerImageId)}:{}),
+      ...(validId.test(String(item?.mobileBannerImageId||""))?{mobileBannerImageId:String(item.mobileBannerImageId)}:{}),
       imageId: validId.test(String(item?.imageId || "")) ? String(item.imageId) : "",
       titleKeywords: [...new Set<string>((Array.isArray(item?.titleKeywords) ? item.titleKeywords : [])
         .filter((term: unknown): term is string => typeof term === "string")
@@ -403,6 +405,13 @@ export async function validateNewSliderBannerImages(raw: unknown, previous: Mobi
       if(mobile){banner.mobileImageWidth=size.width;banner.mobileImageHeight=size.height;}
       else{banner.imageWidth=size.width;banner.imageHeight=size.height;}
     }
+  }
+  const oldSubcategories=new Map(previous.categoryCards.flatMap(card=>card.subcategories.map(sub=>[sub.id,sub] as const)));
+  for(const card of result.categoryCards)for(const sub of card.subcategories)for(const field of ["bannerImageId","mobileBannerImageId"] as const){
+    const id=sub[field];if(!id||oldSubcategories.get(sub.id)?.[field]===id)continue;
+    const asset=await getCachedHomepageMedia(id);if(!asset)throw new SliderBannerValidationError("Alt kategori bannerı bulunamadı.");
+    const size=imageDimensions(asset.bytes,asset.mime),mobile=field==="mobileBannerImageId";
+    if(!(mobile?isExactMobileSliderBannerSize(size):isExactSliderBannerSize(size)))throw new SliderBannerValidationError(mobile?mobileSliderBannerSizeError(size):sliderBannerSizeError(size));
   }
   return result;
 }
