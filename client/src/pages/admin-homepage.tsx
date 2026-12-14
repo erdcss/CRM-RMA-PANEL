@@ -1,7 +1,7 @@
 import { MOBILE_SLIDER_BANNER_PURPOSE, isExactMobileSliderBannerSize, mobileSliderBannerSizeError, SLIDER_BANNER_PURPOSE, isExactSliderBannerSize, sliderBannerSizeError } from "@shared/b2b-slider-banner";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ChevronRight, Home, PanelsTopLeft, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, PanelsTopLeft, Plus, Save, Trash2 } from "lucide-react";
 import { Link } from "wouter";
 
 import { Button } from "@/components/ui/button";
