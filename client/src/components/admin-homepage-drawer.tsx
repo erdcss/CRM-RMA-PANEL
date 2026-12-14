@@ -42,7 +42,7 @@ export function AdminHomepageDrawer({
   summary?:string;actions?:ReactNode;children:ReactNode;
 }){
   const panelId="admin-homepage-drawer-"+id;
-  return <section className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-background shadow-sm" aria-label={title}>
+  return <section className="mt-5 min-w-0 overflow-clip rounded-2xl border border-slate-200 bg-background shadow-sm" aria-label={title}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 bg-background px-4 py-4 sm:px-5">
       <button type="button" aria-expanded={open} aria-controls={panelId}
         onClick={onToggle}
