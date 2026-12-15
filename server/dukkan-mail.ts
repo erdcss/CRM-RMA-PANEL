@@ -91,11 +91,14 @@ export function registerDukkanMailRoutes(app:Express,d:Dependencies){
   res.setHeader("Cache-Control","private,no-store");res.json({kind,provider:d.mail.provider(),recipients:v.recipients,subject:v.subject,text:v.text,token:v.token,history:v.history,invoiceNo:v.doc.invoice_no,customer:v.doc.party_name});
  }));
  app.post(root+"/invoices/:invoiceId/mail/:kind",d.safe(async(req,res)=>{
-  d.accountant(res);const input=z.object({confirmed:z.literal(true),token:z.string().length(64),requestKey:z.string().uuid()}).parse(req.body);
+  d.accountant(res);const input=z.object({confirmed:z.literal(true),token:z.string().length(64),requestKey:z.string().uuid(),recipients:z.array(email).min(1).max(10)}).parse(req.body);
   const p=await db(),sid=d.store(req),iid=z.coerce.number().int().positive().parse(req.params.invoiceId),kind=kinds.parse(req.params.kind);
   const v=await prepare(p,sid,iid,kind);
   if(v.token!==input.token)fail("Fatura, alıcı veya şablon değişti. Önizlemeyi yeniden açın.",409);
   if(!v.recipients.length)fail("Cari kartına geçerli bir e-posta adresi ekleyin.");
+  const selected=new Set(input.recipients);
+  if(selected.size!==input.recipients.length||input.recipients.some(address=>!v.recipients.includes(address)))fail("Yalnızca cari kartında kayıtlı e-posta adreslerini seçin.");
+  const recipients=v.recipients.filter(address=>selected.has(address));
   if(!["gmail_api","resend"].includes(d.mail.provider()))fail("PDF destekli e-posta servisi hazır değil. Ayarlar > Mail bölümünü kontrol edin.",503);
   let attachment:DukkanMailMessage["attachment"];
   if(kind==="invoice"){
@@ -110,7 +113,7 @@ export function registerDukkanMailRoutes(app:Express,d:Dependencies){
   }
   // Recheck the approved preview immediately before claiming recipients.
   const current=await prepare(p,sid,iid,kind);if(current.token!==input.token)fail("Fatura veya alıcı değişti. Yeniden onaylayın.",409);
-  const results=await Promise.all(v.recipients.map(async recipient=>{
+  const results=await Promise.all(recipients.map(async recipient=>{
    const claim=await p.query("INSERT INTO dukkan_invoice_mail_log(store_id,invoice_id,kind,recipient,request_key,invoice_revision,actor_id,status) VALUES($1,$2,$3,$4,$5,$6,$7,'sending') ON CONFLICT(store_id,request_key,recipient) DO NOTHING RETURNING id",[sid,iid,kind,recipient,input.requestKey,v.revision,d.user(res)]);
    if(!claim.rowCount){const old=await p.query("SELECT status FROM dukkan_invoice_mail_log WHERE store_id=$1 AND request_key=$2 AND recipient=$3 AND invoice_id=$4 AND kind=$5",[sid,input.requestKey,recipient,iid,kind]);return {recipient,status:old.rows[0]?.status||"failed"};}
    try{await d.mail.send({to:recipient,subject:v.subject,text:v.text,html:v.html,attachment});}
