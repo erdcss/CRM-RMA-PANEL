@@ -2,7 +2,7 @@ import {DukkanMoneyInput} from "@/components/dukkan-money-input";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import {backOr} from "@/lib/navigation-history";
-import { ArrowLeft, Building2, CheckCircle2, ClipboardList, CreditCard, FileText, Pencil, Save, ShieldCheck, Truck, Users } from "lucide-react";
+import { ArrowLeft, Building2, CheckCircle2, ClipboardList, CreditCard, FileText, Pencil, Save, ShieldCheck, Truck, Users, Plus, Trash2 } from "lucide-react";
 
 type CariType = "customer" | "supplier" | "both";
 type Cari = {
@@ -65,6 +65,7 @@ const empty:CariForm = {
   phoneSecondary:"",faxNumber:"",mobileNumber:"",
   address:"",district:"",taxOffice:"",specialCode2:"",specialCode3:"",notes:""
 };
+const splitEmails=(value:unknown):string[]=>String(value??"").split(/[;,\s]+/).map(x=>x.trim()).filter(Boolean);
 const fieldClass="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm text-[#172945] outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-100";
 const currency=(value:unknown)=>Number(value||0).toLocaleString("tr-TR",{style:"currency",currency:"TRY"});
 async function request(path:string,options?:RequestInit){
@@ -85,6 +86,8 @@ export default function DukkanCariEdit({id}:{id:string}){
   const isNew=id==="new";
   const [cari,setCari]=useState<Cari|null>(null);
   const [form,setForm]=useState<CariForm>({...empty,type:origin==="suppliers"?"supplier":"customer"});
+  const [emails,setEmails]=useState<string[]>([]);
+  const changeEmails=(next:string[])=>{setEmails(next);setSaved(false);};
   const [loading,setLoading]=useState(!isNew);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
@@ -110,9 +113,10 @@ export default function DukkanCariEdit({id}:{id:string}){
       const keys=(Object.keys(next) as Array<keyof CariForm>);
       for(const key of keys){
         if(typeof data[key]==="string"&&key!=="type")
-          (next as Record<string,string>)[key]=String(data[key]).slice(0,key==="notes"?8000:key==="address"?1000:200);
+          (next as Record<string,string>)[key]=String(data[key]).slice(0,key==="notes"?8000:key==="address"?1000:key==="email"?2600:200);
       }
       setForm(next);
+      setEmails(splitEmails(next.email));
       setError("");
     }catch{/* Ignore malformed browser-side draft data. */}
   },[isNew,storeId,origin]);
@@ -148,6 +152,7 @@ export default function DukkanCariEdit({id}:{id:string}){
       .then((item:Cari)=>{
         if(!live)return;
         setCari(item);
+        setEmails(splitEmails(item.email));
         setForm({
           name:String(item.name||""),
           type:item.type||"customer",
@@ -180,16 +185,20 @@ export default function DukkanCariEdit({id}:{id:string}){
   const submit=async(event:FormEvent)=>{
     event.preventDefault();
     if((!isNew&&!cari)||saving)return;
+    const addresses=emails.map(v=>v.trim()).filter(Boolean);
+    if(addresses.length>10){setError("En fazla 10 e-posta adresi ekleyebilirsiniz.");return;}
+    if(new Set(addresses.map(v=>v.toLowerCase())).size!==addresses.length){setError("Aynı e-posta adresini birden fazla kez eklemeyin.");return;}
     setSaving(true);setError("");setSaved(false);
     try{
       const updated=await request(isNew?"/api/dukkan/stores/"+encodeURIComponent(storeId)+"/parties":path,
-        {method:isNew?"POST":"PATCH",body:JSON.stringify(form)});
+        {method:isNew?"POST":"PATCH",body:JSON.stringify({...form,email:addresses.join(", ")})});
       if(isNew){
         navigate("/dukkan/cariler/"+encodeURIComponent(String(updated.id))+
           "?storeId="+encodeURIComponent(storeId)+"&from="+origin);
         return;
       }
       setCari(old=>old?{...old,...updated}:null);
+      setEmails(splitEmails(updated.email??addresses.join(", ")));
       setSaved(true);
       // The account's financial ledger is not part of this profile form.
     }catch(reason){setError((reason as Error).message);}
@@ -295,7 +304,12 @@ export default function DukkanCariEdit({id}:{id:string}){
                   {input("phoneSecondary","Telefon 2")}
                   {input("faxNumber","Fax No")}
                   {input("mobileNumber","GSM No")}
-                  {input("email","E-posta adresleri")}
+                  <div className="min-w-0 sm:col-span-2 lg:col-span-3">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-bold text-slate-600">E-posta adresleri ({emails.length}/10)</span><button type="button" disabled={saving||emails.length>=10} onClick={()=>changeEmails([...emails,""])} className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800 disabled:opacity-40"><Plus size={15}/> E-posta Ekle</button></div>
+                    {emails.length===0&&<p className="text-xs text-slate-500">Kayıtlı e-posta adresi yok. E-posta Ekle ile yeni adres ekleyin.</p>}
+                    <div className="max-w-2xl space-y-2">{emails.map((address,index)=><div key={index} className="flex items-center gap-2"><input className={fieldClass} type="email" autoComplete="off" maxLength={254} aria-label={`E-posta adresi ${index+1}`} placeholder="ornek@firma.com" value={address} disabled={saving} onChange={event=>changeEmails(emails.map((v,i)=>i===index?event.target.value:v))}/><button type="button" disabled={saving} aria-label={`E-posta adresi ${index+1} kaldır`} onClick={()=>changeEmails(emails.filter((_,i)=>i!==index))} className="shrink-0 rounded-xl border border-red-100 bg-white p-3 text-red-600 hover:bg-red-50"><Trash2 size={17}/></button></div>)}</div>
+                    <p className="mt-2 text-xs text-slate-500">Fatura gönderirken kayıtlı adreslerden birini, birkaçını veya tamamını seçebilirsiniz.</p>
+                  </div>
                 </div>
               </section>
               <section>
