@@ -46,6 +46,7 @@ type Cari = {
     invoice_no?:string|null;
   }>;
 };
+import {EdmTurmobLookup} from "@/components/edm-turmob-lookup";
 type Movement=NonNullable<Cari["recent_movements"]>[number];
 type MovementForm={date:string;description:string;debit:string;credit:string;reason:string};
 type CariForm = {
@@ -320,6 +321,7 @@ export default function DukkanCariEdit({id}:{id:string}){
                   {input("taxOffice","Vergi Dairesi")}
                   {input("taxNumber","Vergi No")}
                 </div>
+                <div className="mt-3"><EdmTurmobLookup taxId={form.taxNumber.trim()} disabled={saving} onApply={v=>{setForm(old=>({...old,name:v.name||old.name,taxOffice:v.taxOffice||old.taxOffice,city:v.city||old.city,district:v.district||old.district,address:v.address||old.address}));setSaved(false);}}/></div>
                 <label className="mt-4 block">
                   <span className="mb-1.5 block text-xs font-bold text-slate-600">Adresi</span>
                   <textarea className={fieldClass+" min-h-24 resize-y"} maxLength={1000}
