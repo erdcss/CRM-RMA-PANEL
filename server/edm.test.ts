@@ -26,6 +26,10 @@ test("EDM validates attachment format and exact invoice identity",()=>{
   assert.equal(documentQuery({uuid:"bad",direction:"OUT",format:"PDF"}),null);
   assert.deepEqual(parseInvoiceDocument(documentResponse(pdfFixture),documentUuid,"PDF"),pdfFixture);
   assert.deepEqual(parseInvoiceDocument(documentResponse(xmlFixture),documentUuid,"XML"),xmlFixture);
+  assert.deepEqual(parseInvoiceDocument(documentResponse(pdfFixture,documentUuid.toUpperCase()),documentUuid,"PDF"),pdfFixture);
+  assert.equal(documentQuery({uuid:documentUuid.toUpperCase(),number:"TST2026000000001",archive:false,direction:"OUT",format:"PDF"})?.uuid,documentUuid.toUpperCase());
+  assert.throws(()=>parseInvoiceDocument(documentResponse(Buffer.alloc(0)),documentUuid,"PDF"),e=>(e as {documentReason?:string}).documentReason==="CONTENT_EMPTY");
+  assert.throws(()=>parseInvoiceDocument(documentResponse(Buffer.from([0x50,0x4b,3,4])),documentUuid,"PDF"),e=>(e as {documentReason?:string}).documentReason==="CONTENT_ZIP");
   assert.throws(()=>parseInvoiceDocument(documentResponse(pdfFixture,"00000000-0000-0000-0000-000000000000"),documentUuid,"PDF"));
   assert.throws(()=>parseInvoiceDocument(documentResponse(Buffer.from("<html>error</html>")),documentUuid,"PDF"));
   assert.throws(()=>parseInvoiceDocument(documentResponse(Buffer.from("<!DOCTYPE Invoice><Invoice/>")),documentUuid,"XML"));
@@ -78,10 +82,11 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     if(action==='"urn:edm:GetInvoice"'){
       calls.push("GetInvoice");
       if(body.includes('<HEADER_ONLY xmlns="">N</HEADER_ONLY>')){
-        assert.ok(body.includes("<UUID>"+documentUuid+"</UUID>"));
+        assert.ok(body.includes("<ID>TST2026000000001</ID>")||body.includes("<UUID>"+documentUuid+"</UUID>"));
+        assert.ok(body.includes("<LIMIT>1</LIMIT>"));
         assert.ok(body.includes("<DIRECTION>OUT-EARCHIVE</DIRECTION>"));
         assert.ok(body.includes("<READ_INCLUDED>true</READ_INCLUDED>"));
-        assert.ok(body.includes("<ISARCHIVED>true</ISARCHIVED>"));
+        assert.ok(body.includes("<ISARCHIVED>false</ISARCHIVED>"));
         const pdf=body.includes('<INVOICE_CONTENT_TYPE xmlns="">PDF</INVOICE_CONTENT_TYPE>');
         return new Response(documentResponse(pdf?pdfFixture:xmlFixture));
       }
@@ -162,7 +167,7 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     const bad=await realFetch(base+"/api/admin/edm/invoices",options);
     assert.equal(bad.status,502);const badDetails=await bad.json();assert.ok(badDetails.error.includes("11014"));assert.ok(!JSON.stringify(badDetails).includes("private information"));
     base=await start();
-    const docOptions={method:"POST",headers:{...authorized,"Content-Type":"application/json"},body:JSON.stringify({uuid:documentUuid,direction:"OUT-EARCHIVE",format:"PDF"})};
+    const docOptions={method:"POST",headers:{...authorized,"Content-Type":"application/json"},body:JSON.stringify({uuid:documentUuid,number:"TST2026000000001",archive:false,direction:"OUT-EARCHIVE",format:"PDF"})};
     assert.equal((await realFetch(base+"/api/admin/edm/document",{...docOptions,headers:{"Content-Type":"application/json"}})).status,403);
     assert.equal((await realFetch(base+"/api/admin/edm/document",{...docOptions,body:JSON.stringify({uuid:documentUuid,direction:"OUT-EARCHIVE",format:"HTML"})})).status,400);
     const pdf=await realFetch(base+"/api/admin/edm/document",docOptions);
@@ -170,7 +175,7 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     assert.ok(pdf.headers.get("content-disposition")?.includes("attachment"));
     assert.deepEqual(Buffer.from(await pdf.arrayBuffer()),pdfFixture);
     base=await start();
-    const xml=await realFetch(base+"/api/admin/edm/document",{...docOptions,body:JSON.stringify({uuid:documentUuid,direction:"OUT-EARCHIVE",format:"XML"})});
+    const xml=await realFetch(base+"/api/admin/edm/document",{...docOptions,body:JSON.stringify({uuid:documentUuid,archive:false,direction:"OUT-EARCHIVE",format:"XML"})});
     assert.equal(xml.status,200);assert.deepEqual(Buffer.from(await xml.arrayBuffer()),xmlFixture);
     delete process.env.EDM_TEST_PASSWORD;
     base=await start();
