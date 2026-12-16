@@ -18,8 +18,8 @@ export function EdmOfficialDraft({mode,configured}:{mode:"test"|"production";con
   const [lines,setLines]=useState([{...emptyLine}]);
   const [note,setNote]=useState("");
   const [requestId,setRequestId]=useState(()=>crypto.randomUUID());
-  const drafts=useQuery<{rows:{id:string;recipient:string;profile:string;total_minor:string;created_at:string}[]}>({queryKey:["/api/admin/edm/drafts"],queryFn:()=>request("/api/admin/edm/drafts"),retry:false});
-  const save=useMutation({mutationFn:()=>request("/api/admin/edm/drafts",{requestId,recipient,profile,note,lines:lines.map(l=>({name:l.name,quantity:Number(l.quantity),unitMinor:Math.round(Number(l.price)*100),vat:Number(l.vat)}))}),onSuccess:()=>{void drafts.refetch();setRequestId(crypto.randomUUID());setRecipient({...emptyRecipient});setLines([{...emptyLine}]);setNote("");}});
+  const drafts=useQuery<{rows:{id:string;recipient:string;profile:string;total_minor:string;created_at:string}[]}>({queryKey:["/api/admin/edm/drafts",mode],queryFn:()=>request("/api/admin/edm/drafts"),retry:false});
+  const save=useMutation({mutationFn:()=>request("/api/admin/edm/drafts",{requestId,mode,recipient,profile,note,lines:lines.map(l=>({name:l.name,quantity:Number(l.quantity),unitMinor:Math.round(Number(l.price)*100),vat:Number(l.vat)}))}),onSuccess:()=>{void drafts.refetch();setRequestId(crypto.randomUUID());setRecipient({...emptyRecipient});setLines([{...emptyLine}]);setNote("");}});
   const net=lines.reduce((s,l)=>s+(Number(l.quantity)||0)*Math.round((Number(l.price)||0)*100),0);
   const tax=lines.reduce((s,l)=>s+Math.round((Number(l.quantity)||0)*Math.round((Number(l.price)||0)*100)*(Number(l.vat)||0)/100),0);
   const updateLine=(i:number,key:keyof typeof emptyLine,v:string)=>setLines(old=>old.map((l,j)=>i===j?{...l,[key]:v}:l));
@@ -35,7 +35,7 @@ export function EdmOfficialDraft({mode,configured}:{mode:"test"|"production";con
   <Button type="submit" disabled={save.isPending}>{save.isPending?"Kaydediliyor...":"Fatura taslağını kaydet"}</Button>
   </fieldset></form>
   {save.isError&&<p role="alert" className="text-destructive text-sm">{save.error.message}</p>}{save.isSuccess&&<p role="status" className="text-sm">Taslak kaydedildi. Resmi belge gönderilmedi.</p>}
-  <h3 className="font-semibold">Kaydedilen yerel taslaklar (son 100)</h3>
+  <h3 className="font-semibold">Kaydedilen yerel taslaklar (son 100) — {mode==="test"?"TEST":"CANLI"}</h3>
   {drafts.isError&&<p className="text-destructive text-sm">{drafts.error.message}</p>}
   <div className="overflow-auto"><table className="w-full text-left text-sm"><thead><tr>{["Alıcı","Senaryo","Tutar","Durum","Tarih"].map(h=><th className="p-2" key={h}>{h}</th>)}</tr></thead><tbody>{drafts.data?.rows.map(r=><tr key={r.id} className="border-t"><td className="p-2">{r.recipient}</td><td className="p-2">{r.profile}</td><td className="p-2">{money(Number(r.total_minor))}</td><td className="p-2">Yerel taslak</td><td className="p-2">{new Date(r.created_at).toLocaleString("tr-TR")}</td></tr>)}</tbody></table></div>
   </CardContent></Card>;
