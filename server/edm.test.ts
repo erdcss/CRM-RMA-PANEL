@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {draftSchema} from "./edm-official-drafts";
+import {draftSchema,orderDraftSource,netUnitFromGross} from "./edm-official-drafts";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import { registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders, documentQuery, parseInvoiceDocument } from "./edm";
@@ -214,4 +214,18 @@ test("Official invoice preparation validates input and separates environments",(
  assert.equal(draftSchema.safeParse({...draft,mode:"unknown"}).success,false);
  assert.equal(draftSchema.safeParse({...draft,lines:[{...draft.lines[0],quantity:-1}]}).success,false);
  assert.equal(draftSchema.safeParse({...draft,lines:[{...draft.lines[0],unitMinor:1.5}]}).success,false);
+});
+
+test("B2B order billing preserves gross cents and refuses unresolved financial differences",()=>{
+  const row={order_number:"B2B-TEST",payment_status:"SUCCESS",status:"processing",total_amount:"120.00",billing_details:{taxNumber:"1234567890",companyName:"Test",city:"İstanbul",district:"Fatih",addressLine:"Test adresi"},items:[{name:"Test ürün",quantity:2,total:"120.00"}]};
+  const source=orderDraftSource(row);
+  assert.deepEqual(source.reasons,[]);assert.equal(source.totalMinor,12000);assert.equal(source.lines[0].quantity,2);
+  assert.equal(netUnitFromGross(12000,2,20),5000);
+  assert.equal(netUnitFromGross(12000,2,0),null);
+  assert.equal(netUnitFromGross(12001,2,20),null);
+  assert.ok(orderDraftSource({...row,total_amount:"115.20"}).reasons.length);
+  assert.ok(orderDraftSource({...row,payment_status:"pending"}).reasons.length);
+  assert.ok(orderDraftSource({...row,status:"cancelled"}).reasons.length);
+  assert.ok(orderDraftSource({...row,items:[{...row.items[0],supplierId:42}]}).reasons.length);
+  assert.ok(orderDraftSource({...row,billing_details:{...row.billing_details,taxNumber:"123456789012"}}).reasons.length);
 });
