@@ -5,9 +5,9 @@ import { randomUUID } from "node:crypto";
 const mode=()=>process.env.EDM_MODE==="production"?"production" as const:"test" as const;
 const endpoint=(environment=mode())=>environment==="production"?"https://portal2.edmbilisim.com.tr/EFaturaEDM/EFaturaEDM.svc":"https://test.edmbilisim.com.tr/EFaturaEDM21ea/EFaturaEDM.svc";
 const requiredOperations = ["Login", "CheckCounter", "Logout"] as const;
-const operations = [...requiredOperations, "GetInvoice", "CheckUser", "GetTurmob"] as const;
+const operations = [...requiredOperations, "GetInvoice", "CheckUser", "GetTurmob", "SendInvoice"] as const;
 type Operation = typeof operations[number];
-type Actions = Record<typeof requiredOperations[number], string> & {GetInvoice?: string;CheckUser?:string;GetTurmob?:string};
+type Actions = Record<typeof requiredOperations[number], string> & {GetInvoice?: string;CheckUser?:string;GetTurmob?:string;SendInvoice?:string};
 type Contract = { actions: Actions; source: "wsdl" | "configured" | "default" };
 type Diagnostic = "TIMEOUT" | "DNS" | "TLS" | "NETWORK" | "HTTP_AUTH" | "HTTP_ERROR" | "SOAP_ACTION" | "SOAP_FAULT" | "SOAP_FORMAT" | "EDM_REJECTED" | "NO_SESSION" | "UNKNOWN";
 class EdmError extends Error {
@@ -53,7 +53,7 @@ export function readSoap11Actions(xml: string): Actions | null {
 function fallbackContract(environment=mode()): Contract {
   const configured = environment==="production"?process.env.EDM_PROD_SOAP_ACTION_PREFIX:process.env.EDM_TEST_SOAP_ACTION_PREFIX;
   const prefix = configured || "http://tempuri.org/EFaturaEDMPort/";
-  return { actions: {Login: prefix+"Login", CheckCounter: prefix+"CheckCounter", Logout: prefix+"Logout", GetInvoice: prefix+"GetInvoice",CheckUser:prefix+"CheckUser",GetTurmob:prefix+"GetTurmob"}, source: configured ? "configured" : "default" };
+  return { actions: {Login: prefix+"Login", CheckCounter: prefix+"CheckCounter", Logout: prefix+"Logout", GetInvoice: prefix+"GetInvoice",CheckUser:prefix+"CheckUser",GetTurmob:prefix+"GetTurmob",SendInvoice:prefix+"SendInvoice"}, source: configured ? "configured" : "default" };
 }
 async function resolveContract(environment=mode()): Promise<Contract> {
   const fallback = fallbackContract(environment);
@@ -199,6 +199,37 @@ function contentKind(bytes:Buffer){
   if(/^<!doctype html|^<html\b/i.test(prefix))return "CONTENT_HTML";
   if(prefix.startsWith("<"))return "CONTENT_XML";
   return "CONTENT_UNKNOWN";
+}
+// Deliberately isolated from read-only endpoints. The caller must persist a
+// one-time ETTN/attempt BEFORE invoking this function. Never retry SendInvoice.
+export async function sendProductionB2BInvoice(input:ReturnType<typeof import("./edm-b2b-ubl").buildB2BInvoiceUbl>,receiverAlias:string){
+ if(mode()!=="production"||process.env.EDM_B2B_SEND_ENABLED!=="true")throw Error("Canlı fatura gönderimi etkin değil.");
+ const {username,password}=getCredentials("production");
+ if(!username||!password)throw Error("Canlı EDM bilgileri eksik.");
+ let session:string|undefined,contract=fallbackContract("production"),operation:Operation="Login";
+ try{
+  contract=await resolveContract("production");
+  if(contract.source==="default")throw new EdmError("SOAP_ACTION","SendInvoice");
+  session=value(await call(contract,"Login","0",'<USER_NAME xmlns="">'+escapeXml(username)+'</USER_NAME><PASSWORD xmlns="">'+escapeXml(password)+'</PASSWORD>',"production"),"SESSION_ID");
+  if(!session||session==="0")throw new EdmError("NO_SESSION","Login");
+  operation="CheckUser";
+  const result=await call(contract,"CheckUser",session,'<USER xmlns=""><IDENTIFIER>'+input.recipient.taxId+'</IDENTIFIER></USER>',"production");
+  const users=Array.from(result.matchAll(/<((?:[\w.-]+:)?)USER(?:\s[^>]*)?>([\s\S]*?)<\/\1USER\s*>/g)).map(m=>({taxId:value(m[2],"IDENTIFIER")||"",alias:decodeXml(value(m[2],"ALIAS")||""),unit:value(m[2],"UNIT")||"",removed:value(m[2],"ALIAS_REMOVAL_TIME")||""}));
+  if(users.length>200||users.some(u=>u.taxId!==input.recipient.taxId))throw new EdmError("SOAP_FORMAT","CheckUser");
+  const pk=[...new Set(users.filter(u=>u.unit==="PK"&&u.alias&&!u.removed).map(u=>u.alias))];
+  const archive=input.profile==="EARSIVFATURA";
+  const to=archive?"":receiverAlias|| (pk.length===1?pk[0]:"");
+  if(archive&&pk.length||!archive&&(!to||!pk.includes(to)))throw Error("Alıcı e-Fatura mükellefiyeti veya posta kutusu belge senaryosuyla eşleşmiyor.");
+  operation="SendInvoice";
+  const fields='<INVOICE UUID="'+input.uuid+'" TRXID="0" xmlns=""><HEADER><SENDER>'+input.issuer.party.taxId+'</SENDER><RECEIVER>'+input.recipient.taxId+'</RECEIVER><FROM>'+escapeXml(input.issuer.alias)+'</FROM><TO>'+escapeXml(to)+'</TO><INTERNETSALES>'+archive+'</INTERNETSALES><EARCHIVE>'+archive+'</EARCHIVE>'+input.internetHeader+'</HEADER><CONTENT>'+Buffer.from(input.xml,"utf8").toString("base64")+'</CONTENT></INVOICE>';
+  const sent=await call(contract,"SendInvoice",session,fields,"production");
+  const rows=Array.from(sent.matchAll(/<((?:[\w.-]+:)?)INVOICE\b([^>]*?)>([\s\S]*?)<\/\1INVOICE\s*>/g));
+  if(value(sent,"RETURN_CODE")!=="0"||rows.length!==1||attr(rows[0][2],"UUID")?.toLowerCase()!==input.uuid.toLowerCase())throw new EdmError("SOAP_FORMAT","SendInvoice");
+  const number=attr(rows[0][2],"ID")||"";
+  if(!/^[A-Z0-9]{16}$/i.test(number)||number==="ABC2009123456789")throw new EdmError("SOAP_FORMAT","SendInvoice");
+  return {uuid:input.uuid,number,status:decodeXml(value(rows[0][3],"STATUS")||"")};
+ }catch(e){throw Error(diagnostic(e,operation,contract.source).error);}
+ finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","production");}catch{}}}
 }
 // Read an exact outgoing EDM invoice within a fresh live session. No invoice
 // creation, sending, marking, or archive changes occur in this helper.
