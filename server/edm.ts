@@ -203,6 +203,10 @@ function contentKind(bytes:Buffer){
 // Deliberately isolated from read-only endpoints. The caller must persist a
 // one-time ETTN/attempt BEFORE invoking this function. Never retry SendInvoice.
 export class EdmB2BPreflightError extends Error {}
+// Only sanitized provider diagnostics, never the SOAP payload or credentials.
+export class EdmB2BProviderError extends Error {
+ constructor(message:string,readonly code:Diagnostic,readonly providerCode?:string){super(message);}
+}
 export async function sendProductionB2BInvoice(input:ReturnType<typeof import("./edm-b2b-ubl").buildB2BInvoiceUbl>,receiverAlias:string){
  if(mode()!=="production"||process.env.EDM_B2B_SEND_ENABLED!=="true")throw Error("Canlı fatura gönderimi etkin değil.");
  const {username,password}=getCredentials("production");
@@ -236,7 +240,7 @@ export async function sendProductionB2BInvoice(input:ReturnType<typeof import(".
   if(e instanceof EdmB2BPreflightError&&operation!=="SendInvoice")throw e;
   const message=e instanceof EdmError?diagnostic(e,operation,contract.source).error:operation==="CheckUser"?"Alıcı mükellefiyeti veya posta kutusu seçilen senaryoyla eşleşmiyor.":diagnostic(e,operation,contract.source).error;
   if(operation!=="SendInvoice")throw new EdmB2BPreflightError(message);
-  throw Error(message);
+  throw new EdmB2BProviderError(message,e instanceof EdmError?e.code:"UNKNOWN",e instanceof EdmError?e.providerCode:undefined);
  }
  finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","production");}catch{}}}
 }
@@ -265,7 +269,7 @@ export async function fetchProductionEdmDocument(uuid:string,archive:boolean,for
     const bytes=parseInvoiceDocument(result,uuid,format);
     if(!/^[A-Z0-9]{16}$/i.test(number)||!status||!receiver||!sender||!profile)throw new EdmError("SOAP_FORMAT","GetInvoice");
     return {uuid:uuid.toLowerCase(),number,status,receiver,sender,profile,bytes};
-  }catch(e){throw Error(diagnostic(e,operation,contract.source).error);}
+  }catch(e){const safe=diagnostic(e,operation,contract.source);throw new EdmB2BProviderError(safe.error,safe.code,e instanceof EdmError?e.providerCode:undefined);}
   finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","production");}catch{}}}
 }
 export function parseInvoiceDocument(xml:string,uuid:string,format:DocumentFormat){
