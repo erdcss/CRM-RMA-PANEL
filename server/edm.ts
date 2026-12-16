@@ -242,7 +242,14 @@ export async function sendProductionB2BInvoice(input:ReturnType<typeof import(".
   const draftRows=Array.from(draftResponse.matchAll(/<((?:[\w.-]+:)?)INVOICE\b([^>]*?)>([\s\S]*?)<\/\1INVOICE\s*>/g));
   if(draftRows.length!==1||attr(draftRows[0][2],"UUID")?.toLowerCase()!==input.uuid.toLowerCase())throw new EdmError("SOAP_FORMAT",operation,undefined,undefined,"LOADED_DRAFT_NOT_FOUND");
   const draftHeader=draftRows[0][3].match(/<((?:[\w.-]+:)?)HEADER(?:\s[^>]*)?>([\s\S]*?)<\/\1HEADER\s*>/)?.[2]||"";
-  if(value(draftHeader,"STATUS")!=="LOAD - SUCCEED"||value(draftHeader,"SENDER")!==input.issuer.party.taxId||value(draftHeader,"RECEIVER")!==input.recipient.taxId||value(draftHeader,"PROFILEID")!==input.profile)throw new EdmError("SOAP_FORMAT",operation,undefined,undefined,"LOADED_DRAFT_NOT_VERIFIED");
+  const decimalMinor=(raw:string|undefined)=>{
+    if(!raw||!/^\d{1,12}(?:\.\d{1,2}0{0,6})?$/.test(raw))return null;
+    const [whole,fraction=""]=raw.split(".");return Number(whole)*100+Number(fraction.padEnd(2,"0").slice(0,2));
+  };
+  const expectedAmount=decimalMinor(value(input.xml,"PayableAmount"));
+  const actualAmount=decimalMinor(value(draftHeader,"PAYABLE_AMOUNT"));
+  const currencyTag=draftHeader.match(/<(?:[\w.-]+:)?PAYABLE_AMOUNT\b([^>]*)>/)?.[1]||"";
+  if(value(draftHeader,"STATUS")!=="LOAD - SUCCEED"||value(draftHeader,"SENDER")!==input.issuer.party.taxId||value(draftHeader,"RECEIVER")!==input.recipient.taxId||value(draftHeader,"PROFILEID")!==input.profile||expectedAmount===null||actualAmount!==expectedAmount||attr(currencyTag,"currencyID")!=="TRY")throw new EdmError("SOAP_FORMAT",operation,undefined,undefined,"LOADED_DRAFT_NOT_VERIFIED");
   // Phase 3: send the verified UUID with no UBL content, as required by EDM.
   operation="SendInvoice";
   const sent=await call(contract,operation,session,'<INVOICE UUID="'+input.uuid+'" TRXID="0" xmlns="">'+headerFields+'</INVOICE>',"production");
