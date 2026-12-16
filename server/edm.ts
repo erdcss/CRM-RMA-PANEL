@@ -5,9 +5,9 @@ import { randomUUID } from "node:crypto";
 const mode=()=>process.env.EDM_MODE==="production"?"production" as const:"test" as const;
 const endpoint=()=>mode()==="production"?"https://portal2.edmbilisim.com.tr/EFaturaEDM/EFaturaEDM.svc":"https://test.edmbilisim.com.tr/EFaturaEDM21ea/EFaturaEDM.svc";
 const requiredOperations = ["Login", "CheckCounter", "Logout"] as const;
-const operations = [...requiredOperations, "GetInvoice"] as const;
+const operations = [...requiredOperations, "GetInvoice", "CheckUser"] as const;
 type Operation = typeof operations[number];
-type Actions = Record<typeof requiredOperations[number], string> & {GetInvoice?: string};
+type Actions = Record<typeof requiredOperations[number], string> & {GetInvoice?: string;CheckUser?:string};
 type Contract = { actions: Actions; source: "wsdl" | "configured" | "default" };
 type Diagnostic = "TIMEOUT" | "DNS" | "TLS" | "NETWORK" | "HTTP_AUTH" | "HTTP_ERROR" | "SOAP_ACTION" | "SOAP_FAULT" | "SOAP_FORMAT" | "EDM_REJECTED" | "NO_SESSION" | "UNKNOWN";
 class EdmError extends Error {
@@ -53,7 +53,7 @@ export function readSoap11Actions(xml: string): Actions | null {
 function fallbackContract(): Contract {
   const configured = mode()==="production"?process.env.EDM_PROD_SOAP_ACTION_PREFIX:process.env.EDM_TEST_SOAP_ACTION_PREFIX;
   const prefix = configured || "http://tempuri.org/EFaturaEDMPort/";
-  return { actions: {Login: prefix+"Login", CheckCounter: prefix+"CheckCounter", Logout: prefix+"Logout", GetInvoice: prefix+"GetInvoice"}, source: configured ? "configured" : "default" };
+  return { actions: {Login: prefix+"Login", CheckCounter: prefix+"CheckCounter", Logout: prefix+"Logout", GetInvoice: prefix+"GetInvoice",CheckUser:prefix+"CheckUser"}, source: configured ? "configured" : "default" };
 }
 async function resolveContract(): Promise<Contract> {
   const fallback = fallbackContract();
@@ -227,9 +227,33 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
     const { username, password } = getCredentials();
     res.set("Cache-Control", "no-store").json({ configured: Boolean(username && password), mode: mode(), sendingEnabled: false });
   });
+  app.post("/api/admin/edm/check-user",requireAdmin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    if(req.body?.expectedMode!==mode())return res.status(409).json({error:"EDM ortamı değişti. Sayfayı yenileyin."});
+    const taxId=req.body?.taxId;
+    if(typeof taxId!=="string"||!/^(?:\d{10}|\d{11})$/.test(taxId))return res.status(400).json({error:"10 haneli VKN veya 11 haneli TCKN girin."});
+    const {username,password}=getCredentials();
+    if(!username||!password)return res.status(409).json({error:"EDM erişim bilgileri eksik."});
+    if(busy||Date.now()-lastAttempt<5000)return res.status(429).json({error:"EDM sorgusu devam ediyor veya çok sık denendi."});
+    busy=true;lastAttempt=Date.now();
+    let session:string|undefined,contract=fallbackContract(),operation:Operation="Login";
+    try{
+      contract=await resolveContract();
+      const login=await call(contract,"Login","0",'<USER_NAME xmlns="">'+escapeXml(username)+'</USER_NAME><PASSWORD xmlns="">'+escapeXml(password)+'</PASSWORD>');
+      session=value(login,"SESSION_ID");
+      if(!session||session==="0")throw new EdmError("NO_SESSION","Login");
+      operation="CheckUser";
+      const result=await call(contract,"CheckUser",session,'<USER xmlns=""><IDENTIFIER>'+taxId+'</IDENTIFIER></USER>');
+      const users=Array.from(result.matchAll(/<((?:[\w.-]+:)?)USER(?:\s[^>]*)?>([\s\S]*?)<\/\1USER\s*>/g)).map(m=>({taxId:value(m[2],"IDENTIFIER")||"",alias:decodeXml(value(m[2],"ALIAS")||""),title:decodeXml(value(m[2],"TITLE")||""),unit:value(m[2],"UNIT")||"",removed:value(m[2],"ALIAS_REMOVAL_TIME")||""}));
+      if(users.some(u=>u.taxId!==taxId)||users.length>200)throw new EdmError("SOAP_FORMAT","CheckUser");
+      const mailboxes=users.filter(u=>u.unit==="PK"&&u.alias&&!u.removed).map(({alias,title})=>({alias,title}));
+      return res.json({mode:mode(),taxId,mailboxes,checkedAt:new Date().toISOString()});
+    }catch(error){const details=diagnostic(error,operation,contract.source);console.warn("[EDM check user]",details.code,details.operation);return res.status(502).json(details);}
+    finally{if(session&&session!=="0"){try{await call(contract,"Logout",session);}catch{/* No raw errors. */}}busy=false;}
+  });
   app.post("/api/admin/edm/invoices",requireAdmin,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
-    if(mode()==="production"&&req.body?.expectedMode!=="production")return res.status(409).json({error:"Canlı EDM ortamı seçildi. Sayfayı yenileyin."});
+    if((mode()==="production"||req.body?.expectedMode!==undefined)&&req.body?.expectedMode!==mode())return res.status(409).json({error:"Canlı EDM ortamı seçildi. Sayfayı yenileyin."});
     const query=invoiceSearch(req.body);
     if(!query)return res.status(400).json({error:"Geçerli yön ve en fazla 31 günlük tarih aralığı seçin."});
     const {username,password}=getCredentials();
@@ -264,7 +288,7 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
   app.post("/api/admin/edm/document",requireAdmin,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
     res.set("X-Content-Type-Options","nosniff");
-    if(mode()==="production"&&req.body?.expectedMode!=="production")return res.status(409).json({error:"Canlı EDM ortamı seçildi. Sayfayı yenileyin."});
+    if((mode()==="production"||req.body?.expectedMode!==undefined)&&req.body?.expectedMode!==mode())return res.status(409).json({error:"Canlı EDM ortamı seçildi. Sayfayı yenileyin."});
     const q=documentQuery(req.body);
     if(!q)return res.status(400).json({error:"Geçerli ETTN, belge yönü ve PDF/XML biçimi seçin."});
     const {username,password}=getCredentials();
@@ -304,7 +328,7 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
   });
   app.post("/api/admin/edm/test", requireAdmin, async (req, res) => {
     res.set("Cache-Control", "no-store");
-    if(mode()==="production"&&req.body?.expectedMode!=="production")return res.status(409).json({error:"Canlı EDM ortamı seçildi. Sayfayı yenileyin."});
+    if((mode()==="production"||req.body?.expectedMode!==undefined)&&req.body?.expectedMode!==mode())return res.status(409).json({error:"Canlı EDM ortamı seçildi. Sayfayı yenileyin."});
     const { username, password } = getCredentials();
     if (!username || !password) return res.status(409).json({ error: "Railway üzerinde seçili EDM ortamının bilgileri tanımlanmadı." });
     if (busy || Date.now() - lastAttempt < 5000) return res.status(429).json({ error: "Bir bağlantı testi zaten devam ediyor veya çok sık denendi." });
