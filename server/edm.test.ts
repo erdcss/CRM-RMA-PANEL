@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {draftSchema,orderDraftSource,netUnitFromGross} from "./edm-official-drafts";
+import {draftSchema,orderDraftSource,netUnitFromGross,paid,paidOrderSql} from "./edm-official-drafts";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import { registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders, documentQuery, parseInvoiceDocument } from "./edm";
@@ -225,6 +225,11 @@ test("B2B order billing preserves gross cents and refuses unresolved financial d
   assert.equal(netUnitFromGross(12001,2,20),null);
   assert.ok(orderDraftSource({...row,total_amount:"115.20"}).reasons.length);
   assert.ok(orderDraftSource({...row,payment_status:"pending"}).reasons.length);
+  assert.equal(paid({...row,payment_status:"bank_confirmed"}),true);
+  for(const status of ["initialized","initializing","pending","customer_reported_paid","FAILURE",null])assert.equal(paid({...row,payment_status:status}),false);
+  for(const status of ["cancelled","refund_pending","returned","payment_failed"])assert.equal(paid({...row,status}),false);
+  assert.match(paidOrderSql,/payment_status IN \('SUCCESS','bank_confirmed'\)/);
+  assert.match(paidOrderSql,/!~\*/);
   assert.ok(orderDraftSource({...row,status:"cancelled"}).reasons.length);
   assert.ok(orderDraftSource({...row,items:[{...row.items[0],supplierId:42}]}).reasons.length);
   assert.ok(orderDraftSource({...row,billing_details:{...row.billing_details,taxNumber:"123456789012"}}).reasons.length);
