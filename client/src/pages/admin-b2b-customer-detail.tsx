@@ -204,6 +204,26 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
   const [emailDraft,setEmailDraft]=useState("");
   const [emailConfirm,setEmailConfirm]=useState(false);
   const [rejectOpen,setRejectOpen]=useState(false);
+  const [edmOpen,setEdmOpen]=useState(false);
+  const [review,setReview]=useState({taxNumber:"",taxOffice:"",companyName:"",city:"",district:"",addressLine:"",saveCompany:false,saveAddress:false,confirmed:false});
+  const edmLookup=useMutation({mutationFn:async(taxId:string)=>{
+    const status=await get<{mode:string;configured:boolean}>("/api/admin/edm/status");
+    if(status.mode!=="production"||!status.configured)throw new Error("Canlı EDM hesabı etkin değil.");
+    const r=await apiRequest("POST","/api/admin/edm/check-user",{taxId,expectedMode:"production"});
+    const result=await r.json() as {mode:string;taxId:string;mailboxes:{title:string;alias:string}[]};
+    if(result.mode!=="production"||result.taxId!==taxId||!Array.isArray(result.mailboxes))throw Error("EDM yanıtı doğrulanamadı.");
+    return result;
+  }});
+  const [reviewSaved,setReviewSaved]=useState(false);
+  const reviewApproval=useMutation({mutationFn:async()=>{
+    setReviewSaved(false);
+    await apiRequest("PATCH",`/api/admin/b2b-customer-center/${encodeURIComponent(id)}/tax-review`,review);
+    setReviewSaved(true);
+    await apiRequest("POST",`/api/admin/b2b-applications/${encodeURIComponent(id)}/approve`);
+  },onSuccess:async()=>{
+    setEdmOpen(false);toast({title:"Firma onaylandı",description:"Manuel vergi teyidi kaydedildi. Hesap onaylandı ve mevcut bildirim akışı çalıştırıldı."});
+    await Promise.all([queryClient.invalidateQueries({queryKey:["/api/admin/b2b-applications"]}),queryClient.invalidateQueries({queryKey:["/api/admin/b2b-customers"]}),queryClient.invalidateQueries({queryKey:["/api/admin/b2b-customer-center",id]})]);void refetch();
+  },onError:()=>{void refetch();}});
   const [rejectionReason,setRejectionReason]=useState("");
   const {data, isLoading,isError,error,refetch}=useQuery<Overview>({
     queryKey:["/api/admin/b2b-customer-center",id],
@@ -460,6 +480,33 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
         </p>
       </section>:null}
 
+      <Dialog open={edmOpen} onOpenChange={open=>{if(!reviewApproval.isPending)setEdmOpen(open);}}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>EDM vergi sorgulaması ve başvuru onayı</DialogTitle><DialogDescription>EDM kaydını başvuruyla karşılaştırın. Vergi dairesi ve açık adres EDM CheckUser servisi tarafından sağlanmaz; vergi levhası veya güvenilir belgeyle manuel teyit edilmelidir.</DialogDescription></DialogHeader>
+          <div className="space-y-3">
+            <div className="rounded-lg border p-3 text-sm space-y-1"><strong>Başvuru: {customer.companyName}</strong><p>VKN / TCKN: {review.taxNumber}</p>
+              {edmLookup.isPending&&<p>Canlı EDM sorgulanıyor…</p>}
+              {edmLookup.isError&&<p role="alert" className="text-destructive">{edmLookup.error.message} — Bu sonuç vergi numarasının geçersiz olduğunu göstermez.</p>}
+              {edmLookup.data&&<><p>{edmLookup.data.mailboxes.length?"e-Fatura posta kutusu bulundu":"Aktif posta kutusu dönmedi. Mükellefiyet ve e-Arşiv uygunluğu ayrıca kontrol edilmeli."}</p>{edmLookup.data.mailboxes.map((m,i)=><div key={i} className="rounded border p-2"><p className="font-semibold">{m.title||"Unvan yok"}</p><p className="break-all text-xs">{m.alias}</p>{m.title&&<Button type="button" size="sm" variant="outline" disabled={reviewApproval.isPending} onClick={()=>setReview(old=>({...old,companyName:m.title,saveCompany:true,confirmed:false}))}>Bu unvanı seç</Button>}</div>)}</>}
+              <Button type="button" size="sm" variant="outline" disabled={edmLookup.isPending||reviewApproval.isPending} onClick={()=>edmLookup.mutate(review.taxNumber)}>EDM sorgusunu yenile</Button>
+            </div>
+            <fieldset disabled={reviewApproval.isPending} className="space-y-3">
+              <label className="block text-sm">Firma unvanı<Input value={review.companyName} maxLength={240} onChange={e=>setReview(old=>({...old,companyName:e.target.value,confirmed:false}))}/></label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={review.saveCompany} onChange={e=>setReview(old=>({...old,saveCompany:e.target.checked,confirmed:false}))}/> Seçilen unvanı müşteri hesabına kaydet</label>
+              <label className="block text-sm">Vergi dairesi (manuel teyit)<Input value={review.taxOffice} maxLength={180} onChange={e=>setReview(old=>({...old,taxOffice:e.target.value,confirmed:false}))}/></label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={review.saveAddress} onChange={e=>setReview(old=>({...old,saveAddress:e.target.checked,confirmed:false}))}/> Teyit edilen vergi adresini hesaba ekle</label>
+              {review.saveAddress&&<div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">İl<Input value={review.city} maxLength={100} onChange={e=>setReview(old=>({...old,city:e.target.value,confirmed:false}))}/></label><label className="text-sm">İlçe<Input value={review.district} maxLength={100} onChange={e=>setReview(old=>({...old,district:e.target.value,confirmed:false}))}/></label><label className="sm:col-span-2 text-sm">Açık adres<Textarea value={review.addressLine} maxLength={700} onChange={e=>setReview(old=>({...old,addressLine:e.target.value,confirmed:false}))}/></label></div>}
+              <label className="flex items-start gap-2 rounded-lg border p-3 text-sm"><input type="checkbox" checked={review.confirmed} onChange={e=>setReview(old=>({...old,confirmed:e.target.checked}))}/> Vergi bilgilerini güvenilir belgeyle manuel kontrol ettim ve bu firmanın başvurusunu onaylamak istiyorum.</label>
+            </fieldset>
+            {reviewApproval.isError&&<p role="alert" className="text-sm text-destructive">{reviewSaved?"Vergi bilgileri kaydedildi ancak hesap onayı tamamlanmadı. ":""}{reviewApproval.error.message}</p>}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" disabled={reviewApproval.isPending} onClick={()=>setEdmOpen(false)}>Vazgeç</Button>
+            <Button type="button" variant="destructive" disabled={reviewApproval.isPending||action.isPending||customer.applicationStatus!=="pending"} onClick={()=>{setEdmOpen(false);setRejectOpen(true);}}>Reddet</Button>
+            <Button type="button" disabled={edmLookup.isPending||reviewApproval.isPending||action.isPending||customer.applicationStatus!=="pending"||!review.confirmed||review.taxOffice.trim().length<2||(review.saveCompany&&review.companyName.trim().length<2)||(review.saveAddress&&(!review.city.trim()||!review.district.trim()||review.addressLine.trim().length<5))} onClick={()=>reviewApproval.mutate()}>{reviewApproval.isPending?"İşleniyor…":"Hesabı doğrula ve onayla"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={rejectOpen} onOpenChange={open=>{if(!action.isPending)setRejectOpen(open);}}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
@@ -538,7 +585,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
               <div className="min-w-0 rounded-xl border bg-muted/15 p-3"><div className="mb-1 text-xs text-muted-foreground">Cep telefonu</div>{phoneEditing?<div className="space-y-2"><Input type="tel" value={phoneDraft} onChange={e=>setPhoneDraft(e.target.value)} placeholder="+90 5XX XXX XX XX"/><p className="text-xs text-muted-foreground">Numara değişirse eski pazarlama izni yeni numaraya aktarılmaz.</p><div className="flex gap-2"><Button size="sm" disabled={phoneUpdate.isPending} onClick={()=>phoneUpdate.mutate()}>Kaydet</Button><Button size="sm" variant="outline" disabled={phoneUpdate.isPending} onClick={()=>setPhoneEditing(false)}>Vazgeç</Button></div></div>:<div className="flex flex-wrap items-center justify-between gap-2"><strong className="min-w-0 flex-1 break-words text-sm">{customer.phone||"—"}</strong><div className="flex shrink-0 items-center gap-1.5"><FieldCopy label="Cep telefonu" value={customer.phone}/><Button type="button" size="sm" variant="outline" onClick={()=>{setPhoneDraft(customer.phone||"");setPhoneEditing(true);}}>Düzenle</Button></div></div>}</div>
               <Field label="Kullanıcı adı" value={customer.username}/>
               <Field label="Firma kategorisi" value={customer.companyCategory}/>
-              <Field label="Vergi numarası" value={customer.taxNumber}/>
+              <div className="min-w-0 rounded-xl border bg-muted/15 p-3"><div className="mb-1 text-xs text-muted-foreground">Vergi numarası</div><div className="flex flex-wrap items-center gap-2"><strong className="min-w-0 flex-1 break-words text-sm">{fieldText(customer.taxNumber)}</strong><FieldCopy label="Vergi numarası" value={customer.taxNumber}/>{customer.applicationStatus==="pending"&&<Button size="sm" type="button" disabled={!/^\d{10,11}$/.test(customer.taxNumber||"")||action.isPending||reviewApproval.isPending} onClick={()=>{const taxNumber=customer.taxNumber||"";setReview({taxNumber,taxOffice:customer.taxOffice||"",companyName:customer.companyName||"",city:"",district:"",addressLine:"",saveCompany:false,saveAddress:false,confirmed:false});setReviewSaved(false);reviewApproval.reset();edmLookup.reset();setEdmOpen(true);edmLookup.mutate(taxNumber);}}><ShieldCheck className="mr-1 h-4 w-4"/>Doğrula</Button>}</div></div>
               <Field label="Vergi dairesi" value={customer.taxOffice}/>
               <Field label="Vergi doğrulaması" value={customer.taxVerified?"Doğrulandı":"Doğrulanmadı"}/>
               <Field label="Başvuru durumu" value={statusText(customer.applicationStatus)}/>
