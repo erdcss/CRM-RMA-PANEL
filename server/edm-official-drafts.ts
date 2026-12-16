@@ -2,6 +2,7 @@ import type {Express,RequestHandler} from "express";
 import type {Pool} from "pg";
 import {z} from "zod";
 import {randomUUID} from "node:crypto";
+import {INVOICE_DOCUMENT_SCHEMA_SQL} from "./b2b-order-reference-schema";
 
 const activeMode=()=>process.env.EDM_MODE==="production"?"production":"test";
 export const draftSchema=z.object({
@@ -12,11 +13,41 @@ export const draftSchema=z.object({
   lines:z.array(z.object({name:z.string().trim().min(1).max(200),quantity:z.number().int().min(1).max(100000),unitMinor:z.number().int().min(1).max(100000000),vat:z.union([z.literal(1),z.literal(10),z.literal(20)])})).min(1).max(100),
   note:z.string().trim().max(1000)
 });
+// Stored order amounts are gross (including VAT); never guess a tax rate or
+// silently discard discounts, shipping, installment differences or supplier splits.
+const orderIdPattern=/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const paid=(row:any)=>["SUCCESS","bank_confirmed"].includes(String(row.payment_status))&&!/cancel|iptal|refund|return|failed/i.test(String(row.status));
+const minor=(v:unknown)=>{const s=String(v??"");if(!/^\d{1,12}(?:\.\d{1,2})?$/.test(s))return -1;const [whole,fraction=""]=s.split(".");return Number(whole)*100+Number(fraction.padEnd(2,"0"));};
+const str=(v:unknown,max:number)=>typeof v==="string"?v.trim().slice(0,max):"";
+export function orderDraftSource(row:any){
+  const billing=row.billing_details&&typeof row.billing_details==="object"?row.billing_details:{};
+  const items=Array.isArray(row.items)?row.items:[];
+  const lines=items.map((l:any)=>({name:str(l?.name,200),quantity:Number(l?.quantity),grossMinor:minor(l?.total),supplier:!!l?.supplierId}));
+  const totalMinor=minor(row.total_amount);
+  const recipient={name:str(billing.companyName,200),taxId:str(billing.taxNumber,30),taxOffice:str(billing.taxOffice,100),city:str(billing.city,100),district:str(billing.district,100),address:str(billing.addressLine,500)};
+  const reasons:string[]=[];
+  if(!str(row.order_number,200))reasons.push("Sipariş numarası eksik.");
+  if(!/^\d{10,11}$/.test(recipient.taxId))reasons.push("Sipariş fatura kaydında geçerli biçimde VKN/TCKN bulunmuyor.");
+  if(!paid(row))reasons.push("Ödeme ve sipariş durumu kontrol edilmeli.");
+  if(!lines.length||lines.length>100||lines.some((l:any)=>!l.name||!Number.isSafeInteger(l.quantity)||l.quantity<1||l.quantity>100000||l.grossMinor<1))reasons.push("Sipariş kalemleri eksik veya desteklenmiyor.");
+  if(lines.some((l:any)=>l.supplier))reasons.push("Pazaryeri tedarikçi kalemleri satıcı bazında ayrıştırılmalı.");
+  if(totalMinor<1||lines.reduce((s:number,l:any)=>s+l.grossMinor,0)!==totalMinor)reasons.push("İndirim, kargo veya ödeme farkı nedeniyle sipariş toplamı kalemlerle eşleşmiyor; muhasebe mutabakatı gerekiyor.");
+  return {recipient,lines:lines.map(({supplier,...l}:any)=>l),totalMinor,reasons};
+}
+export function netUnitFromGross(gross:number,qty:number,vat:number){
+  if(!Number.isSafeInteger(gross)||gross<1||!Number.isSafeInteger(qty)||qty<1||![1,10,20].includes(vat))return null;
+  const unit=Math.round(gross*100/(100+vat)/qty);
+  const net=unit*qty;
+  return unit>0&&unit<=100000000&&net+Math.round(net*vat/100)===gross?unit:null;
+}
 export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,pool:Pool|undefined){
   if(!pool){
     const unavailable:RequestHandler=(_req,res)=>{res.status(503).json({error:"Fatura taslakları için PostgreSQL bağlantısı gerekli."});};
     app.get("/api/admin/edm/drafts",admin,unavailable);
     app.post("/api/admin/edm/drafts",admin,unavailable);
+    app.get("/api/admin/edm/b2b-orders",admin,unavailable);
+    app.get("/api/admin/edm/b2b-orders/:id",admin,unavailable);
+    app.post("/api/admin/edm/b2b-orders/:id/draft",admin,unavailable);
     return;
   }
   let ready:Promise<unknown>|undefined;
@@ -24,7 +55,65 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     id UUID PRIMARY KEY, request_id UUID UNIQUE NOT NULL, payload JSONB NOT NULL,
     net_minor BIGINT NOT NULL, tax_minor BIGINT NOT NULL, total_minor BIGINT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-  )`).catch(e=>{ready=undefined;throw e;}));
+  ); CREATE UNIQUE INDEX IF NOT EXISTS edm_b2b_order_draft_unique ON edm_official_drafts ((payload->>'mode'),(payload->>'orderId')) WHERE payload ? 'orderId';`).then(()=>pool.query(INVOICE_DOCUMENT_SCHEMA_SQL)).catch(e=>{ready=undefined;throw e;}));
+  // Match only the account that placed the order, never company name or invoice amount.
+  const sourceSql="FROM b2b_orders o JOIN users u ON u.id=o.user_id AND u.role='b2b_customer'";
+  const invoiceMatch="i.user_id=o.user_id AND i.order_number=o.order_number";
+  const nonFailed="COALESCE(o.status,'') NOT IN ('payment_failed','cancelled','canceled') AND COALESCE(o.payment_status,'') NOT IN ('FAILURE','initialize_failed') AND COALESCE(o.payment_status,'') NOT LIKE '3ds_failed%'";
+  app.get("/api/admin/edm/b2b-orders",admin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    if(activeMode()!=="production")return res.status(409).json({error:"B2B gerçek siparişleri yalnızca canlı ortamda gösterilir."});
+    const issued=req.query.tab==="issued";
+    const page=Math.max(1,Math.min(10000,Number.parseInt(String(req.query.page||"1"),10)||1));
+    const search=str(req.query.search,100);
+    try{
+      await ensure();
+      const query=issued?
+        "SELECT o.id::text,o.order_number,o.created_at,u.company_name AS customer,o.total_amount::text,i.id::text AS invoice_id,i.invoice_number,i.created_at AS invoice_date, EXISTS(SELECT 1 FROM b2b_invoice_documents doc WHERE doc.invoice_id=i.id AND doc.order_id::text=o.id::text) AS has_document "+sourceSql+" JOIN b2b_invoices i ON "+invoiceMatch+" WHERE TRUE":
+        "SELECT o.id::text,o.order_number,o.created_at,u.company_name AS customer,o.total_amount::text,o.status,o.payment_status,d.id::text AS draft_id "+sourceSql+" LEFT JOIN edm_official_drafts d ON d.payload->>'mode'='production' AND d.payload->>'orderId'=o.id::text WHERE "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")";
+      const r=await pool.query(query+" AND ($1='' OR strpos(lower(COALESCE(o.order_number,'')),lower($1))>0 OR strpos(lower(COALESCE(u.company_name,'')),lower($1))>0) ORDER BY o.created_at DESC,o.id DESC LIMIT 51 OFFSET $2",[search,(page-1)*50]);
+      return res.json({rows:r.rows.slice(0,50),hasMore:r.rows.length>50,page});
+    }catch{return res.status(500).json({error:"B2B fatura listesi alınamadı."});}
+  });
+  app.get("/api/admin/edm/b2b-orders/:id",admin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    if(activeMode()!=="production")return res.status(409).json({error:"Canlı EDM ortamı gerekli."});
+    const id=String(req.params.id);if(!orderIdPattern.test(id))return res.status(400).json({error:"Geçersiz sipariş."});
+    try{
+      await ensure();
+      const row=(await pool.query("SELECT o.id::text,o.order_number,o.status,o.payment_status,o.items,o.billing_details,o.total_amount "+sourceSql+" WHERE o.id::text=$1 AND "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")",[id])).rows[0];
+      if(!row)return res.status(404).json({error:"Faturalanmamış B2B siparişi bulunamadı."});
+      const draft=(await pool.query("SELECT id,payload FROM edm_official_drafts WHERE payload->>'mode'='production' AND payload->>'orderId'=$1",[id])).rows[0]||null;
+      return res.json({id,orderNumber:row.order_number,...orderDraftSource(row),draft});
+    }catch{return res.status(500).json({error:"Sipariş fatura bilgileri alınamadı."});}
+  });
+  app.post("/api/admin/edm/b2b-orders/:id/draft",admin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    if(activeMode()!=="production")return res.status(409).json({error:"Canlı EDM ortamı gerekli."});
+    const id=String(req.params.id);if(!orderIdPattern.test(id))return res.status(400).json({error:"Geçersiz sipariş."});
+    const input=z.object({recipient:draftSchema.shape.recipient,profile:draftSchema.shape.profile,rates:z.array(z.union([z.literal(1),z.literal(10),z.literal(20)])).min(1).max(100),confirmed:z.literal(true)}).safeParse(req.body);
+    if(!input.success)return res.status(400).json({error:"Alıcı bilgilerini, KDV oranlarını ve teyidi kontrol edin."});
+    try{
+      await ensure();const db=await pool.connect();
+      try{
+        await db.query("BEGIN");
+        const row=(await db.query("SELECT o.id::text,o.order_number,o.status,o.payment_status,o.items,o.billing_details,o.total_amount "+sourceSql+" WHERE o.id::text=$1 AND "+nonFailed+" FOR UPDATE OF o",[id])).rows[0];
+        if(!row){await db.query("ROLLBACK");return res.status(404).json({error:"Sipariş bulunamadı."});}
+        if((await db.query("SELECT 1 FROM b2b_orders o JOIN b2b_invoices i ON "+invoiceMatch+" WHERE o.id::text=$1 LIMIT 1",[id])).rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Siparişin faturası zaten kayıtlı."});}
+        const existing=(await db.query("SELECT id FROM edm_official_drafts WHERE payload->>'mode'='production' AND payload->>'orderId'=$1",[id])).rows[0];
+        if(existing){await db.query("ROLLBACK");return res.status(409).json({error:"Bu sipariş için taslak zaten var. Mevcut taslağı görüntüleyin."});}
+        const source=orderDraftSource(row),v=input.data;
+        if(source.reasons.length||v.rates.length!==source.lines.length||!/^\d{10,11}$/.test(source.recipient.taxId)||v.recipient.taxId!==source.recipient.taxId){await db.query("ROLLBACK");return res.status(409).json({error:source.reasons.join(" ")||"Sipariş vergi numarası veya kalemleri değişmiş/eksik."});}
+        const lines=source.lines.map((l:any,i:number)=>({name:l.name,quantity:l.quantity,unitMinor:netUnitFromGross(l.grossMinor,l.quantity,v.rates[i]),vat:v.rates[i]}));
+        if(lines.some((l:any)=>l.unitMinor===null)){await db.query("ROLLBACK");return res.status(422).json({error:"KDV ve birim fiyat yuvarlaması sipariş toplamıyla tam eşleşmiyor. Muhasebe kontrolü gerekli."});}
+        const payload={mode:"production",orderId:id,orderNumber:row.order_number,recipient:v.recipient,profile:v.profile,lines,note:"B2B sipariş: "+row.order_number,unit:"box"};
+        const net=lines.reduce((s:number,l:any)=>s+l.quantity*l.unitMinor,0),tax=lines.reduce((s:number,l:any)=>s+Math.round(l.quantity*l.unitMinor*l.vat/100),0);
+        if(net+tax!==source.totalMinor){await db.query("ROLLBACK");return res.status(422).json({error:"Sipariş toplamı eşleşmedi."});}
+        const draftId=randomUUID();await db.query("INSERT INTO edm_official_drafts(id,request_id,payload,net_minor,tax_minor,total_minor) VALUES($1,$2,$3,$4,$5,$6)",[draftId,randomUUID(),JSON.stringify(payload),net,tax,net+tax]);
+        await db.query("COMMIT");return res.status(201).json({id:draftId,sent:false});
+      }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
+    }catch{return res.status(500).json({error:"Sipariş fatura taslağı oluşturulamadı."});}
+  });
   app.get("/api/admin/edm/drafts",admin,async(_req,res)=>{
     res.set("Cache-Control","private, no-store");
     try{await ensure();const {rows}=await pool.query("SELECT id,payload->'recipient'->>'name' AS recipient,payload->>'profile' AS profile,total_minor,created_at FROM edm_official_drafts WHERE payload->>'mode'=$1 ORDER BY created_at DESC LIMIT 100",[activeMode()]);return res.json({rows});}
