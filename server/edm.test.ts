@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {calculateB2BInvoice} from "../shared/edm-b2b-billing";
 import {verifyB2BOfficialXml} from "./edm-official-link";
+import {buildB2BInvoiceUbl} from "./edm-b2b-ubl";
 import {draftSchema,orderDraftSource,netUnitFromGross,paid,paidOrderSql,registerOfficialDraftRoutes} from "./edm-official-drafts";
 import express from "express";
 import type { AddressInfo } from "node:net";
@@ -291,7 +292,7 @@ test("Saved B2B drafts move from pending to documents without becoming issued in
   const server=app.listen(0,"127.0.0.1");
   try{
     await new Promise<void>((resolve,reject)=>{server.once("listening",resolve);server.once("error",reject);});
-    await db.exec("CREATE TABLE users(id int,role text,company_name text); CREATE TABLE b2b_orders(id text,order_number text,created_at timestamptz,user_id int,total_amount numeric,status text,payment_status text,items jsonb,billing_details jsonb,payment_method text,checkout_trace jsonb); CREATE TABLE edm_official_drafts(id uuid,payload jsonb,total_minor bigint,created_at timestamptz); CREATE TABLE b2b_invoices(id bigint,user_id int,order_number text,invoice_number text,total_amount numeric,created_at timestamptz); CREATE TABLE b2b_invoice_documents(invoice_id bigint,order_id text); CREATE TABLE edm_b2b_official_links(order_id text primary key,draft_id uuid unique,uuid uuid unique,invoice_number text,archive boolean,pdf bytea,linked_at timestamptz); INSERT INTO users VALUES(1,'b2b_customer','Test'),(2,'admin','Other'); INSERT INTO b2b_orders(id,order_number,created_at,user_id,total_amount,status,payment_status,items,billing_details) VALUES('pending','P',now(),1,120,'processing','SUCCESS','[]','{}'),('draft','D',now(),1,120,'processing','bank_confirmed','[]','{}'),('issued','I',now(),1,120,'processing','SUCCESS','[]','{}'),('unpaid','U',now(),1,120,'processing','initialized','[]','{}'),('other','O',now(),2,120,'processing','SUCCESS','[]','{}');");
+    await db.exec("CREATE TABLE users(id int,role text,company_name text); CREATE TABLE b2b_orders(id text,order_number text,created_at timestamptz,user_id int,total_amount numeric,status text,payment_status text,items jsonb,billing_details jsonb,payment_method text,checkout_trace jsonb); CREATE TABLE edm_official_drafts(id uuid,payload jsonb,total_minor bigint,created_at timestamptz); CREATE TABLE b2b_invoices(id bigint,user_id int,order_number text,invoice_number text,total_amount numeric,created_at timestamptz); CREATE TABLE b2b_invoice_documents(invoice_id bigint,order_id text); CREATE TABLE edm_b2b_official_links(order_id text primary key,draft_id uuid unique,uuid uuid unique,invoice_number text,archive boolean,pdf bytea,linked_at timestamptz); CREATE TABLE edm_b2b_send_attempts(order_id text primary key,draft_id uuid unique,uuid uuid unique,state text,invoice_number text,provider_status text,created_at timestamptz); INSERT INTO users VALUES(1,'b2b_customer','Test'),(2,'admin','Other'); INSERT INTO b2b_orders(id,order_number,created_at,user_id,total_amount,status,payment_status,items,billing_details) VALUES('pending','P',now(),1,120,'processing','SUCCESS','[]','{}'),('draft','D',now(),1,120,'processing','bank_confirmed','[]','{}'),('issued','I',now(),1,120,'processing','SUCCESS','[]','{}'),('unpaid','U',now(),1,120,'processing','initialized','[]','{}'),('other','O',now(),2,120,'processing','SUCCESS','[]','{}');");
     const payload={mode:"production",orderId:"draft",orderNumber:"D",recipient:{name:"Saved customer",taxId:"1234567890",taxOffice:"",city:"İstanbul",district:"Fatih",address:"Test adresi"},profile:"EARSIVFATURA",lines:[{name:"Saved product",quantity:1,unitMinor:10000,vat:20}]};
     await db.query("INSERT INTO edm_official_drafts VALUES($1,$2,12000,now())",["4a7d2053-fbe3-4e06-821e-b816da575e43",JSON.stringify(payload)]);
     await db.query("INSERT INTO edm_official_drafts VALUES($1,$2,12000,now())",["4a7d2053-fbe3-4e06-821e-b816da575e44",JSON.stringify({...payload,orderId:"issued"})]);
@@ -308,6 +309,10 @@ test("Saved B2B drafts move from pending to documents without becoming issued in
     await db.exec("UPDATE b2b_orders SET status='cancelled' WHERE id='draft'");
     assert.equal((await get("/draft")).draft.id,draft.draft_id);
     const officialUuid="4a7d2053-fbe3-4e06-821e-b816da575e45";
+    const disabled=await fetch(base+"/draft/send",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirmed:true})});assert.equal(disabled.status,409);
+    await db.query("INSERT INTO edm_b2b_send_attempts VALUES($1,$2,$3,'unknown',null,null,now())",["draft",draft.draft_id,officialUuid]);
+    const submitted=(await get("?tab=issued")).rows.find((r:any)=>r.id==="draft");assert.equal(submitted.document_state,"submitted");assert.equal(submitted.send_uuid,officialUuid);
+    assert.equal((await get("/draft")).submission.uuid,officialUuid);
     await db.query("INSERT INTO edm_b2b_official_links VALUES($1,$2,$3,$4,false,$5,now())",["draft",draft.draft_id,officialUuid,"TEST2026000000002",Buffer.from("%PDF-test")]);
     const official=(await get("?tab=issued")).rows.find((r:any)=>r.id==="draft");
     assert.equal(official.document_state,"official");assert.equal(official.invoice_number,"TEST2026000000002");
@@ -354,4 +359,24 @@ test("Only a successful exact EDM sale XML with order reference can be linked",(
   assert.equal(v(xml.replace("SATIS","IADE")),false);
   assert.equal(v(xml.replace("TRY</cbc:DocumentCurrencyCode>","USD</cbc:DocumentCurrencyCode>")),false);
   assert.equal(v(xml,{...header,number:"TST2026000000002"}),false);
+});
+
+test("UBL sale uses a stable ETTN, exact VAT and discount and requires internet sale facts",()=>{
+  const totals=calculateB2BInvoice([{name:"A & B",quantity:1,grossMinor:180000},{name:"B",quantity:6,grossMinor:501000}],[20,20],27240,653760);
+  assert.ok(totals);
+  const party={name:"Synthetic company",taxId:"1234567890",taxOffice:"Test",city:"İstanbul",district:"Fatih",address:"Test adresi"};
+  const input={uuid:"4a7d2053-fbe3-4e06-821e-b816da575e45",date:"2026-12-16",time:"13:30:00",orderDate:"2026-12-08",orderNumber:"CLK-TEST",issuer:{party,alias:"urn:mail:test@example.invalid"},recipient:{...party,taxId:"1234567891"},profile:"EARSIVFATURA",totals,paymentMethod:"bank_transfer"};
+  assert.throws(()=>buildB2BInvoiceUbl(input));
+  const result=buildB2BInvoiceUbl({...input,internet:{paymentDate:"2026-12-08",shippingDate:"2026-12-16",carrierName:"Test taşıyıcı",carrierTaxId:"1234567892"}});
+  assert.ok(result.xml.includes('<cbc:PayableAmount currencyID="TRY">6537.60</cbc:PayableAmount>'));
+  assert.ok(result.xml.includes('<cbc:TaxExclusiveAmount currencyID="TRY">5448.00</cbc:TaxExclusiveAmount>'));
+  assert.ok(result.xml.includes('<cbc:AllowanceTotalAmount currencyID="TRY">227.00</cbc:AllowanceTotalAmount>'));
+  assert.ok(result.xml.includes("A &amp; B"));
+  assert.ok(result.xml.includes("<cbc:ID>ABC2009123456789</cbc:ID>"));
+  assert.ok(result.xml.includes("<cbc:UUID>"+input.uuid+"</cbc:UUID>"));
+  assert.ok(result.internetHeader.includes("<odemeSekli>EFT/HAVALE</odemeSekli>"));
+  assert.ok(result.internetHeader.includes("<vkn>1234567892</vkn>"));
+  const efatura=buildB2BInvoiceUbl({...input,profile:"TEMELFATURA"});
+  assert.equal(efatura.internetHeader,"");
+  assert.throws(()=>buildB2BInvoiceUbl({...input,profile:"TEMELFATURA",recipient:{...party,taxId:"12345678901"}}));
 });
