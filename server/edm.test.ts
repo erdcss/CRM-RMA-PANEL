@@ -4,7 +4,7 @@ import {calculateB2BInvoice} from "../shared/edm-b2b-billing";
 import {draftSchema,orderDraftSource,netUnitFromGross,paid,paidOrderSql,registerOfficialDraftRoutes} from "./edm-official-drafts";
 import express from "express";
 import type { AddressInfo } from "node:net";
-import { registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders, documentQuery, parseInvoiceDocument, turmobResponseFields } from "./edm";
+import { registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders, documentQuery, parseInvoiceDocument, turmobResponseFields, parseTurmobPreview } from "./edm";
 
 const wsdl = `<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:soap12="http://schemas.xmlsoap.org/wsdl/soap12/" xmlns:tns="http://tempuri.org/">
 <wsdl:binding name="SOAP12" type="tns:EFaturaEDMPort"><soap12:binding transport="http://schemas.xmlsoap.org/soap/http"/><wsdl:operation name="Login"><soap12:operation soapAction="urn:wrong:Login"/></wsdl:operation></wsdl:binding>
@@ -213,6 +213,8 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     assert.equal((await realFetch(base+"/api/admin/edm/turmob/test",{...turmobOptions,headers:{"Content-Type":"application/json"}})).status,403);
     assert.equal((await realFetch(base+"/api/admin/edm/turmob/test",{...turmobOptions,body:JSON.stringify({taxId:"1234567890",expectedMode:"production",confirmed:true})})).status,400);
     assert.equal((await realFetch(base+"/api/admin/edm/turmob/test",{...turmobOptions,body:JSON.stringify({taxId:"1234567890",expectedMode:"test",confirmed:false})})).status,400);
+    assert.equal((await realFetch(base+"/api/admin/edm/turmob/lookup",{...turmobOptions,body:JSON.stringify({taxId:"1234567890",expectedMode:"production",confirmed:false})})).status,400);
+    assert.equal((await realFetch(base+"/api/admin/edm/turmob/lookup",{...turmobOptions,headers:{"Content-Type":"application/json"}})).status,403);
     const probe=await realFetch(base+"/api/admin/edm/turmob/test",turmobOptions);
     assert.equal(probe.status,200);
     const probeData=await probe.json();assert.equal(probeData.mode,"test");assert.equal(probeData.verified,false);assert.ok(probeData.fields.includes("TEST_TITLE"));assert.ok(!JSON.stringify(probeData).includes("private test"));
@@ -315,4 +317,14 @@ test("GetTurmob probe only exposes structure, not taxpayer values",()=>{
  assert.deepEqual(turmobResponseFields("<GetTurmobResponse><EXAMPLE>private</EXAMPLE></GetTurmobResponse>"),["EXAMPLE"]);
  assert.throws(()=>turmobResponseFields("<!DOCTYPE x><GetTurmobResponse></GetTurmobResponse>"));
  assert.throws(()=>turmobResponseFields("<OtherResponse></OtherResponse>"));
+});
+
+test("Turmob preview only accepts one identity-matched result and separates addresses",()=>{
+  const result='<GetTurmobResponse><MUKELLEF><durum>example</durum><durumKodu>sample</durumKodu><durumKodAciklamasi>Test açıklama</durumKodAciklamasi><sonuc><vkn>1234567890</vkn><tckn/><unvan>A &amp; B</unvan><vergiDairesiAdi>Test</vergiDairesiAdi><vergiDairesiKodu>123</vergiDairesiKodu><faalTerkDurumu>example</faalTerkDurumu><adresBilgileri><AdresBilgileri><ilAdi>İstanbul</ilAdi><ilceAdi>Fatih</ilceAdi><caddeSokak>Test</caddeSokak><disKapiNo>1</disKapiNo></AdresBilgileri><AdresBilgileri><ilAdi>Ankara</ilAdi><ilceAdi>Çankaya</ilceAdi><caddeSokak>Test2</caddeSokak></AdresBilgileri></adresBilgileri></sonuc></MUKELLEF></GetTurmobResponse>';
+  const p=parseTurmobPreview(result,"1234567890");
+  assert.equal(p.identityMatched,true);assert.equal(p.record?.name,"A & B");assert.equal(p.record?.addresses.length,2);assert.equal(p.record?.addresses[0].address,"Test No: 1");assert.equal(p.status.code,"sample");
+  assert.equal(parseTurmobPreview(result,"9999999999").record,null);
+  assert.equal(parseTurmobPreview(result.replace("</sonuc>","</sonuc><sonuc><vkn>1234567890</vkn></sonuc>"),"1234567890").record,null);
+  assert.equal(parseTurmobPreview(result.replace("<tckn/>","<tckn>12345678901</tckn>"),"12345678901").identityMatched,true);
+  assert.equal(parseTurmobPreview('<GetTurmobResponse><MUKELLEF><durumKodu>error</durumKodu></MUKELLEF></GetTurmobResponse>',"1234567890").identityMatched,false);
 });
