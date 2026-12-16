@@ -4,7 +4,7 @@ import {z} from "zod";
 import {randomUUID} from "node:crypto";
 import {calculateB2BInvoice} from "../shared/edm-b2b-billing";
 import {INVOICE_DOCUMENT_SCHEMA_SQL} from "./b2b-order-reference-schema";
-import {fetchProductionEdmDocument,sendProductionB2BInvoice,EdmB2BPreflightError,EdmB2BProviderError} from "./edm";
+import {fetchProductionEdmDocument,fetchProductionEdmStatus,sendProductionB2BInvoice,EdmB2BPreflightError,EdmB2BProviderError} from "./edm";
 import {buildB2BInvoiceUbl,configuredIssuer,b2bSendEnabled,sendInputSchema} from "./edm-b2b-ubl";
 import {officialUuidValid,verifyB2BOfficialXml} from "./edm-official-link";
 import {resolveEdmCariRecipient} from "./dukkan-b2b-customers";
@@ -242,21 +242,35 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
       if((await pool.query("SELECT 1 FROM edm_b2b_official_links WHERE order_id=$1 OR uuid=$2::uuid",[id,uuid])).rowCount)return res.status(409).json({error:"Sipariş veya ETTN zaten bir resmi belgeye bağlanmış."});
       const expected={orderNumber:row.order_number,taxId:row.payload?.recipient?.taxId,profile:row.payload?.profile,totalMinor:Number(row.total_minor)};
       if(minor(row.total_amount)!==expected.totalMinor)return res.status(409).json({error:"Sipariş tutarı taslakla eşleşmiyor."});
+      const direction=expected.profile==="EARSIVFATURA"?"OUT-EARCHIVE":"OUT-EINVOICE";
+      let statusMessage="";
+      if(attempt){
+        try{
+          const provider=await fetchProductionEdmStatus(uuid);
+          statusMessage=" EDM durum: "+provider.status+(provider.number?" · "+provider.number:"")+".";
+          await pool.query("UPDATE edm_b2b_send_attempts SET provider_status=$2,invoice_number=COALESCE(NULLIF($3,''),invoice_number) WHERE order_id=$1 AND uuid=$4::uuid",[id,provider.status,provider.number,uuid]);
+          if(provider.status!=="SEND - SUCCEED")return res.status(409).json({error:"EDM belgesi henüz başarılı gönderim olarak doğrulanmadı."+statusMessage+" Tekrar fatura göndermeyin."});
+        }catch(error){
+          if(error instanceof EdmB2BProviderError)statusMessage=" Durum sorgusu: "+error.message;
+          else throw error;
+        }
+      }
       let documentArchived=archive;
       let xml;
-      try{xml=await fetchProductionEdmDocument(uuid,documentArchived,"XML");}
+      try{xml=await fetchProductionEdmDocument(uuid,documentArchived,"XML",direction);}
       catch(firstError){
         // Only retry a read, not SendInvoice. Search both active and archived documents.
         if(!(firstError instanceof EdmB2BProviderError)||!(firstError.providerCode==="11017"||firstError.code==="SOAP_FORMAT"))throw firstError;
         documentArchived=!documentArchived;
-        try{xml=await fetchProductionEdmDocument(uuid,documentArchived,"XML");}
+        try{xml=await fetchProductionEdmDocument(uuid,documentArchived,"XML",direction);}
         catch(secondError){
           if(firstError.providerCode==="11017"&&secondError instanceof EdmB2BProviderError&&secondError.providerCode==="11017")return res.status(409).json({error:"EDM bu ETTN ile aktif veya arşivlenmiş belge bulamadı (11017). Bu sonuç tek başına yeniden fatura kesme yetkisi vermez. EDM panelinden gönderim kaydını kontrol edin."});
+          if(secondError instanceof EdmB2BProviderError)return res.status(502).json({error:"EDM belge sorgusu: "+secondError.message+statusMessage+" Tekrar fatura göndermeyin."});
           throw secondError;
         }
       }
       if(!verifyB2BOfficialXml(xml.bytes,xml,expected))return res.status(422).json({error:"EDM belgesinin başarılı gönderim durumu, sipariş referansı, alıcı, senaryo veya tutarı taslakla eşleşmedi. Bağlantı yapılmadı."});
-      const pdf=await fetchProductionEdmDocument(uuid,documentArchived,"PDF");
+      const pdf=await fetchProductionEdmDocument(uuid,documentArchived,"PDF",direction);
       if(pdf.number!==xml.number||pdf.sender!==xml.sender||pdf.receiver!==xml.receiver||pdf.profile!==xml.profile||pdf.status!=="SEND - SUCCEED")return res.status(422).json({error:"PDF ve XML belge bilgileri eşleşmedi."});
       const db=await pool.connect();
       try{
