@@ -3,7 +3,9 @@ import type {Pool} from "pg";
 import {z} from "zod";
 import {randomUUID} from "node:crypto";
 
-const draftSchema=z.object({
+const activeMode=()=>process.env.EDM_MODE==="production"?"production":"test";
+export const draftSchema=z.object({
+  mode:z.enum(["test","production"]),
   requestId:z.string().uuid(),
   recipient:z.object({name:z.string().trim().min(2).max(200),taxId:z.string().regex(/^(\d{10}|\d{11})$/),taxOffice:z.string().trim().max(100),city:z.string().trim().min(1).max(100),district:z.string().trim().min(1).max(100),address:z.string().trim().min(3).max(500)}),
   profile:z.enum(["TEMELFATURA","TICARIFATURA","EARSIVFATURA"]),
@@ -19,7 +21,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
   )`).catch(e=>{ready=undefined;throw e;}));
   app.get("/api/admin/edm/drafts",admin,async(_req,res)=>{
     res.set("Cache-Control","private, no-store");
-    try{await ensure();const {rows}=await pool.query("SELECT id,payload->'recipient'->>'name' AS recipient,payload->>'profile' AS profile,total_minor,created_at FROM edm_official_drafts ORDER BY created_at DESC LIMIT 100");return res.json({rows});}
+    try{await ensure();const {rows}=await pool.query("SELECT id,payload->'recipient'->>'name' AS recipient,payload->>'profile' AS profile,total_minor,created_at FROM edm_official_drafts WHERE payload->>'mode'=$1 ORDER BY created_at DESC LIMIT 100",[activeMode()]);return res.json({rows});}
     catch{return res.status(500).json({error:"Fatura taslakları alınamadı."});}
   });
   app.post("/api/admin/edm/drafts",admin,async(req,res)=>{
@@ -27,6 +29,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     const result=draftSchema.safeParse(req.body);
     if(!result.success)return res.status(400).json({error:"Alıcı bilgilerini ve ürün satırlarını kontrol edin. Bu ilk sürümde tam adet ve 1/10/20 KDV desteklenir."});
     const {requestId,...payload}=result.data;
+    if(payload.mode!==activeMode())return res.status(409).json({error:"EDM ortamı değişti. Sayfayı yenileyin."});
     let net=0,tax=0;
     for(const line of payload.lines){const amount=line.quantity*line.unitMinor;net+=amount;tax+=Math.round(amount*line.vat/100);}
     if(!Number.isSafeInteger(net+tax)||net+tax>1000000000000)return res.status(400).json({error:"Taslak tutarı sınırı aşıldı."});
