@@ -4,7 +4,7 @@ import {z} from "zod";
 import {randomUUID} from "node:crypto";
 import {calculateB2BInvoice} from "../shared/edm-b2b-billing";
 import {INVOICE_DOCUMENT_SCHEMA_SQL} from "./b2b-order-reference-schema";
-import {fetchProductionEdmDocument,sendProductionB2BInvoice} from "./edm";
+import {fetchProductionEdmDocument,sendProductionB2BInvoice,EdmB2BPreflightError} from "./edm";
 import {buildB2BInvoiceUbl,configuredIssuer,b2bSendEnabled,sendInputSchema} from "./edm-b2b-ubl";
 import {officialUuidValid,verifyB2BOfficialXml} from "./edm-official-link";
 
@@ -187,7 +187,10 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
       const result=await sendProductionB2BInvoice(prepared,input.data.receiverAlias||"");
       await pool.query("UPDATE edm_b2b_send_attempts SET state='accepted',invoice_number=$2,provider_status=$3 WHERE uuid=$1",[attemptId,result.number,result.status]);
       return res.status(202).json({submitted:true,uuid:result.uuid,number:result.number,status:result.status,final:false});
-    }catch{
+    }catch(error){
+      if(attemptId&&error instanceof EdmB2BPreflightError){
+        try{await pool.query("DELETE FROM edm_b2b_send_attempts WHERE uuid=$1 AND state='attempting'",[attemptId]);return res.status(422).json({error:error.message});}catch{/* Preserve the attempt when the database outcome is unclear. */}
+      }
       if(attemptId){await pool.query("UPDATE edm_b2b_send_attempts SET state='unknown' WHERE uuid=$1",[attemptId]).catch(()=>{});return res.status(502).json({error:"Gönderim sonucu kesinleşmedi. Tekrar göndermeyin; kayıtlı ETTN ile EDM durumunu kontrol edin.",uuid:attemptId});}
       return res.status(500).json({error:"Fatura gönderimi başlatılamadı."});
     }finally{sending=false;}
@@ -217,6 +220,8 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
         await db.query("BEGIN");
         const current=(await db.query("SELECT o.id::text,o.order_number,o.total_amount,d.id AS draft_id,d.payload,d.total_minor "+sourceSql+draftJoin+" WHERE o.id::text=$1 AND "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+") FOR UPDATE OF o",[id])).rows[0];
         if(!current||current.draft_id!==row.draft_id||current.order_number!==expected.orderNumber||minor(current.total_amount)!==expected.totalMinor||Number(current.total_minor)!==expected.totalMinor||current.payload?.recipient?.taxId!==expected.taxId||current.payload?.profile!==expected.profile){await db.query("ROLLBACK");return res.status(409).json({error:"Sipariş veya taslak işlem sırasında değişti."});}
+        const pendingAttempt=(await db.query("SELECT uuid::text FROM edm_b2b_send_attempts WHERE order_id=$1",[id])).rows[0];
+        if(pendingAttempt&&pendingAttempt.uuid.toLowerCase()!==uuid.toLowerCase()){await db.query("ROLLBACK");return res.status(409).json({error:"Kayıtlı gönderim ETTN değişti; belge bağlanmadı."});}
         const inserted=await db.query("INSERT INTO edm_b2b_official_links(order_id,draft_id,uuid,invoice_number,archive,pdf) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING order_id",[id,row.draft_id,uuid,xml.number,archive,pdf.bytes]);
         if(!inserted.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Belge zaten bağlanmış."});}
         await db.query("COMMIT");
