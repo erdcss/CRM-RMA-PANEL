@@ -22,12 +22,13 @@ test("Tedarikçi sipariş API'si müşteri iletişim bilgilerini asla içermez",
   assert.equal(safeOrder.payment_method,"bank_transfer");
   assert.equal(order.id,42);
   assert.equal(order.items[0].sku,"TS12");
+  assert.equal(order.items[0].totalUnits,2);
   assert.deepEqual(Object.keys(order).sort(),[
     "created_at","currency","customer_company","delivery_address","delivery_mode",
     "id","items","order_id","order_number","payment_method","status","subtotal",
   ].sort());
   assert.deepEqual(Object.keys(order.items[0]).sort(),[
-    "boxes","name","price","productId","sku","total","unitsPerBox",
+    "boxes","name","price","productId","sku","total","totalUnits","unitsPerBox",
   ].sort());
   const json=JSON.stringify(order);
   for(const secret of ["0532 123 45 67","buyer@example.com","buyer_user_id","shipping_address","billing_details","customer_phone"]){

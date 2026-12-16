@@ -127,7 +127,7 @@ export function registerMarketplaceCartRoutes(app:Express,requireB2B:RequestHand
          'productId',regexp_replace(line.item->>'productId','^mp-','')::bigint,
          'sku',line.item->>'sku','name',line.item->>'name',
          'boxes',line.item->>'quantity','unitsPerBox',line.item->>'unitsPerBox',
-         'price',line.item->>'unitPrice','total',line.item->>'total'
+         'price',line.item->>'unitPrice','total',line.item->>'total','totalUnits',line.item->>'totalUnits'
        )) AS items
      FROM b2b_orders o
      CROSS JOIN LATERAL jsonb_array_elements(o.items) line(item)

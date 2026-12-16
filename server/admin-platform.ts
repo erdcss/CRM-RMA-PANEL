@@ -2209,9 +2209,10 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
         customer_company:billing.companyName||null,
         delivery_address:[address.addressLine,address.district,address.city].filter(Boolean).join(", "),
         items:Array.isArray(order.items)?order.items.map((item:any)=>({
-          productId:item.productId||item.id,sku:item.sku,name:item.name||item.title,
-          boxes:item.quantity||item.qty||1,unitsPerBox:1,
-          price:item.price,total:item.total||item.totalPrice||item.price,
+          productId:item.productId??item.id,sku:item.sku,name:item.name||item.title,
+          quantity:item.quantity,qty:item.qty,boxes:item.boxes,
+          unitsPerBox:item.unitsPerBox??item.units_per_box,totalUnits:item.totalUnits??item.total_units,
+          unitPrice:item.unitPrice,price:item.price,total:item.total,totalPrice:item.totalPrice,
         })):[],
       });
       const file=generateSupplierOrderPdf(safe,variant);
