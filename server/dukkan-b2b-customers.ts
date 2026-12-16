@@ -55,8 +55,27 @@ async function cariBillingRows(db:DB,storeId:number|string,userId:number|null,lo
 async function persistCariBillingAddress(db:DB,storeId:number|string,p:any,next:ReturnType<typeof cariBillingAddress>){
  if(!next.changed)return false;
  const a=next.address;
- const result=await db.query("UPDATE dukkan_parties SET address=COALESCE(NULLIF(BTRIM(address),''),$3),city=COALESCE(NULLIF(BTRIM(city),''),$4),district=COALESCE(NULLIF(BTRIM(district),''),$5) WHERE store_id=$1 AND id=$2 AND COALESCE(BTRIM(tax_number),'')=$6 AND (SELECT COUNT(*) FROM dukkan_b2b_party_links WHERE store_id=$1 AND party_id=$2)=1",[storeId,p.id,a.address,a.city,a.district,taxKey(p.tax_number)]);
- return result.rowCount===1;
+ const result=await db.query("UPDATE dukkan_parties SET address=COALESCE(NULLIF(BTRIM(address),''),$3),city=COALESCE(NULLIF(BTRIM(city),''),$4),district=COALESCE(NULLIF(BTRIM(district),''),$5) WHERE store_id=$1 AND id=$2 AND COALESCE(BTRIM(tax_number),'')=$6 AND (SELECT COUNT(*) FROM dukkan_b2b_party_links WHERE store_id=$1 AND party_id=$2)=1 RETURNING id",[storeId,p.id,a.address,a.city,a.district,taxKey(p.tax_number)]);
+ return result.rows.length===1;
+}
+// Separate delivery snapshot, never reuse pickup warehouse or carrier address.
+export function cariShippingAddress(p:any,billing:unknown,shipping:unknown,method:unknown){
+ const current={address:str(p.shipping_address),city:str(p.shipping_city),district:str(p.shipping_district)};
+ const s=shipping&&typeof shipping==="object"?shipping as Record<string,unknown>:{};
+ const b=billing&&typeof billing==="object"?billing as Record<string,unknown>:{};
+ if(str(method).toLowerCase()==="pickup"||str(s.method).toLowerCase()==="pickup")return {address:current,changed:false};
+ return cariBillingAddress({...p,...current},{taxNumber:b.taxNumber,addressLine:s.addressLine||s.address_line||s.address,city:s.city,district:s.district});
+}
+async function backfillShippingAddresses(db:DB,storeId:number|string){
+ const rows=(await db.query("SELECT p.id,p.tax_number,p.shipping_address,p.shipping_city,p.shipping_district,u.tax_number AS user_tax_number,(SELECT COUNT(*) FROM dukkan_b2b_party_links x WHERE x.store_id=l.store_id AND x.party_id=l.party_id) AS link_count,first_order.billing_details,first_order.shipping_address AS order_shipping,first_order.shipping_method FROM dukkan_b2b_party_links l JOIN dukkan_parties p ON p.store_id=l.store_id AND p.id=l.party_id JOIN users u ON u.id=l.user_id LEFT JOIN LATERAL (SELECT o.billing_details,o.shipping_address,o.shipping_method FROM b2b_orders o WHERE o.user_id=l.user_id AND "+approvedBillingOrderSql+" ORDER BY o.created_at ASC NULLS LAST,o.id::text ASC LIMIT 1) first_order ON TRUE WHERE l.store_id=$1 AND p.type IN ('customer','both') AND u.role='b2b_customer' AND u.is_active=1 AND u.application_status='approved' AND COALESCE(u.company_name,'')<>'Çalışkan B2B - Google Play İnceleme' FOR UPDATE OF p",[storeId])).rows;
+ let updated=0;
+ for(const p of rows){
+  const next=cariShippingAddress(p,p.billing_details,p.order_shipping,p.shipping_method);
+  if(!next.changed)continue;
+  const r=await db.query("UPDATE dukkan_parties SET shipping_address=COALESCE(NULLIF(BTRIM(shipping_address),''),$3),shipping_city=COALESCE(NULLIF(BTRIM(shipping_city),''),$4),shipping_district=COALESCE(NULLIF(BTRIM(shipping_district),''),$5) WHERE store_id=$1 AND id=$2 AND COALESCE(BTRIM(tax_number),'')=$6 AND (SELECT COUNT(*) FROM dukkan_b2b_party_links WHERE store_id=$1 AND party_id=$2)=1 RETURNING id",[storeId,p.id,next.address.address,next.address.city,next.address.district,taxKey(p.tax_number)]);
+  updated+=r.rows.length;
+ }
+ return updated;
 }
 export async function backfillB2BCariBillingAddresses(db:DB,storeId:number|string){
  const rows=await cariBillingRows(db,storeId,null,true);
@@ -115,7 +134,8 @@ export async function syncB2BCustomers(db:Pool,requestedStoreId?:number){
    await c.query("INSERT INTO dukkan_b2b_party_links(store_id,user_id,party_id) VALUES($1,$2,$3) ON CONFLICT(store_id,user_id) DO NOTHING",[sid,u.id,party.id]);
   }
   const addressesUpdated=await backfillB2BCariBillingAddresses(c,sid);
-  await c.query("COMMIT");return {status:"synced",eligible:customers.length,created,linked,already,conflicts,addressesUpdated};
+  const shippingAddressesUpdated=await backfillShippingAddresses(c,sid);
+  await c.query("COMMIT");return {status:"synced",eligible:customers.length,created,linked,already,conflicts,addressesUpdated,shippingAddressesUpdated};
  }catch(e){await c.query("ROLLBACK");throw e;}finally{c.release();}
 }
 const inflight=new Map<number,Promise<unknown>>(),last=new Map<number,number>();
