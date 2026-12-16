@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import express from "express";
 import type { AddressInfo } from "node:net";
-import { registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders } from "./edm";
+import { registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders, documentQuery, parseInvoiceDocument } from "./edm";
 
 const wsdl = `<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:soap12="http://schemas.xmlsoap.org/wsdl/soap12/" xmlns:tns="http://tempuri.org/">
 <wsdl:binding name="SOAP12" type="tns:EFaturaEDMPort"><soap12:binding transport="http://schemas.xmlsoap.org/soap/http"/><wsdl:operation name="Login"><soap12:operation soapAction="urn:wrong:Login"/></wsdl:operation></wsdl:binding>
@@ -16,6 +16,19 @@ test("EDM read-only invoice query validates dates and parses header without cont
   assert.equal(parseInvoiceHeaders(invoiceXml).rows[0].currency,"TRY");
   assert.equal(parseInvoiceHeaders('<GetInvoiceResponse/>').rows.length,0);
   assert.throws(()=>parseInvoiceHeaders(invoiceXml.replace('UUID="4A7D2053-FBE3-4E06-821E-B816DA575E43"','UUID="invalid"')));
+});
+const documentUuid="4a7d2053-fbe3-4e06-821e-b816da575e43";
+const pdfFixture=Buffer.from("%PDF-1.4\n%%EOF");
+const xmlFixture=Buffer.from('<?xml version="1.0" encoding="UTF-8"?><Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"></Invoice>');
+const documentResponse=(data:Buffer,uuid=documentUuid)=>'<GetInvoiceResponse><INVOICE UUID="'+uuid+'"><HEADER></HEADER><CONTENT>'+data.toString("base64")+'</CONTENT></INVOICE></GetInvoiceResponse>';
+test("EDM validates attachment format and exact invoice identity",()=>{
+  assert.equal(documentQuery({uuid:documentUuid,direction:"OUT",format:"HTML"}),null);
+  assert.equal(documentQuery({uuid:"bad",direction:"OUT",format:"PDF"}),null);
+  assert.deepEqual(parseInvoiceDocument(documentResponse(pdfFixture),documentUuid,"PDF"),pdfFixture);
+  assert.deepEqual(parseInvoiceDocument(documentResponse(xmlFixture),documentUuid,"XML"),xmlFixture);
+  assert.throws(()=>parseInvoiceDocument(documentResponse(pdfFixture,"00000000-0000-0000-0000-000000000000"),documentUuid,"PDF"));
+  assert.throws(()=>parseInvoiceDocument(documentResponse(Buffer.from("<html>error</html>")),documentUuid,"PDF"));
+  assert.throws(()=>parseInvoiceDocument(documentResponse(Buffer.from("<!DOCTYPE Invoice><Invoice/>")),documentUuid,"XML"));
 });
 test("EDM WSDL selects complete SOAP 1.1 actions only",()=>{
   assert.deepEqual(readSoap11Actions(wsdl),{Login:"urn:edm:Login",CheckCounter:"urn:edm:CheckCounter",Logout:"urn:edm:Logout",GetInvoice:"urn:edm:GetInvoice"});
@@ -64,6 +77,14 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     }
     if(action==='"urn:edm:GetInvoice"'){
       calls.push("GetInvoice");
+      if(body.includes('<HEADER_ONLY xmlns="">N</HEADER_ONLY>')){
+        assert.ok(body.includes("<UUID>"+documentUuid+"</UUID>"));
+        assert.ok(body.includes("<DIRECTION>OUT-EARCHIVE</DIRECTION>"));
+        assert.ok(body.includes("<READ_INCLUDED>true</READ_INCLUDED>"));
+        assert.ok(body.includes("<ISARCHIVED>true</ISARCHIVED>"));
+        const pdf=body.includes('<INVOICE_CONTENT_TYPE xmlns="">PDF</INVOICE_CONTENT_TYPE>');
+        return new Response(documentResponse(pdf?pdfFixture:xmlFixture));
+      }
       assert.ok(body.includes("<READ_INCLUDED>true</READ_INCLUDED>"));
       assert.ok(body.includes("<HEADER_ONLY xmlns=\"\">Y</HEADER_ONLY>"));
       assert.ok(body.includes("<DIRECTION>IN</DIRECTION>"));
@@ -140,10 +161,21 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     invoiceFault="<s:Fault><detail><RequestFault><ERROR_CODE>0</ERROR_CODE><ERROR_SHORT_DES>11014: private information</ERROR_SHORT_DES></RequestFault></detail></s:Fault>";
     const bad=await realFetch(base+"/api/admin/edm/invoices",options);
     assert.equal(bad.status,502);const badDetails=await bad.json();assert.ok(badDetails.error.includes("11014"));assert.ok(!JSON.stringify(badDetails).includes("private information"));
+    base=await start();
+    const docOptions={method:"POST",headers:{...authorized,"Content-Type":"application/json"},body:JSON.stringify({uuid:documentUuid,direction:"OUT-EARCHIVE",format:"PDF"})};
+    assert.equal((await realFetch(base+"/api/admin/edm/document",{...docOptions,headers:{"Content-Type":"application/json"}})).status,403);
+    assert.equal((await realFetch(base+"/api/admin/edm/document",{...docOptions,body:JSON.stringify({uuid:documentUuid,direction:"OUT-EARCHIVE",format:"HTML"})})).status,400);
+    const pdf=await realFetch(base+"/api/admin/edm/document",docOptions);
+    assert.equal(pdf.status,200);assert.equal(pdf.headers.get("content-type"),"application/pdf");
+    assert.ok(pdf.headers.get("content-disposition")?.includes("attachment"));
+    assert.deepEqual(Buffer.from(await pdf.arrayBuffer()),pdfFixture);
+    base=await start();
+    const xml=await realFetch(base+"/api/admin/edm/document",{...docOptions,body:JSON.stringify({uuid:documentUuid,direction:"OUT-EARCHIVE",format:"XML"})});
+    assert.equal(xml.status,200);assert.deepEqual(Buffer.from(await xml.arrayBuffer()),xmlFixture);
     delete process.env.EDM_TEST_PASSWORD;
     base=await start();
     assert.equal((await realFetch(base+"/api/admin/edm/test",{method:"POST",headers:authorized})).status,409);
-    assert.deepEqual(calls, ["Login","CheckCounter","Logout","Login","Login","Login","GetInvoice","Logout","Login","GetInvoice","Logout","Login","GetInvoice","Logout"]);
+    assert.deepEqual(calls, ["Login","CheckCounter","Logout","Login","Login","Login","GetInvoice","Logout","Login","GetInvoice","Logout","Login","GetInvoice","Logout","Login","GetInvoice","Logout","Login","GetInvoice","Logout"]);
   } finally {
     if (priorUser===undefined) delete process.env.EDM_TEST_USERNAME; else process.env.EDM_TEST_USERNAME=priorUser;
     if (priorPassword===undefined) delete process.env.EDM_TEST_PASSWORD; else process.env.EDM_TEST_PASSWORD=priorPassword;
