@@ -15,7 +15,7 @@ async function request<T>(path:string,body?:unknown):Promise<T>{
   const data=await r.json();if(!r.ok)throw Error(data.error||"İşlem tamamlanamadı.");return data;
 }
 const base="/api/admin/edm/b2b-orders";
-type MailboxResult={taxId:string;mode:string;mailboxes:{title:string;alias:string}[]};
+type MailboxResult={taxId:string;mode:string;registered:boolean;mailboxes:{title:string;alias:string}[]};
 const mailboxKey=(taxId:string)=>["edm-active-mailboxes",taxId];
 const getMailboxes=(taxId:string)=>request<MailboxResult>("/api/admin/edm/check-user",{taxId,expectedMode:"production"});
 function DirectSendForm({detail,onSaved}:{detail:Detail;onSaved:()=>void}){
@@ -26,12 +26,15 @@ function DirectSendForm({detail,onSaved}:{detail:Detail;onSaved:()=>void}){
   const [first,setFirst]=useState(""),[last,setLast]=useState("");
   const [alias,setAlias]=useState("");
   const [paymentDate,setPaymentDate]=useState(""),[shippingDate,setShippingDate]=useState(""),[carrierName,setCarrierName]=useState(""),[carrierTaxId,setCarrierTaxId]=useState("");
-  const archive=detail.draft?.payload.profile==="EARSIVFATURA",person=detail.recipient.taxId.length===11;
+  const savedProfile=detail.draft?.payload.profile||"",person=detail.recipient.taxId.length===11;
+  const [profileChoice,setProfileChoice]=useState("");
   const mailboxes=useQuery({queryKey:mailboxKey(detail.recipient.taxId),queryFn:()=>getMailboxes(detail.recipient.taxId),enabled:!detail.submission&&!!readiness.data?.enabled&&/^\d{10,11}$/.test(detail.recipient.taxId),staleTime:60000,retry:false});
   const aliases=mailboxes.data?.mailboxes||[];
+  const profile=mailboxes.data?.registered===false&&aliases.length===0?"EARSIVFATURA":aliases.length>0?(["TEMELFATURA","TICARIFATURA"].includes(savedProfile)?savedProfile:profileChoice):savedProfile;
+  const archive=profile==="EARSIVFATURA";
   const resolvedAlias=aliases.length===1?aliases[0].alias:alias;
-  const mailboxReady=!!mailboxes.data&&(archive?aliases.length===0:aliases.some(m=>m.alias===resolvedAlias));
-  const send=useMutation({mutationFn:()=>request<{submitted:boolean;uuid:string;number:string}>(base+"/"+encodeURIComponent(detail.id)+"/send",{confirmed:true,buyerFirstName:first,buyerLastName:last,receiverAlias:resolvedAlias,...(archive?{internet:{paymentDate,shippingDate,carrierName,carrierTaxId}}:{})}),onSuccess:async result=>{setPdfPending(true);setPdfError("");try{await request(base+"/"+encodeURIComponent(detail.id)+"/official-link",{uuid:result.uuid,archive:false,confirmed:true});onSaved();}catch{setPdfError("EDM gönderimi kabul edildi. PDF henüz doğrulanamadı; tekrar fatura kesmeyin.");}finally{setPdfPending(false);void qc.invalidateQueries({queryKey:["edm-b2b-order",detail.id]});void qc.invalidateQueries({queryKey:["edm-b2b-invoices"]});}},onError:()=>{void qc.invalidateQueries({queryKey:["edm-b2b-order",detail.id]});void qc.invalidateQueries({queryKey:["edm-b2b-invoices"]});}});
+  const mailboxReady=!!mailboxes.data&&(archive?mailboxes.data.registered===false&&aliases.length===0:["TEMELFATURA","TICARIFATURA"].includes(profile)&&aliases.some(m=>m.alias===resolvedAlias));
+  const send=useMutation({mutationFn:()=>request<{submitted:boolean;uuid:string;number:string}>(base+"/"+encodeURIComponent(detail.id)+"/send",{confirmed:true,buyerFirstName:first,buyerLastName:last,receiverAlias:resolvedAlias,profile,...(archive?{internet:{paymentDate,shippingDate,carrierName,carrierTaxId}}:{})}),onSuccess:async result=>{setPdfPending(true);setPdfError("");try{await request(base+"/"+encodeURIComponent(detail.id)+"/official-link",{uuid:result.uuid,archive:false,confirmed:true});onSaved();}catch{setPdfError("EDM gönderimi kabul edildi. PDF henüz doğrulanamadı; tekrar fatura kesmeyin.");}finally{setPdfPending(false);void qc.invalidateQueries({queryKey:["edm-b2b-order",detail.id]});void qc.invalidateQueries({queryKey:["edm-b2b-invoices"]});}},onError:()=>{void qc.invalidateQueries({queryKey:["edm-b2b-order",detail.id]});void qc.invalidateQueries({queryKey:["edm-b2b-invoices"]});}});
   const allowed=readiness.data?.enabled&&mailboxReady&&!detail.submission&&!detail.reasons.length&&(!person||!!first.trim()&&!!last.trim())&&(!archive||!!paymentDate&&!!shippingDate&&!!carrierName.trim()&&/^\d{10}$/.test(carrierTaxId));
   const fieldInput=(label:string,value:string,set:(v:string)=>void,type="text")=><label className="block text-xs font-medium">{label}<input type={type} className={field} disabled={send.isPending||!!detail.submission} value={value} onChange={e=>{set(e.target.value);}}/></label>;
   return <section className="space-y-3 rounded-xl border bg-card p-4">
@@ -43,8 +46,9 @@ function DirectSendForm({detail,onSaved}:{detail:Detail;onSaved:()=>void}){
     {person&&<div className="grid gap-2 sm:grid-cols-2">{fieldInput("Alıcının resmi adı",first,setFirst)}{fieldInput("Alıcının resmi soyadı",last,setLast)}</div>}
     {mailboxes.isFetching&&<p className="text-sm text-muted-foreground">EDM mükellefiyeti kontrol ediliyor…</p>}
     {mailboxes.isError&&<div role="alert" className="text-sm text-destructive">{mailboxes.error.message} <Button type="button" variant="outline" size="sm" onClick={()=>void mailboxes.refetch()}>Tekrar sorgula</Button></div>}
-    {mailboxes.data&&!archive&&aliases.length===0&&<p role="alert" className="text-sm text-destructive">Aktif e-Fatura posta kutusu bulunamadı. VKN ve mükellefiyet bilgilerini kontrol edin.</p>}
-    {mailboxes.data&&archive&&aliases.length>0&&<p role="alert" className="text-sm text-destructive">Alıcı e-Fatura mükellefi; e-Arşiv senaryosu uygun değil.</p>}
+    {mailboxes.data&&mailboxes.data.registered===false&&aliases.length===0&&<p className="text-sm text-muted-foreground">EDM aktif mükellef kaydı döndürmedi. Belge türü: e-Arşiv.{savedProfile!=="EARSIVFATURA"?" Gönderimde taslak senaryosu güncellenecek.":""}</p>}
+    {mailboxes.data&&mailboxes.data.registered!==false&&aliases.length===0&&<p role="alert" className="text-sm text-destructive">Aktif e-Fatura posta kutusu doğrulanamadı. VKN ve mükellefiyet bilgilerini kontrol edin; gönderim engellendi.</p>}
+    {aliases.length>0&&!["TEMELFATURA","TICARIFATURA"].includes(savedProfile)&&<label className="block text-xs font-medium">Alıcı e-Fatura mükellefi. Fatura senaryosu<select className={field} value={profileChoice} disabled={send.isPending} onChange={e=>setProfileChoice(e.target.value)}><option value="">Senaryo seçin</option><option value="TEMELFATURA">Temel fatura</option><option value="TICARIFATURA">Ticari fatura</option></select></label>}
     {!archive&&aliases.length>1&&<label className="block text-xs font-medium">Alıcının aktif posta kutusu<select className={field} disabled={send.isPending||!!detail.submission} value={alias} onChange={e=>setAlias(e.target.value)}><option value="">Posta kutusu seçin</option>{aliases.map(m=><option key={m.alias} value={m.alias}>{m.alias}</option>)}</select></label>}
     {!archive&&aliases.length===1&&<p className="text-xs text-muted-foreground">Alıcı posta kutusu otomatik doğrulandı.</p>}
     {archive&&<div className="grid gap-2 sm:grid-cols-2"><p className="sm:col-span-2 text-xs text-muted-foreground">e-Arşiv internet satışı için gerçek ödeme ve gönderim bilgilerini girin. İlk sürüm tüzel kişi taşıyıcıyı destekler.</p>{fieldInput("Ödeme tarihi",paymentDate,setPaymentDate,"date")}{fieldInput("Gönderim tarihi",shippingDate,setShippingDate,"date")}{fieldInput("Taşıyıcı firma unvanı",carrierName,setCarrierName)}{fieldInput("Taşıyıcı VKN",carrierTaxId,setCarrierTaxId)}</div>}
