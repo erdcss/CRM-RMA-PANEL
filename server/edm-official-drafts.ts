@@ -16,7 +16,10 @@ export const draftSchema=z.object({
 // Stored order amounts are gross (including VAT); never guess a tax rate or
 // silently discard discounts, shipping, installment differences or supplier splits.
 const orderIdPattern=/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
-const paid=(row:any)=>["SUCCESS","bank_confirmed"].includes(String(row.payment_status))&&!/cancel|iptal|refund|return|failed/i.test(String(row.status));
+const excludedOrderStatus=/cancel|iptal|refund|return|failed/i;
+export const paid=(row:any)=>["SUCCESS","bank_confirmed"].includes(String(row.payment_status))&&!excludedOrderStatus.test(String(row.status));
+// Keep the SQL queue predicate identical to the server-side draft guard.
+export const paidOrderSql="o.payment_status IN ('SUCCESS','bank_confirmed') AND COALESCE(o.status,'') !~* 'cancel|iptal|refund|return|failed'";
 const minor=(v:unknown)=>{const s=String(v??"");if(!/^\d{1,12}(?:\.\d{1,2})?$/.test(s))return -1;const [whole,fraction=""]=s.split(".");return Number(whole)*100+Number(fraction.padEnd(2,"0"));};
 const str=(v:unknown,max:number)=>typeof v==="string"?v.trim().slice(0,max):"";
 export function orderDraftSource(row:any){
@@ -59,7 +62,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
   // Match only the account that placed the order, never company name or invoice amount.
   const sourceSql="FROM b2b_orders o JOIN users u ON u.id=o.user_id AND u.role='b2b_customer'";
   const invoiceMatch="i.user_id=o.user_id AND i.order_number=o.order_number";
-  const nonFailed="COALESCE(o.status,'') NOT IN ('payment_failed','cancelled','canceled') AND COALESCE(o.payment_status,'') NOT IN ('FAILURE','initialize_failed') AND COALESCE(o.payment_status,'') NOT LIKE '3ds_failed%'";
+  const nonFailed=paidOrderSql;
   app.get("/api/admin/edm/b2b-orders",admin,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
     if(activeMode()!=="production")return res.status(409).json({error:"B2B gerçek siparişleri yalnızca canlı ortamda gösterilir."});
