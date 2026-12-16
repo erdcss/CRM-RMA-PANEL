@@ -10,7 +10,9 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.caliskangroup.business",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSBluetoothAlwaysUsageDescription": "Çalışkan Business barkod etiketi yazdırmak için Bluetooth erişimini kullanır.",
+        "NSBluetoothPeripheralUsageDescription": "Çalışkan Business barkod etiketi yazdırmak için Bluetooth erişimini kullanır."
       }
     },
     "android": {
