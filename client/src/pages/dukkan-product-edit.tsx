@@ -5,7 +5,7 @@ import {backOr} from "@/lib/navigation-history";
 import { ArrowLeft, Check, ImagePlus, Loader2, Package, Plus, Save, ShieldCheck, Trash2, UploadCloud } from "lucide-react";
 import { fileToProductDataUrl } from "@/lib/compress-image";
 import { DukkanCampaignPriceControl } from "@/components/dukkan-campaign-price-control";
-import { parseMarkupPercent, parsePriceInput, productProfitPreview, suggestedSaleFromMarkup } from "@/lib/dukkan-profit-price";
+import { parseMarkupPercent, parsePriceInput, productProfitPreview, suggestedSaleFromMarkup, vatPriceFromNet, VAT_PRICE_RATES, type VatPriceRate } from "@/lib/dukkan-profit-price";
 
 type CategoryAssignment={category:string;subcategoryId:string|null};
 import {loadB2BHomepageCategories,findB2BCategoryCard,type B2BHomepageCategories} from "@/lib/b2b-categories";
@@ -66,6 +66,9 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
   const toggleCategory=(entry:CategoryAssignment)=>{setCategoriesDirty(true);setAssignments(old=>old.some(a=>categoryKey(a)===categoryKey(entry))?old.filter(a=>categoryKey(a)!==categoryKey(entry)):[...old,entry]);};
   const [selectedMarkup,setSelectedMarkup]=useState<MarkupSelection|null>(null);
   const [campaignEnabled,setCampaignEnabled]=useState(false);
+  const [vatOpen,setVatOpen]=useState(false);
+  const [vatNet,setVatNet]=useState("");
+  const [vatRate,setVatRate]=useState<VatPriceRate|null>(null);
   const [customMarkup,setCustomMarkup]=useState("");
   const [published,setPublished]=useState(false);
   const [allowBackorder,setAllowBackorder]=useState(false);
@@ -121,6 +124,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
         setSelectedMarkup(null);
         setCustomMarkup("");
         setCampaignEnabled(product.campaign_price != null);
+        setVatOpen(false);setVatNet("");setVatRate(null);
         setFields({
           name:String(product.name||""),sku:String(product.sku||""),
           barcode:String(product.barcode||""),brand:String(product.brand||""),
@@ -166,6 +170,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
       return proposed===null?old:{...old,salePrice:proposed.toFixed(2)};
     });
   };
+  const vatPreview=vatRate===null?null:vatPriceFromNet(vatNet,vatRate);
   const profitPreview=productProfitPreview(fields.purchasePrice,fields.salePrice);
   const canApplyMarkup=(parsePriceInput(fields.purchasePrice)||0)>0;
   const invalidCustomMarkup=selectedMarkup==="custom"&&customMarkup.trim()!==""&&parseMarkupPercent(customMarkup)===null;
@@ -328,6 +333,17 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
               {field("purchasePrice","Alış Fiyatı (TL)","number",true)}
               <div className="min-w-0">
                 {field("salePrice","Satış Fiyatı (TL)","number",true)}
+                <div className="mt-2">
+                  <button type="button" aria-expanded={vatOpen} disabled={saving} onClick={()=>setVatOpen(v=>!v)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 text-xs font-bold text-[#17385f] hover:bg-sky-100 disabled:opacity-50">{vatOpen?"KDV hesaplamasını kapat":"% Ürüne KDV Uygula"}</button>
+                  {vatOpen&&<div className="mt-2 space-y-3 rounded-xl border border-[#d9e6f6] bg-[#f7faff] p-3">
+                    <label className="block"><span className={labelStyle}>KDV hariç satış fiyatı (TL)</span><DukkanMoneyInput value={vatNet} min={0.01} max={1000000000} className={fieldStyle} disabled={saving} onValueChange={setVatNet} placeholder="Örn. 375,00"/></label>
+                    <button type="button" disabled={saving||!(Number(fields.salePrice)>0)} onClick={()=>setVatNet(fields.salePrice)} className="text-xs font-semibold text-sky-800 underline">Mevcut satış fiyatını KDV hariç tutar olarak al</button>
+                    <div className="grid grid-cols-3 gap-1.5">{VAT_PRICE_RATES.map(rate=><button type="button" key={rate} aria-pressed={vatRate===rate} disabled={saving} onClick={()=>setVatRate(rate)} className={"min-h-9 rounded-lg border text-sm font-bold "+(vatRate===rate?"border-sky-700 bg-[#17385f] text-white":"border-slate-200 bg-white text-[#17385f] hover:border-sky-400")}>%{rate}</button>)}</div>
+                    <div className="space-y-1 rounded-lg border border-slate-200 bg-white p-3 text-xs"><div className="flex justify-between gap-2"><span>KDV hariç tutar</span><strong>{vatPreview?formatTRY(vatPreview.net):"—"}</strong></div><div className="flex justify-between gap-2"><span>KDV tutarı</span><strong>{vatPreview?formatTRY(vatPreview.vat):"—"}</strong></div><div className="mt-2 flex justify-between gap-2 border-t pt-2 text-sm text-[#17385f]"><span>KDV dahil satış fiyatı</span><strong>{vatPreview?formatTRY(vatPreview.gross):"—"}</strong></div></div>
+                    <button type="button" disabled={saving||!vatPreview||Number(fields.salePrice)===vatPreview.gross} onClick={()=>{if(vatPreview){update("salePrice",vatPreview.gross.toFixed(2));}}} className="w-full rounded-lg bg-[#122a51] px-3 py-2.5 text-xs font-bold text-white disabled:opacity-40">{vatPreview&&Number(fields.salePrice)===vatPreview.gross?"Satış fiyatına uygulandı":"KDV dahil fiyatı uygula"}</button>
+                    <p className="text-[11px] leading-4 text-slate-500">Yalnızca seçtiğiniz net tutara KDV ekler. Kampanya fiyatı değişmez; varsa KDV dahil olarak ayrıca kontrol edin. Ürünün resmi vergi oranını belirlemez. Kaydetmeden fiyat değişikliği yayınlanmaz.</p>
+                  </div>}
+                </div>
                 <DukkanCampaignPriceControl salePrice={fields.salePrice}
                   campaignPrice={fields.campaignPrice} enabled={campaignEnabled} disabled={saving}
                   onToggle={setCampaignEnabled}
