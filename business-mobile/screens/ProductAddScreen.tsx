@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -14,6 +14,7 @@ import {
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import { apiFetch } from "../lib/api";
+import { printBusinessBarcode, savedBusinessPrinter, scanBusinessPrinters, type BusinessPrinter } from "../lib/niimbot";
 import { C } from "../ui/theme";
 import type { B2BProduct } from "../types";
 import { BackHeader, SectionTitle } from "./common";
@@ -61,6 +62,13 @@ export function ProductAddScreen({
 }) {
   const [form, setForm] = useState<ProductForm>(initialForm);
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const printing = useRef(false);
+  const [savedBarcode, setSavedBarcode] = useState<string | null>(null);
+  const [printerBusy, setPrinterBusy] = useState(false);
+  const [printerMessage, setPrinterMessage] = useState("");
+  const [printerDone, setPrinterDone] = useState(false);
+  const [printers, setPrinters] = useState<BusinessPrinter[]>([]);
   const [loadingProduct, setLoadingProduct] = useState(Boolean(productId));
   const [loadError, setLoadError] = useState("");
   const [variants, setVariants] = useState<unknown[]>([]);
@@ -189,8 +197,46 @@ export function ProductAddScreen({
     set("images", [...form.images, ...next]);
   }
 
-  async function submit() {
-    if (busy || loadingProduct || loadError) return;
+  async function printAssignedBarcode(value: string, selected?: BusinessPrinter, discover = false) {
+    if (printing.current) return;
+    printing.current = true;
+    setPrinterBusy(true);
+    setPrinters([]);
+    setPrinterMessage("Yazıcı kontrol ediliyor…");
+    try {
+      const printer = selected ?? await savedBusinessPrinter();
+      if (discover || !printer) {
+        const found = await scanBusinessPrinters();
+        setPrinters(found);
+        setPrinterMessage(found.length ? "Etiketi yazdırmak için yazıcınızı seçin." : "Yakında yazıcı bulunamadı. Yazıcıyı açıp tekrar arayın.");
+        return;
+      }
+      setPrinterMessage("Etiket yazıcıya gönderiliyor…");
+      await printBusinessBarcode(value, printer);
+      setPrinterDone(true);
+      setPrinterMessage("Barkod etiketi yazıcıya gönderildi.");
+    } catch (error) {
+      setPrinterMessage((error instanceof Error ? error.message : "Yazdırılamadı") + " Ürün kaydedildi. Yeniden yazdırmadan önce etiketi kontrol edin.");
+    } finally {
+      printing.current = false;
+      setPrinterBusy(false);
+    }
+  }
+
+  function assignBarcode() {
+    if (saving.current || busy || savedBarcode) return;
+    if (form.barcode.trim()) {
+      Alert.alert("Mevcut barkod değiştirilsin mi?", "Yeni bir 9 haneli dahili barkod atanacak. Eski barkodun yerine geçer.", [
+        { text: "Vazgeç", style: "cancel" },
+        { text: "Barkodu değiştir ve yazdır", onPress: () => void submit(true) },
+      ]);
+    } else {
+      void submit(true);
+    }
+  }
+
+  async function submit(assign = false) {
+    if (saving.current || busy || loadingProduct || loadError || savedBarcode) return;
     if (!form.sku.trim() || !form.name.trim()) {
       Alert.alert("Eksik bilgi", "Stok kodu ve ürün adı zorunludur.");
       return;
@@ -214,14 +260,16 @@ export function ProductAddScreen({
       return;
     }
 
+    saving.current = true;
     setBusy(true);
     try {
-      await apiFetch(productId ? "/api/admin/b2b-products/" + encodeURIComponent(productId) : "/api/admin/b2b-products", {
+      const saved = await apiFetch<B2BProduct & { barcodeAssigned?: boolean }>(productId ? "/api/admin/b2b-products/" + encodeURIComponent(productId) : "/api/admin/b2b-products", {
         method: productId ? "PATCH" : "POST",
         body: JSON.stringify({
           sku: form.sku.trim(),
           name: form.name.trim(),
           barcode: form.barcode.trim(),
+          ...(assign ? { assignBarcode: true } : {}),
           brand: form.brand.trim(),
           category: form.category.trim(),
           collectionName: form.collectionName.trim(),
@@ -239,6 +287,19 @@ export function ProductAddScreen({
         }),
       });
 
+      if (assign) {
+        const code = String(saved?.barcode ?? "");
+        if (saved?.barcodeAssigned !== true || !/^[0-9]{9}$/.test(code)) {
+          Alert.alert("Ürün kaydedildi", "Sunucu geçerli bir dahili barkod döndürmedi. Yazdırma yapılmadı.", [{ text: "Tamam", onPress: onCreated }]);
+          return;
+        }
+        set("barcode", code);
+        setSavedBarcode(code);
+        setPrinterDone(false);
+        void printAssignedBarcode(code);
+        return;
+      }
+
       Alert.alert(productId ? "Ürün güncellendi" : "Ürün eklendi", productId ? "Ürün bilgileri ve görselleri kaydedildi." : "Ürün Çalışkan B2B kataloğuna kaydedildi.", [
         { text: "Tamam", onPress: onCreated },
       ]);
@@ -248,6 +309,7 @@ export function ProductAddScreen({
         error instanceof Error ? error.message : "Bilinmeyen hata",
       );
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -294,6 +356,16 @@ export function ProductAddScreen({
               <Text style={s.scanText}>Kamera ile Tara</Text>
             </TouchableOpacity>
           </View>
+
+          <TouchableOpacity
+            style={[s.assignButton, busy && s.disabled]}
+            disabled={busy || !!savedBarcode}
+            accessibilityRole="button"
+            onPress={assignBarcode}
+          >
+            <Text style={s.assignText}>Ürüne barkod ata</Text>
+            <Text style={s.assignHint}>Kaydet ve NIIMBOT ile otomatik yazdır</Text>
+          </TouchableOpacity>
 
           <Field label="Marka" value={form.brand} onChangeText={(value) => set("brand", value)} />
           <Field label="Kategori" value={form.category} onChangeText={(value) => set("category", value)} />
@@ -401,6 +473,27 @@ export function ProductAddScreen({
           )}
         </TouchableOpacity>
       </ScrollView>
+
+      <Modal visible={savedBarcode !== null} transparent animationType="fade" onRequestClose={() => { if (!printerBusy) onCreated(); }}>
+        <View style={s.printOverlay}>
+          <View style={s.printCard}>
+            <Text style={s.label}>Barkod ürüne kaydedildi</Text>
+            <Text style={s.printCode}>{savedBarcode}</Text>
+            <Text style={s.assignHint}>{printerMessage}</Text>
+            {printerBusy ? <ActivityIndicator color={C.blue} /> : null}
+            {!printerBusy && !printerDone ? (
+              <>
+                <ScrollView style={{ maxHeight: 180 }}>
+                  {printers.map(printer => <TouchableOpacity key={printer.id} style={s.assignButton} onPress={() => { if (savedBarcode) void printAssignedBarcode(savedBarcode, printer); }}><Text style={s.assignText}>{printer.name}</Text></TouchableOpacity>)}
+                </ScrollView>
+                <TouchableOpacity style={s.assignButton} onPress={() => { if (savedBarcode) void printAssignedBarcode(savedBarcode); }}><Text style={s.assignText}>Tekrar yazdır</Text></TouchableOpacity>
+                <TouchableOpacity style={s.assignButton} onPress={() => { if (savedBarcode) void printAssignedBarcode(savedBarcode, undefined, true); }}><Text style={s.assignText}>Yazıcı ara / değiştir</Text></TouchableOpacity>
+              </>
+            ) : null}
+            <TouchableOpacity disabled={printerBusy} style={[s.assignButton, printerBusy && s.disabled]} onPress={onCreated}><Text style={s.assignText}>{printerDone ? "Tamam" : "Yazdırmadan kapat"}</Text></TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={scannerOpen} animationType="slide" onRequestClose={() => setScannerOpen(false)}>
         <View style={s.scannerRoot}>
@@ -527,6 +620,12 @@ const s = StyleSheet.create({
     fontSize: 14,
     paddingHorizontal: 14,
   },
+  assignButton: { backgroundColor: C.blue, padding: 12, borderRadius: 10, marginBottom: 10, alignItems: "center" },
+  assignText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
+  assignHint: { fontSize: 12, lineHeight: 18, color: C.muted, marginVertical: 5 },
+  printOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", padding: 20 },
+  printCard: { backgroundColor: "#FFFFFF", padding: 20, borderRadius: 16 },
+  printCode: { fontSize: 26, fontWeight: "700", color: "#071019", letterSpacing: 2, marginVertical: 12 },
   barcodeRow: { flexDirection: "row", gap: 8, marginBottom: 14 },
   barcodeInput: { flex: 1 },
   scanButton: {

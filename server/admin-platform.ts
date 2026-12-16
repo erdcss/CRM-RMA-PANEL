@@ -1,5 +1,6 @@
 import type { Express, RequestHandler } from "express";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
+import type { PoolClient } from "pg";
 import { supplierOrderView } from "./supplier-privacy";
 import { generateSupplierOrderPdf } from "./supplier-order-pdf";
 import { pool } from "./db";
@@ -54,6 +55,41 @@ const LIVE_PAID_B2B_ORDER_SQL = `
   AND LOWER(TRIM(COALESCE(status, ''))) IN
     ('paid', 'paid_stock_review', 'approved', 'confirmed', 'onaylandi')
 `;
+// Assign an internal Code128 barcode in the same transaction as the product write.
+// A table write lock serializes allocation against concurrent catalog writes, including bulk imports.
+async function withAssignedProductBarcode<T>(
+  product: { barcode: string },
+  assign: boolean,
+  write: (db: NonNullable<typeof pool> | PoolClient) => Promise<T>,
+): Promise<T> {
+  if (!pool) throw new Error("Veritabanı bağlantısı yok");
+  if (!assign) return write(pool);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE b2b_products IN SHARE ROW EXCLUSIVE MODE");
+    let assigned = false;
+    for (let attempt = 0; attempt < 64; attempt++) {
+      const candidate = String(randomInt(100000000, 1000000000));
+      const exists = await client.query("SELECT 1 FROM b2b_products WHERE barcode = $1 LIMIT 1", [candidate]);
+      if (!exists.rowCount) {
+        product.barcode = candidate;
+        assigned = true;
+        break;
+      }
+    }
+    if (!assigned) throw new Error("Benzersiz barkod oluşturulamadı");
+    const result = await write(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 const PLATFORM_SQL = `
 CREATE TABLE IF NOT EXISTS platform_settings (
   key TEXT PRIMARY KEY,
@@ -1799,7 +1835,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
     }
 
     try {
-      const result = await pool.query(
+      const result = await withAssignedProductBarcode(product, req.body?.assignBarcode === true, (db) => db.query(
         `INSERT INTO b2b_products (
           sku, name, brand, category, description, price, stock,
           min_order_qty, units_per_box, image_data, images, barcode,
@@ -1825,9 +1861,9 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
           JSON.stringify(product.variants),
           assignment.id,
         ],
-      );
+      ));
       notifyMetaCatalogChange();
-      return res.status(201).json(result.rows[0]);
+      return res.status(201).json(req.body?.assignBarcode === true ? { ...result.rows[0], barcodeAssigned: true } : result.rows[0]);
     } catch (error: any) {
       if (error?.code === "23505") {
         return res.status(409).json({ error: "Bu stok koduyla kayıtlı bir ürün var" });
@@ -2043,7 +2079,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
     }
 
     try {
-      const result = await pool.query(
+      const result = await withAssignedProductBarcode(product, req.body?.assignBarcode === true, (db) => db.query(
         `UPDATE b2b_products
          SET sku = $2,
              name = $3,
@@ -2081,11 +2117,11 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
           product.tags,
           JSON.stringify(product.variants),
         ],
-      );
+      ));
 
       if (!result.rows[0]) return res.status(404).json({ error: "Ürün bulunamadı" });
       notifyMetaCatalogChange();
-      return res.json(result.rows[0]);
+      return res.json(req.body?.assignBarcode === true ? { ...result.rows[0], barcodeAssigned: true } : result.rows[0]);
     } catch (error: any) {
       if (error?.code === "23505") {
         return res.status(409).json({ error: "Bu stok kodu başka bir üründe kullanılıyor" });
