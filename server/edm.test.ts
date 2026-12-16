@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {calculateB2BInvoice} from "../shared/edm-b2b-billing";
 import {verifyB2BOfficialXml} from "./edm-official-link";
 import {buildB2BInvoiceUbl} from "./edm-b2b-ubl";
+import {cariBillingAddress,resolveEdmCariRecipient,backfillB2BCariBillingAddresses} from "./dukkan-b2b-customers";
 import {draftSchema,orderDraftSource,netUnitFromGross,paid,paidOrderSql,registerOfficialDraftRoutes} from "./edm-official-drafts";
 import express from "express";
 import type { AddressInfo } from "node:net";
@@ -379,4 +380,38 @@ test("UBL sale uses a stable ETTN, exact VAT and discount and requires internet 
   const efatura=buildB2BInvoiceUbl({...input,profile:"TEMELFATURA"});
   assert.equal(efatura.internetHeader,"");
   assert.throws(()=>buildB2BInvoiceUbl({...input,profile:"TEMELFATURA",recipient:{...party,taxId:"12345678901"}}));
+});
+
+
+test("Cari billing fills only missing coherent address components for one matching tax identity",()=>{
+ const p={tax_number:"1234567890",user_tax_number:"1234567890",link_count:"1",address:"",district:"",city:"İstanbul"};
+ const b={taxNumber:"1234567890",addressLine:"Test sokak 1",district:"Fatih",city:"İstanbul"};
+ assert.deepEqual(cariBillingAddress(p,b),{address:{address:"Test sokak 1",district:"Fatih",city:"İstanbul"},changed:true});
+ assert.equal(cariBillingAddress({...p,city:"Ankara"},b).changed,false);
+ assert.equal(cariBillingAddress({...p,link_count:"2"},b).changed,false);
+ assert.equal(cariBillingAddress({...p,user_tax_number:"9999999999"},b).changed,false);
+ assert.equal(cariBillingAddress(p,{...b,taxNumber:"9999999999"}).changed,false);
+ assert.equal(cariBillingAddress(p,{...b,addressLine:""}).changed,false);
+ assert.equal(cariBillingAddress({...p,address:"Manuel adres",district:"Fatih"},b).changed,false);
+});
+test("First approved order address is persisted in linked cari, and recipient comes from cari",async()=>{
+ const {PGlite}=await import("@electric-sql/pglite");const db=new PGlite();
+ try{
+  await db.exec("CREATE TABLE dukkan_stores(id bigint,name text); CREATE TABLE users(id int,role text,is_active int,application_status text,company_name text,tax_number text); CREATE TABLE dukkan_parties(id bigint,store_id bigint,type text,name text,tax_number text,tax_office text,address text,city text,district text); CREATE TABLE dukkan_b2b_party_links(store_id bigint,user_id int,party_id bigint); CREATE TABLE b2b_orders(id text,user_id int,order_number text,created_at timestamptz,status text,fulfillment_status text,payment_method text,payment_status text,billing_details jsonb); INSERT INTO dukkan_stores VALUES(1,'Çalışkan Group'); INSERT INTO users VALUES(1,'b2b_customer',1,'approved','Test','1234567890'); INSERT INTO dukkan_parties VALUES(2,1,'customer','Cari unvan','1234567890','Cari vergi dairesi',null,null,null); INSERT INTO dukkan_b2b_party_links VALUES(1,1,2);");
+  const add=async(id:string,date:string,status:string,payment:string,street:string)=>db.query("INSERT INTO b2b_orders VALUES($1,1,$1,$2,$3,'pending','bank_transfer',$4,$5)",[id,date,status,payment,JSON.stringify({companyName:"Sipariş unvanı",taxNumber:"1234567890",taxOffice:"Sipariş vergi dairesi",addressLine:street,city:"İstanbul",district:"Fatih"})]);
+  await add("unpaid","2026-12-01","processing","initialized","Yanlış adres");
+  await add("first","2026-12-02","paid","bank_confirmed","İlk adres");
+  await add("latest","2026-12-03","shipped","bank_confirmed","Son adres");
+  const adapter={query:(sql:string,args?:any[])=>db.query(sql,args)} as any;
+  const preview=await resolveEdmCariRecipient(adapter,1,"1234567890");
+  assert.equal(preview.recipient?.address,"İlk adres");assert.equal(preview.recipient?.name,"Cari unvan");assert.equal(preview.recipient?.taxOffice,"Cari vergi dairesi");
+  assert.equal(preview.addressSource,"first");
+  assert.equal((await db.query("SELECT address FROM dukkan_parties")).rows[0].address,null);
+  assert.equal(await backfillB2BCariBillingAddresses(adapter,1),1);
+  assert.equal((await db.query("SELECT address FROM dukkan_parties")).rows[0].address,"İlk adres");
+  assert.equal(await backfillB2BCariBillingAddresses(adapter,1),0);
+  assert.equal((await resolveEdmCariRecipient(adapter,1,"9999999999")).recipient,null);
+  await db.exec("UPDATE dukkan_parties SET address='Manuel adres'");
+  assert.equal((await resolveEdmCariRecipient(adapter,1,"1234567890",true)).recipient?.address,"Manuel adres");
+ }finally{await db.close();}
 });
