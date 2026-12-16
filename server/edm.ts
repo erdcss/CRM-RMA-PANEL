@@ -87,7 +87,14 @@ async function call(contract: Contract, op: Operation, session: string, fields =
     response = await fetch(endpoint, { method: "POST", redirect: "error", headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: '"' + action + '"' }, body: xml, signal: AbortSignal.timeout(15000) });
     result = await response.text();
   } catch (error) { throw networkError(error, op); }
-  const providerCode = [value(result,"ERROR_CODE"),value(result,"RETURN_CODE")].find(v=>v && /^-?\d{1,9}$/.test(v));
+  // EDM documents ERROR_CODE as unused in some RequestFault versions.
+  // Read only a documented numeric prefix from the short fault description,
+  // never disclose raw fault messages or stack traces.
+  const shortFaults=[value(result,"ERROR_SHORT_DES"),value(result,"faultstring")].filter((v):v is string=>!!v).map(decodeXml);
+  const knownCode=shortFaults.map(v=>v.match(/^\s*(?:\[\s*)?(1[01]\d{3})(?:\s*\]|[\s:;.-]|$)/)?.[1]).find(Boolean);
+  const explicitCode=[value(result,"ERROR_CODE"),value(result,"RETURN_CODE")].find(v=>v&&/^-?\d{1,9}$/.test(v)&&v!=="0");
+  const noInvoice=shortFaults.some(v=>/^fatura bulunamad[ıi][.!]?\s*$/iu.test(v.trim()));
+  const providerCode=knownCode||explicitCode||(op==="GetInvoice"&&noInvoice?"11017":undefined);
   if (response.status===401 || response.status===403) throw new EdmError("HTTP_AUTH",op,response.status,providerCode);
   if (response.status===415 || (/Fault\b/i.test(result) && /ActionNotSupported|ContractFilter|SOAPAction|action.{0,80}not supported/i.test(result))) throw new EdmError("SOAP_ACTION",op,response.status,providerCode);
   if (/<(?:[\w.-]+:)?Fault\b/i.test(result)) throw new EdmError("SOAP_FAULT",op,response.status,providerCode);
@@ -105,7 +112,7 @@ const messages: Record<Diagnostic,string> = {
   HTTP_AUTH:"EDM web servis erişimine izin verilmedi (kullanıcı, servis yetkisi veya IP erişimi kontrol edilmeli).",
   HTTP_ERROR:"EDM web servisi başarısız HTTP yanıtı verdi.",
   SOAP_ACTION:"EDM SOAP işlem başlığını kabul etmedi. Web servis sözleşmesi kontrol edilmeli.",
-  SOAP_FAULT:"EDM SOAP isteğini reddetti. Web servis kullanıcı bilgileri ve yetkisi kontrol edilmeli.",
+  SOAP_FAULT:"EDM SOAP isteğini reddetti. Sorgu kriterleri veya web servis yetkisi kontrol edilmeli.",
   SOAP_FORMAT:"EDM beklenen SOAP yanıtını döndürmedi.",
   EDM_REJECTED:"EDM işlemi kabul etmedi.",
   NO_SESSION:"EDM geçerli oturum kimliği döndürmedi.",
@@ -117,7 +124,8 @@ function diagnostic(error: unknown, operation: Operation, source: Contract["sour
   const parts: string[] = [e.code, e.operation, source];
   if(e.status!==undefined)parts.push("HTTP "+e.status);
   if(e.providerCode!==undefined)parts.push("EDM "+e.providerCode);
-  return {error: messages[e.code]+" ("+parts.join(" / ")+")",code:e.code,operation:e.operation,contractSource:source};
+  const explanations:Record<string,string>={"11014":"EDM tarih aralığı veya belge kimliği kriterini kabul etmedi.","11015":"EDM belge yönünü kabul etmedi.","11011":"EDM kullanıcı yetkilerini alamadı.","11012":"EDM kullanıcı yetkisi bulunamadı.","11041":"EDM başlangıç tarihini alamadı.","11042":"EDM bitiş tarihini alamadı."};
+  return {error: (e.providerCode&&explanations[e.providerCode]||messages[e.code])+" ("+parts.join(" / ")+")",code:e.code,operation:e.operation,contractSource:source};
 }
 const invoiceLimit=100;
 const directions=["IN","OUT","OUT-EINVOICE","OUT-EARCHIVE"] as const;
@@ -183,12 +191,15 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
       session=value(login,"SESSION_ID");
       if(!session||session==="0")throw new EdmError("NO_SESSION","Login");
       operation="GetInvoice";
-      // Date range uses invoice issue date, never marks documents as read.
-      const fields='<INVOICE_SEARCH_KEY xmlns=""><LIMIT>'+invoiceLimit+'</LIMIT><START_DATE>'+query.start+'T00:00:00+03:00</START_DATE><END_DATE>'+query.end+'T23:59:59+03:00</END_DATE><READ_INCLUDED>true</READ_INCLUDED><DIRECTION>'+query.direction+'</DIRECTION><ISARCHIVED>'+query.archive+'</ISARCHIVED></INVOICE_SEARCH_KEY><HEADER_ONLY xmlns="">Y</HEADER_ONLY><INVOICE_CONTENT_TYPE xmlns="">XML</INVOICE_CONTENT_TYPE>';
+      // Match the provider's documented GetInvoice SOAP sequence (creation date).
+      const fields='<INVOICE_SEARCH_KEY xmlns=""><LIMIT>'+invoiceLimit+'</LIMIT><READ_INCLUDED>true</READ_INCLUDED><DIRECTION>'+query.direction+'</DIRECTION><CR_START_DATE>'+query.start+'T00:00:00+03:00</CR_START_DATE><CR_END_DATE>'+query.end+'T23:59:59.999+03:00</CR_END_DATE><ISARCHIVED>'+query.archive+'</ISARCHIVED></INVOICE_SEARCH_KEY><HEADER_ONLY xmlns="">Y</HEADER_ONLY><INVOICE_CONTENT_TYPE xmlns="">XML</INVOICE_CONTENT_TYPE>';
       const response=await call(contract,"GetInvoice",session,fields);
       const data=parseInvoiceHeaders(response);
       return res.json({mode:"test",direction:query.direction,...data,limit:invoiceLimit,checkedAt:new Date().toISOString()});
     }catch(error){
+      if(operation==="GetInvoice"&&error instanceof EdmError&&error.code==="SOAP_FAULT"&&error.providerCode==="11017"){
+        return res.json({mode:"test",direction:query.direction,rows:[],limitReached:false,limit:invoiceLimit,checkedAt:new Date().toISOString()});
+      }
       const details=diagnostic(error,operation,contract.source);
       console.warn("[EDM invoice list]",details.code,details.operation,details.contractSource);
       return res.status(502).json(details);

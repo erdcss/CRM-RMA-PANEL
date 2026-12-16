@@ -47,12 +47,12 @@ export default function AdminEdm() {
     <CardContent className="space-y-4">
       <div className="flex flex-wrap gap-2">{directionOptions.map(item=><Button key={item.value} variant={direction===item.value?"default":"outline"} disabled={invoiceQuery.isPending} onClick={()=>{setDirection(item.value);clear();}}>{item.label}</Button>)}</div>
       <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end" onSubmit={e=>{e.preventDefault();if(validDates&&!invoiceQuery.isPending&&!test.isPending&&status.data?.configured){setSearch("");invoiceQuery.mutate({direction,start,end,archive});}}}>
-        <label className="text-sm space-y-1">Başlangıç tarihi<input className={field} type="date" required value={start} max={end} disabled={invoiceQuery.isPending} onChange={e=>{setStart(e.target.value);clear();}}/></label>
-        <label className="text-sm space-y-1">Bitiş tarihi<input className={field} type="date" required value={end} min={start} disabled={invoiceQuery.isPending} onChange={e=>{setEnd(e.target.value);clear();}}/></label>
+        <label className="text-sm space-y-1">Oluşturulma başlangıcı<input className={field} type="date" required value={start} max={end} disabled={invoiceQuery.isPending} onChange={e=>{setStart(e.target.value);clear();}}/></label>
+        <label className="text-sm space-y-1">Oluşturulma bitişi<input className={field} type="date" required value={end} min={start} disabled={invoiceQuery.isPending} onChange={e=>{setEnd(e.target.value);clear();}}/></label>
         <label className="flex items-center gap-2 text-sm py-2"><input type="checkbox" checked={archive} disabled={invoiceQuery.isPending} onChange={e=>{setArchive(e.target.checked);clear();}}/> Arşiv dahil</label>
         <Button type="submit" disabled={!validDates||!status.data?.configured||invoiceQuery.isPending||test.isPending}>{invoiceQuery.isPending?"Sorgulanıyor...":"Faturaları getir"}</Button>
       </form>
-      <p className="text-xs text-muted-foreground">Bir sorguda en fazla 31 gün ve 100 belge. Okunmuş belgeler dahil edilir; belge durumu değiştirilmez.</p>
+      <p className="text-xs text-muted-foreground">EDM oluşturulma tarihine göre bir sorguda en fazla 31 gün ve 100 belge. Okunmuş belgeler dahil edilir; belge durumu değiştirilmez.</p>
       {invoiceQuery.isError&&<p role="alert" className="text-sm text-destructive">{invoiceQuery.error.message}</p>}
       {invoiceQuery.data&&<>
         {invoiceQuery.data.limitReached&&<p role="status" className="rounded-md border p-3 text-sm">Sorgu limitine ulaşıldı. Tüm faturaları görmek için daha dar tarih aralığı seçin; bu liste eksik olabilir.</p>}
