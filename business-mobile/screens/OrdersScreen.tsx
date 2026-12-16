@@ -14,6 +14,7 @@ import { apiRead, peekBusinessRead } from "../lib/api";
 import type { AdminOrder } from "../types";
 import { C, money, shortDate, statusMeta, isApprovedBusinessOrder } from "../ui/theme";
 import { Badge, EmptyState, MiniStat, PageHeader } from "./common";
+import { normalizeOrderLine, sumKnown, paymentLabel, deliveryLabel, orderNumberValue } from "../lib/order-detail-data";
 
 export function OrdersScreen({
   onOpenOrder,
@@ -57,6 +58,7 @@ export function OrdersScreen({
         billing.companyName,
         billing.recipient,
         shipping.recipient,
+        ...(Array.isArray(order.items)?order.items.flatMap(item=>[item.name,item.title,item.sku]):[]),
       ]
         .filter(Boolean)
         .join(" ")
@@ -97,7 +99,7 @@ export function OrdersScreen({
           <Text style={s.searchIcon}>⌕</Text>
           <TextInput
             style={s.searchInput}
-            placeholder="Sipariş no, müşteri adı veya e-posta ara..."
+            placeholder="Sipariş no, firma veya ürün ara..."
             placeholderTextColor={C.muted}
             value={query}
             onChangeText={setQuery}
@@ -130,6 +132,9 @@ export function OrdersScreen({
             const items = Array.isArray(order.items) ? order.items : [];
             const firstImage =
               typeof items[0]?.image === "string" ? items[0].image : null;
+            const quantities=items.map(normalizeOrderLine);
+            const unitCount=sumKnown(quantities.map(item=>item.totalUnits))??orderNumberValue(order.item_count);
+            const boxCount=sumKnown(quantities.map(item=>item.boxes));
 
             return (
               <TouchableOpacity
@@ -153,20 +158,21 @@ export function OrdersScreen({
                     ) : (
                       <View style={s.thumbFallback}><Text style={s.thumbFallbackText}>B2B</Text></View>
                     )}
-                    <View style={s.itemCount}>
-                      <Text style={s.itemCountText}>+{Math.max(0, Number(order.item_count || items.length) - 1)}</Text>
-                    </View>
+                    {items.length>1?<View style={s.itemCount}>
+                      <Text style={s.itemCountText}>+{items.length-1}</Text>
+                    </View>:null}
                   </View>
 
                   <View style={s.customerBlock}>
                     <Text style={s.customer}>{customer}</Text>
-                    <Text style={s.customerSub}>{order.customer_email || "E-posta yok"}</Text>
+                    <Text style={s.customerSub}>{items.length} çeşit · {unitCount??"—"} adet{boxCount!==null?" · "+boxCount+" koli":""}</Text>
+                    <Text style={s.customerSub}>{deliveryLabel(order.shipping_method)}</Text>
                   </View>
 
                   <View style={s.amountBlock}>
-                    <Text style={s.amount}>{money(order.total_amount)}</Text>
+                    <Text style={s.amount}>{orderNumberValue(order.total_amount)===null?"—":money(order.total_amount)}</Text>
                     <Text style={s.payment}>
-                      {order.payment_method === "bank_transfer" ? "Havale / EFT" : "Kredi Kartı"}
+                      {paymentLabel(order.payment_method)}
                     </Text>
                   </View>
                   <Text style={s.chevron}>›</Text>

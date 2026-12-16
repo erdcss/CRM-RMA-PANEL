@@ -1,3 +1,5 @@
+import { normalizeOrderLine } from "../business-mobile/lib/order-detail-data";
+
 /**
  * Least-privilege supplier order projection.
  * Only explicitly-listed fields reach seller apps and PDFs.
@@ -36,10 +38,7 @@ export function supplierOrderView(row: Record<string, any>) {
       productId:item.productId,
       sku:safeVisibleText(item.sku,80),
       name:safeVisibleText(item.name,170),
-      boxes:item.boxes,
-      unitsPerBox:item.unitsPerBox,
-      price:item.price,
-      total:item.total,
+      ...normalizeOrderLine(item),
     })),
   };
 }

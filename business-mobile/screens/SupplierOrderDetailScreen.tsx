@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator, Alert, Modal, RefreshControl, ScrollView, Share,
+  ActivityIndicator, Alert, Image, Modal, RefreshControl, ScrollView, Share,
   Linking, StyleSheet, Text, TouchableOpacity, View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -8,29 +8,39 @@ import { apiFetch } from "../lib/api";
 import type { AdminOrder } from "../types";
 import { statusMeta } from "../ui/theme";
 import { shortDate } from "../ui/theme";
+import { normalizeOrderLine, orderNumberValue, sumKnown, paymentLabel, deliveryLabel, paymentStatusLabel } from "../lib/order-detail-data";
 
 export type SupplierOrder={
   id:number|string;order_id:number|string;order_number?:string|null;created_at:string;status:string;
   cancel_requested_at?:string|null;
-  subtotal:number|string;currency?:string;delivery_mode:string;
+  subtotal:number|string|null;currency?:string;delivery_mode:string;
   payment_method?:string|null;customer_company?:string|null;delivery_address?:string|null;
   items:Array<{
     productId?:number|string;name?:string;sku?:string;
-    boxes?:number|string;unitsPerBox?:number|string;price?:number|string;total?:number|string;
+    boxes?:number|string|null;unitsPerBox?:number|string|null;totalUnits?:number|string|null;
+    price?:number|string|null;total?:number|string|null;image?:string|null;sellerName?:string|null;
   }>;
 };
 type PdfFormat="standard"|"simple";
 const BLUE="#1463E8",DARK="#07112C",GRAY="#627086",BG="#F6F8FC",LINE="#E2E7EF",AMBER="#FFCC00";
 const price=(v:unknown)=>{
-  const num=Number(v)||0;
-  return num.toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2})+" TL";
+  const num=orderNumberValue(v);
+  return num===null?"Belirtilmedi":num.toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2})+" TL";
 };
-const paid=(status:string)=>["paid","approved","confirmed","onaylandi"].includes(status);
-const orderStatus=(status:string)=>paid(status)?"Onaylandı":"Onay bekliyor";
-const payment=(value?:string|null)=>value==="bank_transfer"?"Havale / EFT":
-  value==="card"?"Kredi / Banka Kartı":"Belirtilmedi";
-const shipping=(value:string)=>value==="warehouse"?"Depo Teslim":
-  value==="pickup"?"Mağazadan Teslim":"Doğrudan Teslimat";
+const fmtCount=(n:number|null)=>n===null?"—":n.toLocaleString("tr-TR");
+const orderStatus=(status:string)=>{
+  switch(String(status??"").trim().toLowerCase()){
+    case "paid_stock_review": return "Ödendi · stok kontrolü";
+    case "awaiting_bank_transfer": return "Havale bekleniyor";
+    case "awaiting_bank_confirmation": return "Havale kontrol ediliyor";
+    case "payment_pending": return "Ödeme bekleniyor";
+    case "payment_failed": return "Ödeme başarısız";
+    case "cancel_requested": return "İptal talebi";
+    default: return statusMeta(status).label;
+  }
+};
+const addressText=(value:Record<string,any>)=>[value.addressLine,value.district,value.city,value.postalCode].filter(Boolean).join(", ");
+const textValue=(value:unknown)=>typeof value==="string"?value.trim():"";
 
 function OrderLine({icon,label,value}:{icon:React.ComponentProps<typeof Ionicons>["name"];label:string;value:string}){
   return <View style={styles.detailLine}>
@@ -66,15 +76,16 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
         setOrder({
           id:data.id,order_id:data.id,order_number:data.order_number||null,
           created_at:data.created_at||"",status:data.status||"pending",
-          subtotal:data.total_amount||0,payment_method:data.payment_method,
-          delivery_mode:data.shipping_method||"",
+          subtotal:data.total_amount??null,payment_method:data.payment_method,
+          delivery_mode:data.shipping_method||textValue(address.method),
           customer_company:billing.companyName||data.customer_name||null,
-          delivery_address:[address.addressLine,address.district,address.city].filter(Boolean).join(", "),
+          delivery_address:addressText(address),
           cancel_requested_at:data.cancel_requested_at,
-          items:(data.items||[]).map(item=>({
-            productId:item.productId||item.id,name:item.name||item.title,sku:item.sku,
-            boxes:item.quantity||item.qty||1,unitsPerBox:1,
-            price:item.price,total:item.total||item.totalPrice||item.price,
+          items:(Array.isArray(data.items)?data.items:[]).map(item=>({
+            productId:item.productId??item.id,name:item.name||item.title,sku:item.sku,
+            ...normalizeOrderLine(item),
+            image:typeof item.image==="string"?item.image:null,
+            sellerName:typeof item.sellerName==="string"?item.sellerName:null,
           })),
         });
       }else{
@@ -85,13 +96,31 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
         setAdminDetails(null);
         setOrder(found);
       }
-    }catch(e){setOrder(null);setError(e instanceof Error?e.message:"Sipariş yüklenemedi");}
+    }catch(e){setOrder(null);setAdminDetails(null);setError(e instanceof Error?e.message:"Sipariş yüklenemedi");}
     finally{setBusy(false);setRefreshing(false);}
   },[id,adminMode]);
   useEffect(()=>{void load();},[load]);
   const orderNo=order?(order.order_number||"#CB"+String(order.order_id)):"—";
-  const products=useMemo(()=>order?.items||[],[order]);
-  const quantity=products.reduce((total,item)=>total+Number(item.boxes||0)*Number(item.unitsPerBox||1),0);
+  const products=useMemo(()=>(Array.isArray(order?.items)?order.items:[]).map(item=>({
+    ...item,...normalizeOrderLine(item),
+  })),[order]);
+  const quantity=sumKnown(products.map(item=>item.totalUnits));
+  const boxes=sumKnown(products.map(item=>item.boxes));
+  const itemSubtotal=sumKnown(products.map(item=>item.total));
+  const orderTotal=orderNumberValue(order?.subtotal);
+  const difference=itemSubtotal!==null&&orderTotal!==null?Math.round((orderTotal-itemSubtotal)*100)/100:null;
+  const shippingDetails=adminDetails?.shipping_details||{};
+  const shippingAddress=adminDetails?.shipping_address||{};
+  const billingDetails=adminDetails?.billing_details||{};
+  const deliveryDetails=order?.delivery_mode==="cargo"?[
+    ["Taşıyıcı",shippingDetails.carrier||shippingAddress.carrier],
+  ]:order?.delivery_mode==="freight"?[
+    ["Ambar firması",shippingDetails.companyName||shippingAddress.freightCompany],
+    ["Ambar telefonu",shippingDetails.phone||shippingAddress.freightPhone],
+  ]:order?.delivery_mode==="pickup"?[
+    ["Teslim alma saati",shippingDetails.pickupTime||shippingAddress.pickupTime],
+    ["Teslim alma noktası",shippingDetails.address||shippingAddress.addressLine],
+  ]:[];
 
   async function getPdfUrl():Promise<string>{
     if(!order)throw new Error("Sipariş yüklenmedi.");
@@ -180,7 +209,7 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
             <View style={{flex:1}}>
               <Text style={styles.mutedLabel}>Sipariş Numarası</Text>
               <View style={styles.rowWrap}><Text selectable style={styles.number}>{orderNo}</Text>
-                <View style={styles.approved}><Text style={styles.approvedText}>{adminMode?statusMeta(order.status).label:orderStatus(order.status)}</Text></View>
+                <View style={[styles.approved,!["paid","approved","confirmed","onaylandi","delivered","completed"].includes(String(order.status).toLowerCase())&&{backgroundColor:"#FFF2D8"}]}><Text style={[styles.approvedText,!["paid","approved","confirmed","onaylandi","delivered","completed"].includes(String(order.status).toLowerCase())&&{color:"#92400E"}]}>{orderStatus(order.status)}</Text></View>
               </View>
             </View>
             <View style={{alignItems:"flex-end"}}>
@@ -201,50 +230,68 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
             <Ionicons name="business-outline" size={25} color={BLUE}/>
             <View style={{flex:1}}>
               <Text style={styles.blueCaption}>Ödeme Yöntemi</Text>
-              <Text style={styles.boldText}>{payment(order.payment_method)}</Text>
+              <Text style={styles.boldText}>{paymentLabel(order.payment_method)}</Text>
             </View>
           </View>
           <View style={styles.infoTile}>
             <Ionicons name="car-outline" size={27} color={BLUE}/>
             <View style={{flex:1}}>
-              <Text style={styles.blueCaption}>Kargo Türü</Text>
-              <Text style={styles.boldText}>{shipping(order.delivery_mode)}</Text>
+              <Text style={styles.blueCaption}>Teslimat Türü</Text>
+              <Text style={styles.boldText}>{deliveryLabel(order.delivery_mode)}</Text>
             </View>
           </View>
         </View>
+        {adminMode&&adminDetails?<View style={styles.panel}>
+          <Text style={styles.sectionTitle}>Ödeme ve Teslimat Detayları</Text>
+          <View style={{gap:10,marginTop:12}}>
+            <OrderLine icon="card-outline" label="Ödeme Durumu" value={paymentStatusLabel(adminDetails.payment_status)}/>
+            {adminDetails.card_association||adminDetails.card_last4?<OrderLine icon="card-outline" label="Kart"
+              value={[adminDetails.card_association,adminDetails.card_last4?"•••• "+adminDetails.card_last4:null].filter(Boolean).join(" · ")}/>:null}
+            {deliveryDetails.filter(([,value])=>Boolean(value)).map(([label,value])=><OrderLine key={label} icon="location-outline" label={label} value={String(value)}/>)}
+            {addressText(billingDetails)?<OrderLine icon="document-text-outline" label="Fatura Adresi" value={addressText(billingDetails)}/>:null}
+          </View>
+        </View>:null}
         <View style={styles.panel}>
           <View style={styles.productsHeader}>
-            <Text style={styles.sectionTitle}>Sipariş Ürünleri</Text>
+            <Text style={styles.sectionTitle}>Sipariş İçeriği</Text>
             <Text style={styles.count}>({products.length})</Text>
           </View>
-          <View style={styles.tableHead}>
-            <Text style={[styles.tableHeading,{flex:1.55}]}>Ürün</Text>
-            <Text style={[styles.tableHeading,{flex:0.6,textAlign:"center"}]}>Adet</Text>
-            <Text style={[styles.tableHeading,{flex:0.9,textAlign:"right"}]}>Toplam</Text>
-          </View>
-          {products.length?products.map((item,index)=><View key={index}
+          {products.length?products.map((item,index)=><View key={String(item.productId??"item")+"-"+index}
             style={[styles.productRow,index>0&&{borderTopColor:LINE,borderTopWidth:1}]}>
-            <View style={styles.productIcon}><Ionicons name="cube-outline" size={22} color={DARK}/></View>
-            <View style={{flex:1.55,minWidth:0}}>
-              <Text style={styles.productName}>{item.name||"Ürün"}</Text>
-              <Text style={styles.productSku}>{item.sku||"Ürün kodu yok"}</Text>
-              <Text style={styles.productSku}>{price(item.price)} / birim</Text>
+            <View style={styles.productTop}>
+              {adminMode&&item.image?<Image source={{uri:item.image}} style={styles.productImage} resizeMode="contain"/>:
+                <View style={styles.productIcon}><Ionicons name="cube-outline" size={22} color={DARK}/></View>}
+              <View style={{flex:1,minWidth:0}}>
+                <Text style={styles.productName}>{index+1}. {item.name||"Ürün adı belirtilmedi"}</Text>
+                <Text style={styles.productSku}>Ürün kodu: {item.sku||"—"}</Text>
+                {adminMode&&item.sellerName?<Text style={styles.productSku}>Tedarikçi: {item.sellerName}</Text>:null}
+              </View>
             </View>
-            <Text style={[styles.productCount,{flex:0.6}]}>{Number(item.boxes||0)*Number(item.unitsPerBox||1)}</Text>
-            <Text style={[styles.productPrice,{flex:0.9}]}>{price(item.total)}</Text>
-          </View>):<Text style={styles.productSku}>Bu siparişte ürün bulunamadı.</Text>}
+            <View style={styles.productMetrics}>
+              {([["Koli",fmtCount(item.boxes)],["Koli içi adet",fmtCount(item.unitsPerBox)],["Toplam adet",fmtCount(item.totalUnits)],["Birim fiyat",price(item.price)]] as const).map(([label,value])=><View key={label} style={styles.metric}>
+                <Text style={styles.totalLabel}>{label}</Text>
+                <Text style={styles.boldText}>{value}</Text>
+              </View>)}
+            </View>
+            <View style={styles.lineTotal}><Text style={styles.totalLabel}>Satır toplamı</Text><Text style={styles.lineAmount}>{price(item.total)}</Text></View>
+          </View>):<Text style={styles.productSku}>Bu siparişin kayıtlı ürün kalemleri bulunamadı.</Text>}
           <View style={styles.totalBlock}>
             <View style={styles.totalRow}><Text style={styles.totalLabel}>Ürün Çeşidi</Text>
               <Text style={styles.boldText}>{products.length}</Text></View>
+            <View style={styles.totalRow}><Text style={styles.totalLabel}>Toplam Koli</Text>
+              <Text style={styles.boldText}>{fmtCount(boxes)}</Text></View>
             <View style={styles.totalRow}><Text style={styles.totalLabel}>Toplam Adet</Text>
-              <Text style={styles.boldText}>{quantity}</Text></View>
-            <View style={styles.totalRow}><Text style={styles.totalLabel}>Ara Toplam</Text>
-              <Text style={styles.boldText}>{price(order.subtotal)}</Text></View>
-            <View style={styles.totalRow}><Text style={styles.totalLabel}>Kargo</Text>
-              <Text style={styles.totalLabel}>Bu belgede ayrıca hesaplanmadı</Text></View>
+              <Text style={styles.boldText}>{fmtCount(quantity)}</Text></View>
+            <View style={styles.totalRow}><Text style={styles.totalLabel}>Ürün Ara Toplamı</Text>
+              <Text style={styles.boldText}>{price(itemSubtotal)}</Text></View>
+            {difference!==null&&difference!==0?<View style={styles.totalRow}>
+              <Text style={[styles.totalLabel,{flex:1}]}>Kayıtlı toplam ile ürün tutarı farkı</Text>
+              <Text style={styles.boldText}>{difference<0?"−":""}{price(Math.abs(difference))}</Text>
+            </View>:null}
+            {adminMode?<Text style={styles.previewDetail}>KDV, iskonto ve kargo bedeli ayrı kalem olarak kaydedilmediyse tahmini değer gösterilmez.</Text>:null}
             <View style={styles.grandTotal}>
-              <Text style={styles.grandLabel}>Sipariş Toplamı</Text>
-              <Text style={styles.grandValue}>{price(order.subtotal)}</Text>
+              <Text style={styles.grandLabel}>{adminMode?"Sipariş Toplamı":"Tedarikçi Sipariş Toplamı"}</Text>
+              <Text style={styles.grandValue}>{price(orderTotal)}</Text>
             </View>
           </View>
         </View>
@@ -255,11 +302,11 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
           </View>
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>Durum</Text>
-            <Text style={styles.boldText}>{adminMode?statusMeta(order.status).label:orderStatus(order.status)}</Text>
+            <Text style={styles.boldText}>{orderStatus(order.status)}</Text>
           </View>
           <View style={[styles.totalRow,{marginTop:12}]}>
             <Text style={styles.totalLabel}>Ürün Adedi</Text>
-            <Text style={styles.boldText}>{quantity}</Text>
+            <Text style={styles.boldText}>{fmtCount(quantity)}</Text>
           </View>
           <View style={[styles.totalRow,{marginTop:12}]}>
             <Text style={styles.totalLabel}>Sipariş Tarihi</Text>
@@ -285,8 +332,10 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
           {adminPrivateOpen?<View style={{marginTop:14,gap:12}}>
             {[
               ["Müşteri e-postası",adminDetails.customer_email],
-              ["Telefon",adminDetails.billing_details?.phone||adminDetails.shipping_address?.phone],
-              ["Yetkili",adminDetails.billing_details?.recipient||adminDetails.shipping_address?.recipient],
+              ["Fatura telefonu",billingDetails.phone],
+              ["Teslimat telefonu",shippingAddress.phone],
+              ["Fatura yetkilisi",billingDetails.recipient],
+              ["Teslimat yetkilisi",shippingAddress.recipient],
               ["Vergi numarası",adminDetails.billing_details?.taxNumber],
               ["Vergi dairesi",adminDetails.billing_details?.taxOffice],
               ["Havale kodu",adminDetails.transfer_code],
@@ -359,7 +408,7 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
               <Text style={styles.previewCol}>KOLİ</Text><Text style={styles.previewCol}>TUTAR</Text></View>
             {products.slice(0,4).map((item,index)=><View key={index} style={styles.previewProduct}>
               <Text style={styles.previewItem} numberOfLines={1}>{item.name||"Ürün"}</Text>
-              <Text style={styles.previewItem}>{item.boxes||0}</Text>
+              <Text style={styles.previewItem}>{fmtCount(item.boxes)}</Text>
               <Text style={styles.previewItem}>{price(item.total)}</Text>
             </View>)}
             {products.length>4?<Text style={styles.previewDetail}>+{products.length-4} ürün daha</Text>:null}
@@ -421,11 +470,17 @@ const styles=StyleSheet.create({
   count:{color:GRAY,fontSize:12},
   tableHead:{backgroundColor:"#F1F4F8",borderRadius:9,padding:10,flexDirection:"row"},
   tableHeading:{color:"#5E6C7D",fontSize:11,fontWeight:"700"},
-  productRow:{minHeight:74,flexDirection:"row",alignItems:"center",gap:9,paddingVertical:11},
+  productRow:{gap:10,paddingVertical:14},
+  productTop:{flexDirection:"row",alignItems:"center",gap:10},
+  productImage:{width:52,height:52,borderRadius:9,backgroundColor:"#F1F4F8"},
+  productMetrics:{flexDirection:"row",flexWrap:"wrap",gap:8},
+  metric:{flexGrow:1,flexBasis:"45%",backgroundColor:"#F6F8FC",borderRadius:9,padding:9,gap:4},
+  lineTotal:{flexDirection:"row",justifyContent:"space-between",alignItems:"center"},
+  lineAmount:{fontSize:15,fontWeight:"900",color:DARK},
   productIcon:{height:39,width:39,borderRadius:10,backgroundColor:"#F1F4F8",
     alignItems:"center",justifyContent:"center"},
-  productName:{color:DARK,fontWeight:"700",fontSize:12},
-  productSku:{color:GRAY,fontSize:10,marginTop:4},
+  productName:{color:DARK,fontWeight:"700",fontSize:14,lineHeight:20},
+  productSku:{color:GRAY,fontSize:11,marginTop:4},
   productCount:{color:DARK,textAlign:"center",fontSize:12},
   productPrice:{color:DARK,textAlign:"right",fontWeight:"700",fontSize:11},
   totalBlock:{paddingTop:14,borderTopColor:LINE,borderTopWidth:1,gap:10},
@@ -433,7 +488,7 @@ const styles=StyleSheet.create({
   totalLabel:{color:GRAY,fontSize:11},
   grandTotal:{backgroundColor:"#ECF5FF",borderRadius:10,padding:12,
     flexDirection:"row",alignItems:"center",justifyContent:"space-between"},
-  grandLabel:{fontSize:15,fontWeight:"800",color:DARK},
+  grandLabel:{fontSize:14,fontWeight:"800",color:DARK,flex:1},
   grandValue:{fontSize:15,fontWeight:"900",color:DARK},
   exportButton:{height:54,borderRadius:14,backgroundColor:DARK,
     flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},

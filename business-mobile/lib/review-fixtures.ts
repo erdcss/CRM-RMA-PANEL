@@ -10,19 +10,19 @@ const orders: AdminOrder[] = [
     id: "900001", order_number: "DEMO-2026-001", customer_name: "Örnek Bayi A",
     customer_email: "bayi-a@example.com", created_at: "2026-10-15T08:30:00.000Z",
     status: "approved", payment_method: "card", payment_status: "paid",
-    total_amount: 2450, item_count: 2,
+    total_amount: 2450, item_count: 2, shipping_method:"cargo",
     billing_details: {companyName:"Örnek Bayi A"},
     shipping_address: {city:"İstanbul",district:"Başakşehir",addressLine:"Örnek adres"},
-    items:[{id:"demo-101",name:"Örnek Çay Makinesi",sku:"DEMO-101",quantity:1,price:2450,total:2450}],
+    items:[{id:"demo-101",name:"Örnek Çay Makinesi",sku:"DEMO-101",quantity:1,unitsPerBox:2,totalUnits:2,unitPrice:1225,total:2450}],
   },
   {
     id: "900002", order_number: "DEMO-2026-002", customer_name: "Örnek Bayi B",
     customer_email: "bayi-b@example.com", created_at: "2026-10-14T10:30:00.000Z",
     status: "approved",payment_method:"bank_transfer",payment_status:"bank_confirmed",
-    total_amount:1180,item_count:1,
+    total_amount:1180,item_count:2,shipping_method:"freight",
     billing_details:{companyName:"Örnek Bayi B"},
     shipping_address:{city:"Ankara",district:"Çankaya",addressLine:"Örnek adres"},
-    items:[{id:"demo-102",name:"Örnek Çelik Cezve",sku:"DEMO-102",quantity:2,price:590,total:1180}],
+    items:[{id:"demo-102",name:"Örnek Çelik Cezve",sku:"DEMO-102",quantity:1,unitsPerBox:2,totalUnits:2,unitPrice:590,total:1180}],
   },
 ];
 

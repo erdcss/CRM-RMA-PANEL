@@ -3,10 +3,18 @@ import { StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-nativ
 import { Ionicons } from "@expo/vector-icons";
 import { shortDate, isApprovedBusinessOrder } from "../ui/theme";
 import type { SupplierOrder } from "./SupplierOrderDetailScreen";
+import {normalizeOrderLine,sumKnown,orderNumberValue} from "../lib/order-detail-data";
 
 const BLACK="#081329",GRAY="#66738A",LINE="#E0E7EF";
-const money=(value:unknown)=>Number(value||0).toLocaleString("tr-TR",{
-  minimumFractionDigits:2,maximumFractionDigits:2})+" TL";
+const money=(value:unknown)=>{const n=orderNumberValue(value);return n===null?"—":n.toLocaleString("tr-TR",{
+  minimumFractionDigits:2,maximumFractionDigits:2})+" TL";};
+const itemSummary=(order:SupplierOrder)=>{
+  const items=Array.isArray(order.items)?order.items:[];
+  const lines=items.map(normalizeOrderLine);
+  const units=sumKnown(lines.map(item=>item.totalUnits));
+  const boxes=sumKnown(lines.map(item=>item.boxes));
+  return items.length+" çeşit · "+(units??"—")+" adet"+(boxes!==null?" · "+boxes+" koli":"");
+};
 
 export function SupplierOrdersList({orders,onOpen}:{
   orders:SupplierOrder[];onOpen?:(id:number)=>void;
@@ -20,10 +28,10 @@ export function SupplierOrdersList({orders,onOpen}:{
     const weekAgo=Date.now()-7*24*60*60*1000;
     return approved.filter(x=>(!recentOnly||new Date(x.created_at).getTime()>=weekAgo)
       && (!needle||[
-      x.order_number,x.order_id,x.customer_company,...(x.items||[]).map(item=>item.name||item.sku)
+      x.order_number,x.order_id,x.customer_company,...(x.items||[]).flatMap(item=>[item.name,item.sku])
     ].some(value=>String(value??"").toLocaleLowerCase("tr-TR").includes(needle))));
   },[approved,query,recentOnly]);
-  const total=visible.reduce((sum,x)=>sum+Number(x.subtotal||0),0);
+  const total=visible.length?sumKnown(visible.map(x=>orderNumberValue(x.subtotal))):0;
   return <View style={styles.container}>
     <View style={styles.header}>
       <Text style={styles.heading}>Siparişler</Text>
@@ -64,7 +72,7 @@ export function SupplierOrdersList({orders,onOpen}:{
       <Text style={styles.date}>{shortDate(order.created_at)}</Text>
       {order.customer_company?<Text style={styles.company}>{order.customer_company}</Text>:null}
       <View style={styles.cardBottom}>
-        <Text style={styles.date}>{(order.items||[]).length} ürün · Detay / PDF</Text>
+        <Text style={styles.date}>{itemSummary(order)}</Text>
         <Text style={styles.amount}>{money(order.subtotal)}</Text>
       </View>
     </TouchableOpacity>)}
