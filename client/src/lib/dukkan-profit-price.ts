@@ -47,3 +47,19 @@ export function productProfitPreview(purchaseValue:string|number,saleValue:strin
     marginPercent:sale>0?(sale-purchase)/sale*100:0,
   };
 }
+
+
+// Optional price calculator only; the selected rate does not establish a tax
+// classification. Existing sale prices are not modified unless explicitly applied.
+export const VAT_PRICE_RATES=[8,10,20] as const;
+export type VatPriceRate=typeof VAT_PRICE_RATES[number];
+export function vatPriceFromNet(netValue:string|number,rate:number){
+  const raw=String(netValue).trim().replace(",",".");
+  if(!/^\d+(?:\.\d{1,2})?$/.test(raw)||!VAT_PRICE_RATES.includes(rate as VatPriceRate))return null;
+  const [whole,fraction=""]=raw.split(".");
+  const netMinor=Number(whole)*100+Number(fraction.padEnd(2,"0"));
+  if(!Number.isSafeInteger(netMinor)||netMinor<1||netMinor>100_000_000_000)return null;
+  const vatMinor=Math.floor((netMinor*rate+50)/100),grossMinor=netMinor+vatMinor;
+  if(grossMinor>100_000_000_000)return null;
+  return {net:netMinor/100,vat:vatMinor/100,gross:grossMinor/100};
+}
