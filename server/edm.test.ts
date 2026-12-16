@@ -32,6 +32,7 @@ test("EDM test-only route protects credentials, checks session and zero counter,
   let rejectLogin = false;
   let metadataAvailable = true;
   let rejectNetwork = false;
+  let invoiceFault: string | undefined;
   process.env.EDM_TEST_USERNAME = "demo&test";
   process.env.EDM_TEST_PASSWORD = "not-a-real-password<";
   delete process.env.EDM_TEST_SOAP_ACTION_PREFIX;
@@ -66,7 +67,8 @@ test("EDM test-only route protects credentials, checks session and zero counter,
       assert.ok(body.includes("<READ_INCLUDED>true</READ_INCLUDED>"));
       assert.ok(body.includes("<HEADER_ONLY xmlns=\"\">Y</HEADER_ONLY>"));
       assert.ok(body.includes("<DIRECTION>IN</DIRECTION>"));
-      assert.ok(body.includes("<LIMIT>100</LIMIT>"));
+      assert.ok(body.includes("<LIMIT>100</LIMIT><READ_INCLUDED>true</READ_INCLUDED><DIRECTION>IN</DIRECTION><CR_START_DATE>2026-12-01T00:00:00+03:00</CR_START_DATE><CR_END_DATE>2026-12-15T23:59:59.999+03:00</CR_END_DATE><ISARCHIVED>false</ISARCHIVED>"));
+      if(invoiceFault)return new Response(invoiceFault,{status:500});
       assert.ok(!body.includes("MarkInvoice"));
       return new Response(invoiceXml);
     }
@@ -130,10 +132,18 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     assert.equal(listed.rows.length,1);assert.equal(listed.rows[0].supplier,"A & B");assert.equal(listed.rows[0].amount,"92.50");
     assert.ok(!JSON.stringify(listed).includes("private-content"));
     assert.deepEqual(calls.slice(-3),["Login","GetInvoice","Logout"]);
+    base=await start();
+    invoiceFault="<s:Fault><faultstring>Fatura bulunamadı</faultstring><detail><RequestFault><ERROR_CODE>0</ERROR_CODE><ERROR_SHORT_DES>11017: Fatura bulunamadı</ERROR_SHORT_DES></RequestFault></detail></s:Fault>";
+    const empty=await realFetch(base+"/api/admin/edm/invoices",options);
+    assert.equal(empty.status,200);assert.deepEqual((await empty.json()).rows,[]);
+    base=await start();
+    invoiceFault="<s:Fault><detail><RequestFault><ERROR_CODE>0</ERROR_CODE><ERROR_SHORT_DES>11014: private information</ERROR_SHORT_DES></RequestFault></detail></s:Fault>";
+    const bad=await realFetch(base+"/api/admin/edm/invoices",options);
+    assert.equal(bad.status,502);const badDetails=await bad.json();assert.ok(badDetails.error.includes("11014"));assert.ok(!JSON.stringify(badDetails).includes("private information"));
     delete process.env.EDM_TEST_PASSWORD;
     base=await start();
     assert.equal((await realFetch(base+"/api/admin/edm/test",{method:"POST",headers:authorized})).status,409);
-    assert.deepEqual(calls, ["Login","CheckCounter","Logout","Login","Login","Login","GetInvoice","Logout"]);
+    assert.deepEqual(calls, ["Login","CheckCounter","Logout","Login","Login","Login","GetInvoice","Logout","Login","GetInvoice","Logout","Login","GetInvoice","Logout"]);
   } finally {
     if (priorUser===undefined) delete process.env.EDM_TEST_USERNAME; else process.env.EDM_TEST_USERNAME=priorUser;
     if (priorPassword===undefined) delete process.env.EDM_TEST_PASSWORD; else process.env.EDM_TEST_PASSWORD=priorPassword;
