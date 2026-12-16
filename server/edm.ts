@@ -232,15 +232,35 @@ export function turmobResponseFields(xml:string){
   }
   return [...fields];
 }
+// Field names observed in the EDM test response. Do not equate transport success
+// with taxpayer verification: provider status code semantics are not yet documented.
+export function parseTurmobPreview(xml:string,taxId:string){
+  turmobResponseFields(xml);
+  const elements=(source:string,name:string)=>Array.from(source.matchAll(new RegExp("<((?:[\\w.-]+:)?)"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)<\\/\\1"+name+"\\s*>","g")),m=>m[2]);
+  const field=(source:string,name:string)=>{const a=elements(source,name);return a.length===1&&!a[0].includes("<")?decodeXml(a[0].trim()):"";};
+  const response=elements(xml,"GetTurmobResponse")[0]||"";
+  const records=elements(response,"sonuc");
+  const matches=records.filter(r=>field(r,taxId.length===11?"tckn":"vkn")===taxId);
+  const status={code:field(response,"durumKodu"),description:field(response,"durumKodAciklamasi"),state:field(response,"durum")};
+  if(matches.length!==1)return {identityMatched:false,status,record:null};
+  const r=matches[0];
+  const addresses=elements(r,"AdresBilgileri").map(a=>({
+    type:field(a,"adresTipiAciklamasi")||field(a,"adresTipi"),
+    city:field(a,"ilAdi"),district:field(a,"ilceAdi"),
+    address:[field(a,"mahalleSemt"),field(a,"koy"),field(a,"caddeSokak"),field(a,"disKapiNo")&&"No: "+field(a,"disKapiNo"),field(a,"icKapiNo")&&"İç kapı: "+field(a,"icKapiNo"),field(a,"beldeBucak")].filter(Boolean).join(" ").slice(0,500)
+  })).filter(a=>a.city||a.district||a.address).slice(0,20);
+  return {identityMatched:true,status,record:{name:field(r,"unvan")||field(r,"kimlikUnvani")||[field(r,"ad"),field(r,"soyad")].filter(Boolean).join(" "),taxOffice:field(r,"vergiDairesiAdi"),taxOfficeCode:field(r,"vergiDairesiKodu"),activity:field(r,"faalTerkDurumu"),addresses}};
+}
 export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
   let busy = false;
   let lastAttempt = 0;
   app.get("/api/admin/edm/status", requireAdmin, (_req, res) => {
     const { username, password } = getCredentials();
-    res.set("Cache-Control", "no-store").json({ configured: Boolean(username && password), mode: mode(), sendingEnabled: false, turmobTestConfigured: Boolean(process.env.EDM_TEST_USERNAME && process.env.EDM_TEST_PASSWORD), turmobLiveEnabled:false });
+    res.set("Cache-Control", "no-store").json({ configured: Boolean(username && password), mode: mode(), sendingEnabled: false, turmobTestConfigured: Boolean(process.env.EDM_TEST_USERNAME && process.env.EDM_TEST_PASSWORD), turmobLiveEnabled:mode()==="production"&&Boolean(username&&password) });
   });
   // Independent test session: never switch the running production environment.
   let lastTurmobAttempt=0;
+  const liveCooldown=new Map<string,number>();
   app.post("/api/admin/edm/turmob/test",requireAdmin,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
     if(req.body?.expectedMode!=="test"||req.body?.confirmed!==true)return res.status(400).json({error:"Yalnızca test ortamı ve açık sorgu onayı kabul edilir."});
@@ -259,9 +279,33 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
       operation="GetTurmob";
       const result=await call(contract,"GetTurmob",session,'<VKN xmlns="">'+taxId+'</VKN>',"test");
       const fields=turmobResponseFields(result);
-      return res.json({mode:"test",requestAccepted:true,fields,checkedAt:new Date().toISOString(),verified:false});
+      return res.json({mode:"test",requestAccepted:true,fields,preview:parseTurmobPreview(result,taxId),checkedAt:new Date().toISOString(),verified:false});
     }catch(error){const details=diagnostic(error,operation,contract.source);console.warn("[EDM Turmob test]",details.code,details.operation);return res.status(502).json(details);}
     finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","test");}catch{}}busy=false;}
+  });
+  app.post("/api/admin/edm/turmob/lookup",requireAdmin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    if(mode()!=="production"||req.body?.expectedMode!=="production"||req.body?.confirmed!==true)return res.status(400).json({error:"Canlı sorgu ve 1 kontör harcama onayı gerekli."});
+    const taxId=req.body?.taxId;
+    if(typeof taxId!=="string"||!/^(?:\d{10}|\d{11})$/.test(taxId))return res.status(400).json({error:"Geçerli biçimde VKN/TCKN girin."});
+    const {username,password}=getCredentials("production");
+    if(!username||!password)return res.status(409).json({error:"Canlı EDM hesabı tanımlı değil."});
+    const now=Date.now();
+    for(const [id,time] of liveCooldown)if(now-time>=300000)liveCooldown.delete(id);
+    if(busy||now-lastAttempt<5000||liveCooldown.has(taxId))return res.status(429).json({error:"Sorgu devam ediyor veya bu numara son 5 dakika içinde sorgulandı. Tekrar kontör harcamamak için mevcut sonucu kullanın."});
+    busy=true;lastAttempt=now;liveCooldown.set(taxId,now);
+    let session:string|undefined,contract=fallbackContract("production"),operation:Operation="Login";
+    try{
+      contract=await resolveContract("production");
+      const login=await call(contract,"Login","0",'<USER_NAME xmlns="">'+escapeXml(username)+'</USER_NAME><PASSWORD xmlns="">'+escapeXml(password)+'</PASSWORD>',"production");
+      session=value(login,"SESSION_ID");
+      if(!session||session==="0")throw new EdmError("NO_SESSION","Login");
+      operation="GetTurmob";
+      // No automatic retries after a paid request, including ambiguous timeouts.
+      const result=await call(contract,"GetTurmob",session,'<VKN xmlns="">'+taxId+'</VKN>',"production");
+      return res.json({mode:"production",taxId,preview:parseTurmobPreview(result,taxId),checkedAt:new Date().toISOString(),verified:false});
+    }catch(error){const details=diagnostic(error,operation,contract.source);console.warn("[EDM Turmob lookup]",details.code,details.operation);return res.status(502).json(details);}
+    finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","production");}catch{}}busy=false;}
   });
   app.post("/api/admin/edm/check-user",requireAdmin,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
