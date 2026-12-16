@@ -10,7 +10,7 @@ type Actions = Record<typeof requiredOperations[number], string> & {GetInvoice?:
 type Contract = { actions: Actions; source: "wsdl" | "configured" | "default" };
 type Diagnostic = "TIMEOUT" | "DNS" | "TLS" | "NETWORK" | "HTTP_AUTH" | "HTTP_ERROR" | "SOAP_ACTION" | "SOAP_FAULT" | "SOAP_FORMAT" | "EDM_REJECTED" | "NO_SESSION" | "UNKNOWN";
 class EdmError extends Error {
-  constructor(readonly code: Diagnostic, readonly operation: Operation, readonly status?: number, readonly providerCode?: string) {
+  constructor(readonly code: Diagnostic, readonly operation: Operation, readonly status?: number, readonly providerCode?: string, readonly documentReason?: string) {
     super(code);
   }
 }
@@ -133,6 +133,7 @@ function diagnostic(error: unknown, operation: Operation, source: Contract["sour
   const parts: string[] = [e.code, e.operation, source];
   if(e.status!==undefined)parts.push("HTTP "+e.status);
   if(e.providerCode!==undefined)parts.push("EDM "+e.providerCode);
+  if(e.documentReason)parts.push(e.documentReason);
   const explanations:Record<string,string>={"11014":"EDM tarih aralığı veya belge kimliği kriterini kabul etmedi.","11015":"EDM belge yönünü kabul etmedi.","11011":"EDM kullanıcı yetkilerini alamadı.","11012":"EDM kullanıcı yetkisi bulunamadı.","11041":"EDM başlangıç tarihini alamadı.","11042":"EDM bitiş tarihini alamadı."};
   return {error: (e.providerCode&&explanations[e.providerCode]||messages[e.code])+" ("+parts.join(" / ")+")",code:e.code,operation:e.operation,contractSource:source};
 }
@@ -173,30 +174,46 @@ export function parseInvoiceHeaders(xml: string) {
     const field=(name:string)=>decodeXml(value(h,name)||"");
     const amountTag=h.match(/<(?:[\w.-]+:)?PAYABLE_AMOUNT\b([^>]*)>/)?.[1]||"";
     const amount=field("PAYABLE_AMOUNT"), currency=attr(amountTag,"currencyID")||"";
-    rows.push({uuid:key,number:decodeXml(attr(m[2],"ID")||""),issueDate:field("ISSUE_DATE"),createdAt:field("CDATE"),supplier:field("SUPPLIER"),customer:field("CUSTOMER"),amount:/^-?\d{1,18}(?:\.\d{1,8})?$/.test(amount)?amount:"",currency:/^[A-Z]{3}$/.test(currency)?currency:"",profile:field("PROFILEID"),status:field("STATUS_DESCRIPTION")||field("STATUS"),type:field("INVOICE_TYPE")});
+    rows.push({uuid,number:decodeXml(attr(m[2],"ID")||""),issueDate:field("ISSUE_DATE"),createdAt:field("CDATE"),supplier:field("SUPPLIER"),customer:field("CUSTOMER"),amount:/^-?\d{1,18}(?:\.\d{1,8})?$/.test(amount)?amount:"",currency:/^[A-Z]{3}$/.test(currency)?currency:"",profile:field("PROFILEID"),status:field("STATUS_DESCRIPTION")||field("STATUS"),type:field("INVOICE_TYPE")});
   }
   return {rows,limitReached:matches.length===invoiceLimit};
 }
 const uuidPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 type DocumentFormat="PDF"|"XML";
 export function documentQuery(input:unknown){
-  const q=input as {uuid?:unknown;direction?:unknown;format?:unknown};
+  const q=input as {uuid?:unknown;direction?:unknown;format?:unknown;number?:unknown;archive?:unknown};
   if(!q||typeof q.uuid!=="string"||!uuidPattern.test(q.uuid)||!directions.includes(q.direction as Direction)||(q.format!=="PDF"&&q.format!=="XML"))return null;
-  return {uuid:q.uuid.toLowerCase(),direction:q.direction as Direction,format:q.format as DocumentFormat};
+  if(q.archive!==undefined&&typeof q.archive!=="boolean")return null;
+  if(q.number!==undefined&&typeof q.number!=="string")return null;
+  const number=typeof q.number==="string"&&/^[A-Za-z0-9]{16}$/.test(q.number)?q.number:undefined;
+  return {uuid:q.uuid,direction:q.direction as Direction,format:q.format as DocumentFormat,number,archive:q.archive===true};
+}
+function contentKind(bytes:Buffer){
+  if(bytes.subarray(0,4).equals(Buffer.from([0x50,0x4b,0x03,0x04])))return "CONTENT_ZIP";
+  if(bytes[0]===0x1f&&bytes[1]===0x8b)return "CONTENT_GZIP";
+  if(bytes.subarray(0,5).toString()==="%PDF-")return "CONTENT_PDF";
+  const prefix=bytes.subarray(0,256).toString("utf8").replace(/^\uFEFF/,"").trimStart();
+  if(/^<!doctype html|^<html\b/i.test(prefix))return "CONTENT_HTML";
+  if(prefix.startsWith("<"))return "CONTENT_XML";
+  return "CONTENT_UNKNOWN";
 }
 export function parseInvoiceDocument(xml:string,uuid:string,format:DocumentFormat){
   const matches=Array.from(xml.matchAll(/<((?:[\w.-]+:)?)INVOICE\b([^>]*?)>([\s\S]*?)<\/\1INVOICE\s*>/g));
-  if(matches.length!==1||attr(matches[0][2],"UUID")?.toLowerCase()!==uuid.toLowerCase())throw new EdmError("SOAP_FORMAT","GetInvoice");
-  const encoded=value(matches[0][3],"CONTENT")?.replace(/\s/g,"")||"";
-  if(!encoded||encoded.length>22_400_000||encoded.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))throw new EdmError("SOAP_FORMAT","GetInvoice");
+  const matching=matches.filter(m=>attr(m[2],"UUID")?.toLowerCase()===uuid.toLowerCase());
+  if(matching.length!==1)throw new EdmError("SOAP_FORMAT","GetInvoice",undefined,undefined,matches.length===0?"DOCUMENT_EMPTY":matching.length===0?"DOCUMENT_ID_MISMATCH":"DOCUMENT_DUPLICATE");
+  const encoded=value(matching[0][3],"CONTENT")?.replace(/\s/g,"")||"";
+  if(!encoded)throw new EdmError("SOAP_FORMAT","GetInvoice",undefined,undefined,"CONTENT_EMPTY");
+  if(encoded.length>22_400_000||encoded.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))throw new EdmError("SOAP_FORMAT","GetInvoice",undefined,undefined,"CONTENT_BASE64");
   const bytes=Buffer.from(encoded,"base64");
-  if(bytes.length>16*1024*1024||bytes.toString("base64")!==encoded)throw new EdmError("SOAP_FORMAT","GetInvoice");
+  if(bytes.length>16*1024*1024||bytes.toString("base64")!==encoded)throw new EdmError("SOAP_FORMAT","GetInvoice",undefined,undefined,"CONTENT_SIZE_OR_ENCODING");
   if(format==="PDF"){
-    if(bytes.subarray(0,5).toString()!=="%PDF-")throw new EdmError("SOAP_FORMAT","GetInvoice");
+    if(bytes.subarray(0,5).toString()!=="%PDF-")throw new EdmError("SOAP_FORMAT","GetInvoice",undefined,undefined,contentKind(bytes));
   }else{
     // Do not execute XML, XSLT or provider HTML. Only return an attachment.
-    const decoded=bytes.toString("utf8").replace(/^\uFEFF/,"").trimStart();
-    if(/<!DOCTYPE|<!ENTITY/i.test(decoded)||! /^(?:<\?xml[^?]*\?>\s*)?<(?:[\w.-]+:)?Invoice(?:\s|>)/.test(decoded))throw new EdmError("SOAP_FORMAT","GetInvoice");
+    const utf16le=bytes[0]===255&&bytes[1]===254;
+    const utf16be=bytes[0]===254&&bytes[1]===255;
+    const decoded=(utf16le?bytes.toString("utf16le"):utf16be&&bytes.length%2===0?Buffer.from(bytes).swap16().toString("utf16le"):bytes.toString("utf8")).replace(/^\uFEFF/,"").trimStart();
+    if(/<!DOCTYPE|<!ENTITY/i.test(decoded)||! /^(?:<\?xml[^?]*\?>\s*)?<(?:[\w.-]+:)?Invoice(?:\s|\/?>)/.test(decoded))throw new EdmError("SOAP_FORMAT","GetInvoice",undefined,undefined,contentKind(bytes));
   }
   return bytes;
 }
@@ -256,9 +273,16 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
       session=value(login,"SESSION_ID");
       if(!session||session==="0")throw new EdmError("NO_SESSION","Login");
       operation="GetInvoice";
-      const fields='<INVOICE_SEARCH_KEY xmlns=""><UUID>'+q.uuid+'</UUID><READ_INCLUDED>true</READ_INCLUDED><DIRECTION>'+q.direction+'</DIRECTION><ISARCHIVED>true</ISARCHIVED></INVOICE_SEARCH_KEY><HEADER_ONLY xmlns="">N</HEADER_ONLY><INVOICE_CONTENT_TYPE xmlns="">'+q.format+'</INVOICE_CONTENT_TYPE>';
-      const response=await call(contract,"GetInvoice",session,fields);
-      const bytes=parseInvoiceDocument(response,q.uuid,q.format);
+      // Use the documented invoice-number filter when available; always verify the ETTN in the response.
+      const fieldsFor=(byNumber:boolean)=>'<INVOICE_SEARCH_KEY xmlns=""><LIMIT>1</LIMIT>'+(byNumber&&q.number?'<ID>'+escapeXml(q.number)+'</ID>':'<UUID>'+escapeXml(q.uuid)+'</UUID>')+'<READ_INCLUDED>true</READ_INCLUDED><DIRECTION>'+q.direction+'</DIRECTION><ISARCHIVED>'+q.archive+'</ISARCHIVED></INVOICE_SEARCH_KEY><HEADER_ONLY xmlns="">N</HEADER_ONLY><INVOICE_CONTENT_TYPE xmlns="">'+q.format+'</INVOICE_CONTENT_TYPE>';
+      let bytes:Buffer;
+      try{
+        bytes=parseInvoiceDocument(await call(contract,"GetInvoice",session,fieldsFor(Boolean(q.number))),q.uuid,q.format);
+      }catch(error){
+        const retry=q.number&&error instanceof EdmError&&((error.code==="SOAP_FAULT"&&error.providerCode==="11017")||["DOCUMENT_EMPTY","DOCUMENT_ID_MISMATCH"].includes(error.documentReason||""));
+        if(!retry)throw error;
+        bytes=parseInvoiceDocument(await call(contract,"GetInvoice",session,fieldsFor(false)),q.uuid,q.format);
+      }
       res.set("Content-Type",q.format==="PDF"?"application/pdf":"application/xml");
       res.set("Content-Disposition",'attachment; filename="EDM-TEST-'+q.uuid+'.'+q.format.toLowerCase()+'"');
       res.set("Content-Security-Policy","default-src 'none'; sandbox");
@@ -266,7 +290,7 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
     }catch(error){
       if(operation==="GetInvoice"&&error instanceof EdmError&&error.code==="SOAP_FAULT"&&error.providerCode==="11017")return res.status(404).json({error:"EDM test belgesi bulunamadı."});
       const details=diagnostic(error,operation,contract.source);
-      console.warn("[EDM document]",details.code,details.operation,details.contractSource);
+      console.warn("[EDM document]",details.code,details.operation,details.contractSource,error instanceof EdmError?error.documentReason||"":"");
       return res.status(502).json(details);
     }finally{
       if(session&&session!=="0"){try{await call(contract,"Logout",session);}catch{/* No raw errors. */}}
