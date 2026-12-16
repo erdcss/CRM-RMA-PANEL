@@ -182,9 +182,10 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     try{
       await ensureLinks();
       const row=(await pool.query("SELECT l.pdf,l.uuid FROM edm_b2b_official_links l JOIN b2b_orders o ON o.id::text=l.order_id JOIN users u ON u.id=o.user_id AND u.role='b2b_customer' WHERE l.order_id=$1",[id])).rows[0];
-      if(!row||!Buffer.isBuffer(row.pdf)||row.pdf.subarray(0,5).toString()!=="%PDF-"||!officialUuidValid(row.uuid))return res.status(404).json({error:"Doğrulanmış resmi PDF bulunamadı."});
+      const bytes=row?.pdf instanceof Uint8Array?Buffer.from(row.pdf):null;
+      if(!row||!bytes||bytes.subarray(0,5).toString()!=="%PDF-"||!officialUuidValid(row.uuid))return res.status(404).json({error:"Doğrulanmış resmi PDF bulunamadı."});
       res.set("Content-Type","application/pdf");res.set("Content-Disposition",'attachment; filename="EDM-'+row.uuid+'.pdf"');res.set("Content-Security-Policy","default-src 'none'; sandbox");
-      return res.send(row.pdf);
+      return res.send(bytes);
     }catch{return res.status(500).json({error:"PDF alınamadı."});}
   });
   app.get("/api/admin/edm/drafts",admin,async(_req,res)=>{
