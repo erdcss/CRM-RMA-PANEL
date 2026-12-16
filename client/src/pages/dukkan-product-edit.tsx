@@ -333,86 +333,10 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
               {field("purchasePrice","Alış Fiyatı (TL)","number",true)}
               <div className="min-w-0">
                 {field("salePrice","Satış Fiyatı (TL)","number",true)}
-                <div className="mt-2">
-                  <button type="button" aria-expanded={vatOpen} disabled={saving} onClick={()=>setVatOpen(v=>!v)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 text-xs font-bold text-[#17385f] hover:bg-sky-100 disabled:opacity-50">{vatOpen?"KDV hesaplamasını kapat":"% Ürüne KDV Uygula"}</button>
-                  {vatOpen&&<div className="mt-2 space-y-3 rounded-xl border border-[#d9e6f6] bg-[#f7faff] p-3">
-                    <label className="block"><span className={labelStyle}>KDV hariç satış fiyatı (TL)</span><DukkanMoneyInput value={vatNet} min={0.01} max={1000000000} className={fieldStyle} disabled={saving} onValueChange={setVatNet} placeholder="Örn. 375,00"/></label>
-                    <button type="button" disabled={saving||!(Number(fields.salePrice)>0)} onClick={()=>setVatNet(fields.salePrice)} className="text-xs font-semibold text-sky-800 underline">Mevcut satış fiyatını KDV hariç tutar olarak al</button>
-                    <div className="grid grid-cols-3 gap-1.5">{VAT_PRICE_RATES.map(rate=><button type="button" key={rate} aria-pressed={vatRate===rate} disabled={saving} onClick={()=>setVatRate(rate)} className={"min-h-9 rounded-lg border text-sm font-bold "+(vatRate===rate?"border-sky-700 bg-[#17385f] text-white":"border-slate-200 bg-white text-[#17385f] hover:border-sky-400")}>%{rate}</button>)}</div>
-                    <div className="space-y-1 rounded-lg border border-slate-200 bg-white p-3 text-xs"><div className="flex justify-between gap-2"><span>KDV hariç tutar</span><strong>{vatPreview?formatTRY(vatPreview.net):"—"}</strong></div><div className="flex justify-between gap-2"><span>KDV tutarı</span><strong>{vatPreview?formatTRY(vatPreview.vat):"—"}</strong></div><div className="mt-2 flex justify-between gap-2 border-t pt-2 text-sm text-[#17385f]"><span>KDV dahil satış fiyatı</span><strong>{vatPreview?formatTRY(vatPreview.gross):"—"}</strong></div></div>
-                    <button type="button" disabled={saving||!vatPreview||Number(fields.salePrice)===vatPreview.gross} onClick={()=>{if(vatPreview){update("salePrice",vatPreview.gross.toFixed(2));}}} className="w-full rounded-lg bg-[#122a51] px-3 py-2.5 text-xs font-bold text-white disabled:opacity-40">{vatPreview&&Number(fields.salePrice)===vatPreview.gross?"Satış fiyatına uygulandı":"KDV dahil fiyatı uygula"}</button>
-                    <p className="text-[11px] leading-4 text-slate-500">Yalnızca seçtiğiniz net tutara KDV ekler. Kampanya fiyatı değişmez; varsa KDV dahil olarak ayrıca kontrol edin. Ürünün resmi vergi oranını belirlemez. Kaydetmeden fiyat değişikliği yayınlanmaz.</p>
-                  </div>}
-                </div>
                 <DukkanCampaignPriceControl salePrice={fields.salePrice}
                   campaignPrice={fields.campaignPrice} enabled={campaignEnabled} disabled={saving}
                   onToggle={setCampaignEnabled}
                   onChange={value=>setFields(old=>({...old,campaignPrice:value}))}/>
-                <div className="mt-2 rounded-xl border border-[#d9e6f6] bg-[#f7faff] p-3"
-                  aria-label="Ürün kâr oranı ve kâr hesabı">
-                  <p className="mb-2 text-xs font-bold text-[#17385f]">Alış fiyatına göre kâr ekle</p>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {(["10","20","30"] as const).map(rate=>
-                      <button type="button" key={rate} onClick={()=>chooseMarkup(rate)}
-                        aria-pressed={selectedMarkup===rate}
-                        disabled={!canApplyMarkup||saving}
-                        className={"min-h-9 rounded-lg border px-1 text-xs font-bold transition-colors disabled:opacity-40 "+
-                          (selectedMarkup===rate?"border-sky-700 bg-[#17385f] text-white":
-                          "border-slate-200 bg-white text-[#17385f] hover:border-sky-400")}>
-                        %{rate}
-                      </button>
-                    )}
-                    <button type="button" onClick={()=>chooseMarkup("custom")}
-                      aria-pressed={selectedMarkup==="custom"}
-                      disabled={!canApplyMarkup||saving}
-                      className={"min-h-9 rounded-lg border px-1 text-xs font-bold transition-colors disabled:opacity-40 "+
-                        (selectedMarkup==="custom"?"border-sky-700 bg-[#17385f] text-white":
-                        "border-slate-200 bg-white text-[#17385f] hover:border-sky-400")}>
-                      Manuel
-                    </button>
-                  </div>
-                  {selectedMarkup==="custom"?<label className="mt-3 block">
-                    <span className={labelStyle}>Manuel kâr oranı (%)</span>
-                    <input type="text" inputMode="decimal" value={customMarkup}
-                      aria-label="Manuel kâr oranı"
-                      placeholder="Örn. 17,5" disabled={saving}
-                      onChange={event=>{
-                        const value=event.target.value;
-                        setCustomMarkup(value);
-                        chooseMarkup("custom",value);
-                      }}
-                      className={fieldStyle+" py-2.5"}/>
-                    {invalidCustomMarkup?<p role="alert" className="mt-1 text-xs text-red-600">
-                      0 ile 1000 arasında geçerli bir oran girin.
-                    </p>:null}
-                  </label>:null}
-                  {!canApplyMarkup?<p className="mt-2 text-xs text-amber-700">
-                    Oran uygulamak için önce alış fiyatını 0'dan büyük girin.
-                  </p>:null}
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    <div className="rounded-lg border border-slate-200 bg-white p-2">
-                      <p className="text-[11px] text-slate-500">Alışa göre kâr oranı</p>
-                      <strong className={"mt-1 block text-sm tabular-nums "+
-                        (profitPreview?.profit!=null&&profitPreview.profit<0?"text-red-700":"text-emerald-700")}>
-                        {profitPreview?formatRate(profitPreview.markupPercent):"—"}
-                      </strong>
-                    </div>
-                    <div className="rounded-lg border border-slate-200 bg-white p-2">
-                      <p className="text-[11px] text-slate-500">Birim kâr tutarı</p>
-                      <strong className={"mt-1 block text-sm tabular-nums "+
-                        (profitPreview?.profit!=null&&profitPreview.profit<0?"text-red-700":"text-emerald-700")}>
-                        {profitPreview?formatTRY(profitPreview.profit):"—"}
-                      </strong>
-                    </div>
-                  </div>
-                  {profitPreview?<p className="mt-2 text-xs text-slate-600">
-                    Satış fiyatındaki kâr marjı: <strong>{formatRate(profitPreview.marginPercent)}</strong>
-                  </p>:null}
-                  <p className="mt-2 text-[11px] leading-4 text-slate-500">
-                    Hesap alış ve satış fiyatı farkıdır. KDV, komisyon, kargo ve diğer
-                    giderler düşülmediğinden muhasebesel net kâr değildir.
-                  </p>
-                </div>
               </div>
               {field("unitsPerBox","Koli İçi Adet","number",true)}
               {field("minOrderQty","Minimum Sipariş Adedi","number",true)}
@@ -517,7 +441,90 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
             </button>
           </div>
           </div>
-          <aside className="min-w-0 rounded-[24px] border border-[#dce6f3] bg-white p-4 shadow-sm lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1">
+          <aside className="min-w-0 space-y-4 lg:col-start-2 lg:row-start-1" aria-label="Fiyat araçları ve B2B kategorileri">
+            <section className="rounded-[24px] border border-[#dce6f3] bg-white p-4 shadow-sm" aria-label="KDV hesaplayıcısı">
+              <h2 className="mb-3 text-base font-black">KDV Hesaplama</h2>
+                <div>
+                  <button type="button" aria-expanded={vatOpen} disabled={saving} onClick={()=>setVatOpen(v=>!v)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 text-xs font-bold text-[#17385f] hover:bg-sky-100 disabled:opacity-50">{vatOpen?"KDV hesaplamasını kapat":"% Ürüne KDV Uygula"}</button>
+                  {vatOpen&&<div className="mt-2 space-y-3 rounded-xl border border-[#d9e6f6] bg-[#f7faff] p-3">
+                    <label className="block"><span className={labelStyle}>KDV hariç satış fiyatı (TL)</span><DukkanMoneyInput value={vatNet} min={0.01} max={1000000000} className={fieldStyle} disabled={saving} onValueChange={setVatNet} placeholder="Örn. 375,00"/></label>
+                    <button type="button" disabled={saving||!(Number(fields.salePrice)>0)} onClick={()=>setVatNet(fields.salePrice)} className="text-xs font-semibold text-sky-800 underline">Mevcut satış fiyatını KDV hariç tutar olarak al</button>
+                    <div className="grid grid-cols-3 gap-1.5">{VAT_PRICE_RATES.map(rate=><button type="button" key={rate} aria-pressed={vatRate===rate} disabled={saving} onClick={()=>setVatRate(rate)} className={"min-h-9 rounded-lg border text-sm font-bold "+(vatRate===rate?"border-sky-700 bg-[#17385f] text-white":"border-slate-200 bg-white text-[#17385f] hover:border-sky-400")}>%{rate}</button>)}</div>
+                    <div className="space-y-1 rounded-lg border border-slate-200 bg-white p-3 text-xs"><div className="flex justify-between gap-2"><span>KDV hariç tutar</span><strong>{vatPreview?formatTRY(vatPreview.net):"—"}</strong></div><div className="flex justify-between gap-2"><span>KDV tutarı</span><strong>{vatPreview?formatTRY(vatPreview.vat):"—"}</strong></div><div className="mt-2 flex justify-between gap-2 border-t pt-2 text-sm text-[#17385f]"><span>KDV dahil satış fiyatı</span><strong>{vatPreview?formatTRY(vatPreview.gross):"—"}</strong></div></div>
+                    <button type="button" disabled={saving||!vatPreview||Number(fields.salePrice)===vatPreview.gross} onClick={()=>{if(vatPreview){update("salePrice",vatPreview.gross.toFixed(2));}}} className="w-full rounded-lg bg-[#122a51] px-3 py-2.5 text-xs font-bold text-white disabled:opacity-40">{vatPreview&&Number(fields.salePrice)===vatPreview.gross?"Satış fiyatına uygulandı":"KDV dahil fiyatı uygula"}</button>
+                    <p className="text-[11px] leading-4 text-slate-500">Yalnızca seçtiğiniz net tutara KDV ekler. Kampanya fiyatı değişmez; varsa KDV dahil olarak ayrıca kontrol edin. Ürünün resmi vergi oranını belirlemez. Kaydetmeden fiyat değişikliği yayınlanmaz.</p>
+                  </div>}
+                </div>
+            </section>
+            <section className="rounded-[24px] border border-[#dce6f3] bg-white p-4 shadow-sm" aria-label="Kâr hesaplayıcısı">
+              <h2 className="mb-3 text-base font-black">Kâr Hesaplama</h2>
+                <div className="rounded-xl border border-[#d9e6f6] bg-[#f7faff] p-3"
+                  aria-label="Ürün kâr oranı ve kâr hesabı">
+                  <p className="mb-2 text-xs font-bold text-[#17385f]">Alış fiyatına göre kâr ekle</p>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(["10","20","30"] as const).map(rate=>
+                      <button type="button" key={rate} onClick={()=>chooseMarkup(rate)}
+                        aria-pressed={selectedMarkup===rate}
+                        disabled={!canApplyMarkup||saving}
+                        className={"min-h-9 rounded-lg border px-1 text-xs font-bold transition-colors disabled:opacity-40 "+
+                          (selectedMarkup===rate?"border-sky-700 bg-[#17385f] text-white":
+                          "border-slate-200 bg-white text-[#17385f] hover:border-sky-400")}>
+                        %{rate}
+                      </button>
+                    )}
+                    <button type="button" onClick={()=>chooseMarkup("custom")}
+                      aria-pressed={selectedMarkup==="custom"}
+                      disabled={!canApplyMarkup||saving}
+                      className={"min-h-9 rounded-lg border px-1 text-xs font-bold transition-colors disabled:opacity-40 "+
+                        (selectedMarkup==="custom"?"border-sky-700 bg-[#17385f] text-white":
+                        "border-slate-200 bg-white text-[#17385f] hover:border-sky-400")}>
+                      Manuel
+                    </button>
+                  </div>
+                  {selectedMarkup==="custom"?<label className="mt-3 block">
+                    <span className={labelStyle}>Manuel kâr oranı (%)</span>
+                    <input type="text" inputMode="decimal" value={customMarkup}
+                      aria-label="Manuel kâr oranı"
+                      placeholder="Örn. 17,5" disabled={saving}
+                      onChange={event=>{
+                        const value=event.target.value;
+                        setCustomMarkup(value);
+                        chooseMarkup("custom",value);
+                      }}
+                      className={fieldStyle+" py-2.5"}/>
+                    {invalidCustomMarkup?<p role="alert" className="mt-1 text-xs text-red-600">
+                      0 ile 1000 arasında geçerli bir oran girin.
+                    </p>:null}
+                  </label>:null}
+                  {!canApplyMarkup?<p className="mt-2 text-xs text-amber-700">
+                    Oran uygulamak için önce alış fiyatını 0'dan büyük girin.
+                  </p>:null}
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <div className="rounded-lg border border-slate-200 bg-white p-2">
+                      <p className="text-[11px] text-slate-500">Alışa göre kâr oranı</p>
+                      <strong className={"mt-1 block text-sm tabular-nums "+
+                        (profitPreview?.profit!=null&&profitPreview.profit<0?"text-red-700":"text-emerald-700")}>
+                        {profitPreview?formatRate(profitPreview.markupPercent):"—"}
+                      </strong>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 bg-white p-2">
+                      <p className="text-[11px] text-slate-500">Birim kâr tutarı</p>
+                      <strong className={"mt-1 block text-sm tabular-nums "+
+                        (profitPreview?.profit!=null&&profitPreview.profit<0?"text-red-700":"text-emerald-700")}>
+                        {profitPreview?formatTRY(profitPreview.profit):"—"}
+                      </strong>
+                    </div>
+                  </div>
+                  {profitPreview?<p className="mt-2 text-xs text-slate-600">
+                    Satış fiyatındaki kâr marjı: <strong>{formatRate(profitPreview.marginPercent)}</strong>
+                  </p>:null}
+                  <p className="mt-2 text-[11px] leading-4 text-slate-500">
+                    Hesap alış ve satış fiyatı farkıdır. KDV, komisyon, kargo ve diğer
+                    giderler düşülmediğinden muhasebesel net kâr değildir.
+                  </p>
+                </div>
+            </section>
+            <section className="rounded-[24px] border border-[#dce6f3] bg-white p-4 shadow-sm" aria-label="B2B Kategorileri">
             <h2 className="text-base font-black">B2B Kategorileri</h2>
             <p className="mt-1 text-xs leading-5 text-slate-500">Ürünü mevcut ana ve alt kategorilere manuel ekleyin. Stok kategorisi ve otomatik eşleşmeler korunur.</p>
             <input aria-label="Kategori ara" placeholder="Kategori ara..." className={fieldStyle+" mt-3"} value={categorySearch} onChange={e=>setCategorySearch(e.target.value)}/>
@@ -528,6 +535,7 @@ export function DukkanProductEditor({id,embedded}:{id:string;embedded?:EmbeddedP
             </div>}
             {assignments.length>0&&<div className="mt-3 space-y-1 border-t pt-3"><p className="text-xs font-bold">Seçilen kategoriler</p>{assignments.map(entry=>{const card=findB2BCategoryCard(categoryTree??undefined,entry.category);const child=card?.subcategories?.find(c=>c.id===entry.subcategoryId);return <div key={categoryKey(entry)} className="flex items-center justify-between gap-2 rounded-lg bg-sky-50 px-2 py-1.5 text-xs"><span>{card?.label||entry.category}{entry.subcategoryId?" / "+(child?.name||"Artık mevcut olmayan alt kategori"):""}</span><button type="button" disabled={saving} onClick={()=>toggleCategory(entry)} aria-label="Kategori seçimini kaldır" className="shrink-0 text-slate-600"><Trash2 size={14}/></button></div>;})}</div>}
             <p className="mt-3 text-[11px] leading-5 text-slate-500">Seçimler Değişiklikleri Kaydet ile uygulanır. Alt kategori seçimi üst kategoriyi de kapsar.</p>
+            </section>
           </aside>
         </form>
       ):<div className="rounded-2xl bg-white p-8 text-center text-sm text-slate-500">Ürün yüklenemedi. Geri dönerek tekrar deneyin.</div>}
