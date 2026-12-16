@@ -237,7 +237,7 @@ export function turmobResponseFields(xml:string){
 export function parseTurmobPreview(xml:string,taxId:string){
   turmobResponseFields(xml);
   // Match complete elements, excluding self-closing tags from opening matches.
-  const elements=(source:string,name:string)=>Array.from(source.matchAll(new RegExp("<((?:[\\w.-]+:)?)"+name+"(?:\\s[^<>]*?)?(?<!/)> ([\\s\\S]*?)<\\/\\1"+name+"\\s*>".replace("> ",">"),"g")),m=>m[2]);
+  const elements=(source:string,name:string)=>Array.from(source.matchAll(new RegExp("<((?:[\\w.-]+:)?)"+name+"(?:\\s[^<>]*?)?(?<!/)>([\\s\\S]*?)<\\/\\1"+name+"\\s*>","g")),m=>m[2]);
   const field=(source:string,name:string)=>{
     const a=elements(source,name);
     if(a.length!==1)return "";
