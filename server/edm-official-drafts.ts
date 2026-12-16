@@ -178,7 +178,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
   app.post("/api/admin/edm/b2b-orders/:id/send",admin,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
     if(!b2bSendEnabled())return res.status(409).json({error:"Canlı fatura gönderimi etkin değil. Satıcı tanımı ve EDM gönderim testi doğrulanmalı."});
-    const id=String(req.params.id),input=sendInputSchema.safeParse(req.body),issuer=configuredIssuer();
+    const id=String(req.params.id),input=sendInputSchema.extend({profile:z.enum(["TEMELFATURA","TICARIFATURA","EARSIVFATURA"]).optional()}).safeParse(req.body),issuer=configuredIssuer();
     if(!orderIdPattern.test(id)||!input.success||!issuer)return res.status(400).json({error:"Belge ve gönderim bilgilerini kontrol edin."});
     if(sending||linking)return res.status(429).json({error:"Başka bir belge işlemi devam ediyor."});
     sending=true;
@@ -201,11 +201,12 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
         }
         const now=new Date(),date=now.toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"}),time=now.toLocaleTimeString("en-GB",{timeZone:"Europe/Istanbul",hourCycle:"h23"});
         const orderDate=new Date(row.created_at).toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"});
-        const uuid=randomUUID();
-        try{prepared=buildB2BInvoiceUbl({uuid,date,time,orderDate,orderNumber:row.order_number,issuer,recipient:{...p.recipient,firstName:input.data.buyerFirstName||undefined,lastName:input.data.buyerLastName||undefined},profile:p.profile,totals,paymentMethod:row.payment_method,internet:input.data.internet});}
+        const uuid=randomUUID(),selectedProfile=input.data.profile??p.profile;
+        try{prepared=buildB2BInvoiceUbl({uuid,date,time,orderDate,orderNumber:row.order_number,issuer,recipient:{...p.recipient,firstName:input.data.buyerFirstName||undefined,lastName:input.data.buyerLastName||undefined},profile:selectedProfile,totals,paymentMethod:row.payment_method,internet:input.data.internet});}
         catch{await db.query("ROLLBACK");return res.status(422).json({error:"UBL hazırlığı tamamlanamadı. Satıcı, alıcı, tarih, ödeme ve taşıyıcı bilgilerini kontrol edin."});}
         const inserted=await db.query("INSERT INTO edm_b2b_send_attempts(order_id,draft_id,uuid,state) VALUES($1,$2,$3,'attempting') ON CONFLICT DO NOTHING RETURNING uuid",[id,row.draft_id,uuid]);
         if(!inserted.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Gönderim zaten başlatılmış."});}
+        if(selectedProfile!==p.profile)await db.query("UPDATE edm_official_drafts SET payload=jsonb_set(payload,'{profile}',$2::jsonb) WHERE id=$1",[row.draft_id,JSON.stringify(selectedProfile)]);
         await db.query("COMMIT");attemptId=uuid;
       }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
       if(!prepared||!attemptId)throw Error("Fatura hazırlığı tamamlanamadı.");
