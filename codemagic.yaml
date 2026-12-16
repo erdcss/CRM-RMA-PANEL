@@ -253,6 +253,8 @@ workflows:
     integrations:
       app_store_connect: Codemagic Caliskan B2B
     environment:
+      groups:
+        - business_niimbot
       ios_signing:
         certificates:
           - caliskan_b2b_appstore_distribution
@@ -291,11 +293,15 @@ workflows:
           fs.writeFileSync('app.json',JSON.stringify(config,null,2)+'\n');
           console.log('Business iOS '+config.expo.version+' build '+config.expo.ios.buildNumber);
           NODE
-      - name: Generate native iOS project and install pods
+      - name: Restore and verify licensed NIIMBOT SDK
         script: |
           set -e
           cd business-mobile
           BUSINESS_REQUIRE_NIIMBOT=1 node scripts/prepare-niimbot.cjs
+      - name: Generate native iOS project and install pods
+        script: |
+          set -e
+          cd business-mobile
           npx expo prebuild --platform ios --clean --no-install
           cd ios
           pod install
