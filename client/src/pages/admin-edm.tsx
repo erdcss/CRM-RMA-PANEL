@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import {TurmobPreviewCard,type TurmobPreview} from "@/components/edm-turmob-lookup";
 import {EdmOfficialDraft} from "@/components/edm-official-draft";
 import {EdmB2BInvoices} from "@/components/edm-b2b-invoices";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -38,9 +39,9 @@ function dateInTurkey(d:Date){return new Intl.DateTimeFormat("en-CA",{timeZone:"
 function TurmobTestPanel({configured}:{configured:boolean}){
   const [taxId,setTaxId]=useState("");
   const [confirmed,setConfirmed]=useState(false);
-  const probe=useMutation({mutationFn:(id:string)=>request<{mode:"test";requestAccepted:boolean;fields:string[];checkedAt:string;verified:false}>("/api/admin/edm/turmob/test","POST",{taxId:id,expectedMode:"test",confirmed:true}),onSuccess:()=>setConfirmed(false)});
-  return <Card><CardHeader><CardTitle>TÜRMOB / GetTurmob entegrasyon testi</CardTitle><p className="text-sm text-muted-foreground">Bağımsız EDM test hesabı kullanılır. Canlı EDM hesabına dokunulmaz. Bu aşamada sadece yanıt alan adları incelenir; müşteri kayıtlarına veri yazılmaz.</p></CardHeader><CardContent className="space-y-3">
-    <Badge variant="outline">TEST · canlı sorgu kapalı</Badge>
+  const probe=useMutation({mutationFn:(id:string)=>request<{mode:"test";requestAccepted:boolean;fields:string[];preview?:TurmobPreview;checkedAt:string;verified:false}>("/api/admin/edm/turmob/test","POST",{taxId:id,expectedMode:"test",confirmed:true}),onSuccess:()=>setConfirmed(false)});
+  return <Card><CardHeader><CardTitle>TÜRMOB / GetTurmob entegrasyon testi</CardTitle><p className="text-sm text-muted-foreground">Bağımsız EDM test hesabı kullanılır. Canlı EDM hesabına dokunulmaz. Alan adları ve kimlik eşleşen ön izleme gösterilir; müşteri kayıtlarına veri yazılmaz.</p></CardHeader><CardContent className="space-y-3">
+    <Badge variant="outline">TEST · bağımsız oturum</Badge>
     {!configured&&<p role="status" className="text-sm text-muted-foreground">Railway üzerinde EDM_TEST_USERNAME ve EDM_TEST_PASSWORD tanımlanmalıdır.</p>}
     <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(configured&&confirmed&&/^\d{10,11}$/.test(taxId)&&!probe.isPending)probe.mutate(taxId);}}>
       <label className="block text-sm space-y-1">EDM tarafından verilen test VKN/TCKN<input className="w-full max-w-sm rounded-md border bg-background px-3 py-2 block" inputMode="numeric" maxLength={11} value={taxId} onChange={e=>{setTaxId(e.target.value.replace(/\D/g,""));setConfirmed(false);probe.reset();}} disabled={probe.isPending}/></label>
@@ -48,7 +49,7 @@ function TurmobTestPanel({configured}:{configured:boolean}){
       <Button type="submit" disabled={!configured||!confirmed||!/^\d{10,11}$/.test(taxId)||probe.isPending}>{probe.isPending?"Sorgulanıyor…":"GetTurmob test sorgusu"}</Button>
     </form>
     {probe.isError&&<p role="alert" className="text-sm text-destructive">{probe.error.message}</p>}
-    {probe.data&&<div role="status" className="rounded-lg border p-3 space-y-2 text-sm"><p>EDM test isteği kabul edildi; yanıt şeması henüz doğrulanmış değil.</p><p className="text-muted-foreground">Dönen alan adları (kişisel değerler gösterilmez)</p><div className="flex flex-wrap gap-1">{probe.data.fields.map(name=><Badge key={name} variant="secondary">{name}</Badge>)}</div>{!probe.data.fields.length&&<p>Yanıt alanı bulunamadı.</p>}</div>}
+    {probe.data&&<div role="status" className="rounded-lg border p-3 space-y-2 text-sm"><p>EDM test isteği kabul edildi; yanıt şeması henüz doğrulanmış değil.</p><p className="text-muted-foreground">Dönen alan adları (kişisel değerler gösterilmez)</p><div className="flex flex-wrap gap-1">{probe.data.fields.map(name=><Badge key={name} variant="secondary">{name}</Badge>)}</div>{!probe.data.fields.length&&<p>Yanıt alanı bulunamadı.</p>}{probe.data.preview&&<TurmobPreviewCard key={probe.data.checkedAt} preview={probe.data.preview}/>}</div>}
   </CardContent></Card>;
 }
 export default function AdminEdm(){return <EdmWorkspace view="all"/>;}
