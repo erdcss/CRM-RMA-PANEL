@@ -14,6 +14,7 @@ import { apiRead, peekBusinessRead } from "../lib/api";
 import type { AdminOrder } from "../types";
 import { C, money, shortDate, statusMeta, isApprovedBusinessOrder } from "../ui/theme";
 import { Badge, EmptyState, MiniStat, PageHeader } from "./common";
+import { orderImageUri } from "../lib/order-image";
 import { normalizeOrderLine, sumKnown, paymentLabel, deliveryLabel, orderNumberValue } from "../lib/order-detail-data";
 
 export function OrdersScreen({
@@ -131,7 +132,7 @@ export function OrdersScreen({
               "Müşteri";
             const items = Array.isArray(order.items) ? order.items : [];
             const firstImage =
-              typeof items[0]?.image === "string" ? items[0].image : null;
+              orderImageUri(items[0]?.image);
             const quantities=items.map(normalizeOrderLine);
             const unitCount=sumKnown(quantities.map(item=>item.totalUnits))??orderNumberValue(order.item_count);
             const boxCount=sumKnown(quantities.map(item=>item.boxes));
@@ -186,7 +187,7 @@ export function OrdersScreen({
 
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: C.bg },
-  content: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 118 },
+  content: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 118 },
   searchRow: { flexDirection: "row", gap: 10, marginBottom: 14 },
   searchBox: {
     flex: 1,
@@ -206,19 +207,19 @@ const s = StyleSheet.create({
   loader: { marginTop: 30 },
   list: { gap: 10 },
   card: {
-    borderRadius: 22,
+    borderRadius: 15,
     borderWidth: 1,
     borderColor: C.line,
     backgroundColor: C.panel,
-    padding: 15,
+    padding: 10,
   },
   cardTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
   cardTitleBlock: { flex: 1, paddingRight: 10 },
   orderNo: { color: C.text, fontSize: 16, fontWeight: "600", letterSpacing: -0.3 },
   orderDate: { color: C.muted, fontSize: 11, marginTop: 5 },
-  cardBody: { flexDirection: "row", alignItems: "center", marginTop: 16 },
+  cardBody: { flexDirection: "row", alignItems: "center", marginTop: 10 },
   thumbRow: { flexDirection: "row", alignItems: "center" },
-  thumb: { width: 54, height: 54, borderRadius: 14, backgroundColor: C.panel2 },
+  thumb: { width: 40, height: 40, borderRadius: 14, backgroundColor: C.panel2 },
   thumbFallback: {
     width: 54,
     height: 54,
@@ -240,10 +241,10 @@ const s = StyleSheet.create({
     borderColor: C.line,
   },
   itemCountText: { color: C.text2, fontSize: 12, fontWeight: "600" },
-  customerBlock: { flex: 1, paddingHorizontal: 12 },
+  customerBlock: { flex: 1, minWidth: 0, paddingHorizontal: 7 },
   customer: { color: C.text, fontSize: 14, fontWeight: "600" },
   customerSub: { color: C.muted, fontSize: 10, marginTop: 4 },
-  amountBlock: { alignItems: "flex-end" },
+  amountBlock: { maxWidth:"40%",flexShrink:1,alignItems: "flex-end" },
   amount: { color: C.text, fontSize: 15, fontWeight: "600" },
   payment: { color: C.muted, fontSize: 10, marginTop: 5 },
   chevron: { color: C.text2, fontSize: 27, marginLeft: 10 },

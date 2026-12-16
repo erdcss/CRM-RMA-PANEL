@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import {
   ActivityIndicator,
+  Image,
   AppState,
   RefreshControl,
   ScrollView,
@@ -16,6 +17,7 @@ import { apiRead, peekBusinessRead, BUSINESS_PRODUCTS_PATH } from "../lib/api";
 import type { DashboardOverview } from "../types";
 import { C, money, statusMeta, isApprovedBusinessOrder } from "../ui/theme";
 import { Badge, EmptyState, SectionTitle } from "./common";
+import { orderImageUri } from "../lib/order-image";
 type IconName = ComponentProps<typeof Ionicons>["name"];
 
 
@@ -116,16 +118,11 @@ export function DashboardScreen({
           </View>
         </View>
         <View style={s.heroCopy}>
-          <View style={s.heroEyebrow}>
-            <View style={s.heroDot} />
-            <Text style={s.heroEyebrowText}>İŞLETME KONTROL PANELİ</Text>
-          </View>
+
           <Text style={[s.heroTitle, compact && s.heroTitleCompact]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}>
             Yönetim merkezi
           </Text>
-          <Text style={s.heroSub}>
-            Sipariş, stok ve operasyonlarınız tek ekranda.
-          </Text>
+
         </View>
       </View>
 
@@ -160,7 +157,7 @@ export function DashboardScreen({
             <MetricCard
               icon="receipt-outline"
               title="Bugünkü Sipariş"
-              value={data?.orderCount ?? 0}
+              value={data?.approvedTodayOrderCount ?? data?.orderCount ?? 0}
               note="Canlı sipariş akışı"
               accent={C.green}
               onPress={onOrders}
@@ -208,11 +205,11 @@ export function DashboardScreen({
                 return (
                   <TouchableOpacity key={String(order.id)} style={s.orderRow} onPress={()=>onOpenOrder(String(order.id))}>
                     <View style={s.orderThumb}>
-                      <Ionicons name="receipt-outline" color={C.blue} size={23} />
+                      {orderImageUri(order.items?.[0]?.image)?<Image source={{uri:orderImageUri(order.items?.[0]?.image)!}} style={s.orderImage} resizeMode="contain"/>:<Ionicons name="receipt-outline" color={C.blue} size={20} />}
                     </View>
                     <View style={s.orderMain}>
                       <Text style={s.orderNo}>{order.order_number || `#${order.id}`}</Text>
-                      <Text style={s.orderCustomer}>{order.customer_email || "Müşteri"}</Text>
+                      <Text style={s.orderCustomer}>{order.billing_details?.companyName || order.customer_name || order.customer_email || "Müşteri"}</Text>
                       <Text style={s.orderDate}>
                         {order.created_at && !Number.isNaN(Date.parse(order.created_at))
                           ? new Date(order.created_at).toLocaleDateString("tr-TR", {
@@ -255,11 +252,11 @@ function MetricCard({
   return (
     <TouchableOpacity style={s.metric} activeOpacity={onPress ? 0.75 : 1} onPress={onPress}>
       <View style={s.metricTop}>
-        <View style={[s.metricIcon, { borderColor: accent + "55" }]}><Ionicons name={icon} size={23} color={accent} /></View>
-        {onPress ? <Ionicons name="chevron-forward" size={17} color={C.muted} /> : null}
+        <View style={[s.metricIcon, { borderColor: accent + "55" }]}><Ionicons name={icon} size={17} color={accent} /></View>
+        <Text style={s.metricTitle}>{title}</Text>
+        {onPress ? <Ionicons name="chevron-forward" size={14} color={C.muted} /> : null}
       </View>
-      <Text style={s.metricTitle}>{title}</Text>
-      <Text style={s.metricValue} numberOfLines={1}>{value}</Text>
+      <Text style={s.metricValue}>{value}</Text>
       <Text style={s.metricNote}>{note}</Text>
     </TouchableOpacity>
   );
@@ -278,179 +275,55 @@ function QuickCard({
 }) {
   return (
     <TouchableOpacity style={s.quick} onPress={onPress} activeOpacity={0.74}>
-      <View style={s.quickIcon}><Ionicons name={icon} size={22} color="#9EC4FF" /></View>
-      <Text style={s.quickTitle}>{title}</Text>
-      <Text style={s.quickSub}>{subtitle}</Text>
-      <Ionicons name="chevron-forward" size={17} color={C.muted} style={s.quickArrow} />
+      <View style={s.quickIcon}><Ionicons name={icon} size={18} color="#9EC4FF" /></View>
+      <View style={{flex:1,minWidth:0}}><Text style={s.quickTitle}>{title}</Text>
+      <Text style={s.quickSub}>{subtitle}</Text></View>
+      <Ionicons name="chevron-forward" size={14} color={C.muted} />
     </TouchableOpacity>
   );
 }
 
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: C.bg },
-  content: { paddingBottom: 118 },
-  sectionWrap: { paddingHorizontal: 18 },
-  hero: {
-    minHeight: 212,
-    paddingHorizontal: 18,
-    paddingTop: 16,
-    paddingBottom: 20,
-    backgroundColor: C.bg2,
-    borderBottomColor: C.lineSoft,
-    borderBottomWidth: 1,
-    overflow: "hidden",
-    justifyContent: "space-between",
-  },
-  heroShade: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(3,6,10,0.16)",
-  },
-  topRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    zIndex: 2,
-    gap: 10,
-    minHeight: 50,
-  },
-  brandBlock: { flex: 1, minWidth: 0, paddingRight: 2, justifyContent: "center" },
-  brand: { color: C.text, fontSize: 21, fontWeight: "700", letterSpacing: -0.7 },
-  brandCompact: { fontSize: 19 },
-  brandLight: { color: C.text2, fontWeight: "300" },
-  welcome: { color: C.text2, fontSize: 12, marginTop: 5 },
-  userPill: {
-    flexShrink: 0,
-    padding: 6,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: C.lineSoft,
-    backgroundColor: "rgba(10,15,21,0.88)",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: C.white10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  userDetails: { maxWidth: 85, paddingRight: 4 },
-  avatarText: { color: C.text2, fontWeight: "600" },
-  userTitle: { color: C.text, fontSize: 12, fontWeight: "600" },
-  userSub: { color: C.muted, fontSize: 10, marginTop: 2 },
-  heroCopy: {
-    zIndex: 2,
-    alignSelf: "stretch",
-    paddingTop: 12,
-    paddingBottom: 3,
-    minWidth: 0,
-  },
-  heroEyebrow: { flexDirection: "row", alignItems: "center", gap: 7, marginBottom: 10 },
-  heroDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.green },
-  heroEyebrowText: { fontSize: 10, letterSpacing: 1.05, color: "#A4C4EE", fontWeight: "800" },
-  heroTitle: {
-    color: C.text,
-    fontSize: 29,
-    lineHeight: 36,
-    fontWeight: "800",
-    letterSpacing: -1,
-    flexShrink: 1,
-  },
-  heroTitleCompact: { fontSize: 26, lineHeight: 32 },
-  heroSub: {
-    color: C.text2,
-    fontSize: 13,
-    lineHeight: 19,
-    marginTop: 10,
-    maxWidth: 285,
-  },
-  error: { color: C.red, marginHorizontal: 18, marginTop: 12 },
-  grid: {
-    paddingHorizontal: 18,
-    marginTop: 14,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  metric: {
-    width: "48%",
-    minHeight: 146,
-    padding: 14,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: C.line,
-    backgroundColor: "rgba(14,21,29,0.96)",
-  },
-  metricTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  metricIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: C.white06,
-    borderWidth: 1,
-    borderColor: C.lineSoft,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  metricTitle: { color: C.text2, fontSize: 13, marginTop: 11 },
-  metricValue: { color: C.text, fontSize: 25, fontWeight: "600", marginTop: 5, letterSpacing: -0.7 },
-  metricNote: { color: C.muted, fontSize: 10, marginTop: 5 },
-  quickGrid: { paddingHorizontal: 18, flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  quick: {
-    width: "47%",
-    flexGrow: 1,
-    minHeight: 112,
-    padding: 13,
-    borderRadius: 19,
-    borderWidth: 1,
-    borderColor: C.line,
-    backgroundColor: C.panel,
-  },
-  quickIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: C.lineSoft,
-    backgroundColor: C.white06,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  quickTitle: { color: C.text, fontSize: 13, fontWeight: "600", marginTop: 12 },
-  quickSub: { color: C.muted, fontSize: 9, marginTop: 4 },
-  quickArrow: { position: "absolute", right: 11, top: 15 },
-  ordersPanel: {
-    marginHorizontal: 18,
-    borderWidth: 1,
-    borderColor: C.line,
-    borderRadius: 22,
-    overflow: "hidden",
-    backgroundColor: C.panel,
-  },
-  orderRow: {
-    minHeight: 82,
-    paddingHorizontal: 13,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: C.line,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  orderThumb: {
-    width: 54,
-    height: 54,
-    borderRadius: 14,
-    backgroundColor: "#171F28",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  orderMain: { flex: 1, paddingHorizontal: 12 },
-  orderNo: { color: C.text, fontSize: 13, fontWeight: "600" },
-  orderCustomer: { color: C.muted, fontSize: 10, marginTop: 5 },
-  orderDate: { color: C.muted, fontSize: 10, marginTop: 4 },
-  orderSide: { alignItems: "flex-end", gap: 5 },
-  orderAmount: { color: C.text, fontSize: 12, fontWeight: "600" },
+  page:{flex:1,backgroundColor:C.bg},
+  content:{paddingBottom:110,paddingHorizontal:12},
+  sectionWrap:{paddingHorizontal:1},
+  hero:{paddingVertical:10,paddingHorizontal:4,backgroundColor:C.bg,borderBottomColor:C.lineSoft,borderBottomWidth:1},
+  topRow:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8},
+  brandBlock:{flex:1,minWidth:0},
+  brand:{color:C.text,fontSize:20,fontWeight:"700",letterSpacing:-0.5},
+  brandCompact:{fontSize:18},
+  brandLight:{color:C.text2,fontWeight:"300"},
+  welcome:{color:C.text2,fontSize:12,marginTop:3},
+  userPill:{flexShrink:0,padding:4,borderRadius:13,borderWidth:1,borderColor:C.lineSoft,backgroundColor:C.panel,flexDirection:"row",alignItems:"center",gap:5},
+  avatar:{width:30,height:30,borderRadius:9,backgroundColor:C.white10,alignItems:"center",justifyContent:"center"},
+  avatarText:{color:C.text2,fontWeight:"600"},
+  userDetails:{maxWidth:72,paddingRight:2},
+  userTitle:{color:C.text,fontSize:11,fontWeight:"600"},
+  userSub:{color:C.muted,fontSize:10,marginTop:1},
+  heroCopy:{marginTop:8},
+  heroTitle:{color:C.text,fontSize:21,lineHeight:26,fontWeight:"800",letterSpacing:-0.4},
+  heroTitleCompact:{fontSize:20,lineHeight:25},
+  error:{color:C.red,marginVertical:8},
+  grid:{marginTop:10,flexDirection:"row",flexWrap:"wrap",gap:8},
+  metric:{flexBasis:"46%",flexGrow:1,minWidth:0,padding:10,borderRadius:14,borderWidth:1,borderColor:C.line,backgroundColor:C.panel},
+  metricTop:{flexDirection:"row",alignItems:"center",gap:6},
+  metricIcon:{width:28,height:28,borderRadius:9,backgroundColor:C.white06,borderWidth:1,alignItems:"center",justifyContent:"center"},
+  metricTitle:{flex:1,minWidth:0,color:C.text2,fontSize:12,fontWeight:"600"},
+  metricValue:{color:C.text,fontSize:22,fontWeight:"700",marginTop:6},
+  metricNote:{color:C.muted,fontSize:11,lineHeight:15,marginTop:3},
+  quickGrid:{flexDirection:"row",flexWrap:"wrap",gap:8},
+  quick:{flexBasis:"46%",flexGrow:1,minWidth:0,padding:9,borderRadius:13,borderWidth:1,borderColor:C.line,backgroundColor:C.panel,flexDirection:"row",alignItems:"center",gap:6,minHeight:54},
+  quickIcon:{width:29,height:29,borderRadius:9,borderWidth:1,borderColor:C.lineSoft,backgroundColor:C.white06,alignItems:"center",justifyContent:"center"},
+  quickTitle:{color:C.text,fontSize:12,fontWeight:"600"},
+  quickSub:{color:C.muted,fontSize:10,lineHeight:13,marginTop:2},
+  ordersPanel:{borderWidth:1,borderColor:C.line,borderRadius:14,backgroundColor:C.panel},
+  orderRow:{padding:9,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:C.line,flexDirection:"row",alignItems:"center",gap:8},
+  orderThumb:{width:36,height:36,borderRadius:9,backgroundColor:C.panel2,alignItems:"center",justifyContent:"center"},
+  orderImage:{width:34,height:34,borderRadius:7,backgroundColor:"#FFFFFF"},
+  orderMain:{flex:1,minWidth:0},
+  orderNo:{color:C.text,fontSize:12,fontWeight:"700"},
+  orderCustomer:{color:C.text2,fontSize:11,marginTop:2},
+  orderDate:{color:C.muted,fontSize:10,marginTop:2},
+  orderSide:{maxWidth:"40%",flexShrink:1,alignItems:"flex-end",gap:4},
+  orderAmount:{color:C.text,fontSize:12,fontWeight:"700",textAlign:"right"},
 });

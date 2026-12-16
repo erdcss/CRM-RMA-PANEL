@@ -101,7 +101,7 @@ export function registerMarketplaceCartRoutes(app:Express,requireB2B:RequestHand
    const result=await db.query(`SELECT d.id,d.order_id,d.status,d.subtotal,d.delivery_mode,
      o.created_at,o.currency,
      COALESCE(json_agg(json_build_object('productId',i.product_id,'sku',p.sku,'name',v.content->>'name',
-       'boxes',i.boxes,'unitsPerBox',i.units_per_box,'price',i.unit_price,'total',i.line_total))
+       'boxes',i.boxes,'unitsPerBox',i.units_per_box,'price',i.unit_price,'total',i.line_total,'image',v.content->>'imageUrl'))
        FILTER(WHERE i.id IS NOT NULL),'[]'::json) AS items
      FROM mp_supplier_order_drafts d JOIN mp_order_drafts o ON o.id=d.order_id
      JOIN mp_suppliers s ON s.id=d.supplier_id AND s.owner_user_id=$1
@@ -127,11 +127,13 @@ export function registerMarketplaceCartRoutes(app:Express,requireB2B:RequestHand
          'productId',regexp_replace(line.item->>'productId','^mp-','')::bigint,
          'sku',line.item->>'sku','name',line.item->>'name',
          'boxes',line.item->>'quantity','unitsPerBox',line.item->>'unitsPerBox',
-         'price',line.item->>'unitPrice','total',line.item->>'total','totalUnits',line.item->>'totalUnits'
+         'price',line.item->>'unitPrice','total',line.item->>'total','totalUnits',line.item->>'totalUnits','image',COALESCE(NULLIF(line.item->>'image',''), pv.content->>'imageUrl')
        )) AS items
      FROM b2b_orders o
      CROSS JOIN LATERAL jsonb_array_elements(o.items) line(item)
      JOIN mp_suppliers s ON s.id::text=line.item->>'supplierId' AND s.owner_user_id=$1
+     LEFT JOIN mp_products p ON p.id::text=regexp_replace(line.item->>'productId','^mp-','') AND p.supplier_id=s.id
+     LEFT JOIN mp_product_versions pv ON pv.product_id=p.id AND pv.is_live=TRUE
      WHERE o.payment_status IN ('SUCCESS','bank_confirmed')
        AND line.item->>'productId' LIKE 'mp-%'
      GROUP BY o.id,o.created_at,o.shipping_method

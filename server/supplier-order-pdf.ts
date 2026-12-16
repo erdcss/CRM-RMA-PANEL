@@ -1,6 +1,6 @@
 import { jsPDF } from "jspdf";
 import type { SupplierOrderView } from "./supplier-privacy";
-import {orderNumberValue,sumKnown} from "../business-mobile/lib/order-detail-data";
+import {orderNumberValue,sumKnown} from "../shared/business-order-detail";
 
 export type SupplierPdfVariant="standard"|"simple";
 const clean=(value:unknown)=>String(value??"")

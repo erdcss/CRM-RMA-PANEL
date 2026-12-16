@@ -44,7 +44,7 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Verify only approved orders pass the dashboard filter
-        run: npx tsx --test server/b2b-approved-order-filter.test.ts shared/b2b-live-pages.test.ts
+        run: npx tsx --test server/b2b-approved-order-filter.test.ts shared/b2b-live-pages.test.ts server/admin-order-a5-pdf.test.ts server/supplier-privacy.test.ts shared/business-order-detail.test.ts
       - name: TypeScript check
         run: npm run check
       - name: Build web and backend

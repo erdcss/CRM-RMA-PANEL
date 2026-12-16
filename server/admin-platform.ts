@@ -2,7 +2,7 @@ import type { Express, RequestHandler } from "express";
 import { randomBytes, randomInt } from "node:crypto";
 import type { PoolClient } from "pg";
 import { supplierOrderView } from "./supplier-privacy";
-import { generateSupplierOrderPdf } from "./supplier-order-pdf";
+import { generateAdminOrderA5Pdf } from "./admin-order-a5-pdf";
 import { pool } from "./db";
 import {ensurePrivateProductSchema,parseAssignedCustomerId,approvedCustomerExists} from "./b2b-private-products";
 import { ensureB2BCustomerUsageSchema } from "./b2b-customer-insights";
@@ -650,8 +650,8 @@ async function hydrateAdminOrderDetail(row: any) {
   }
 
   const items = Array.isArray(row.items) ? row.items.map((item: any) => ({ ...item })) : [];
-  const ids = Array.from(
-    new Set(items.map((item: any) => String(item?.productId || "").trim()).filter(Boolean)),
+  const ids: string[] = Array.from(
+    new Set<string>(items.map((item: any) => String(item?.productId ?? item?.id ?? "").trim()).filter(Boolean)),
   );
   const productRows = ids.length
     ? await pool.query(
@@ -661,7 +661,18 @@ async function hydrateAdminOrderDetail(row: any) {
         [ids],
       )
     : { rows: [] as any[] };
-  const imageById = new Map<string, string | null>();
+  const imageById = new Map<string, string | null>(); 
+  const missingMarketplaceIds=ids.filter(id=>/^mp-[1-9]\d*$/.test(id));
+  if(missingMarketplaceIds.length){
+    // Only product media, never customer data. Older installations may not yet have marketplace tables.
+    const marketplaceImages=await pool.query(
+      `SELECT 'mp-' || p.id::text AS id, v.content->>'imageUrl' AS image
+       FROM mp_products p JOIN mp_product_versions v ON v.product_id=p.id AND v.is_live=TRUE
+       WHERE p.id::text=ANY($1::text[])`,
+      [missingMarketplaceIds.map(id=>id.slice(3))],
+    ).catch(()=>({rows:[] as any[]}));
+    for(const product of marketplaceImages.rows)if(typeof product.image==="string")imageById.set(String(product.id),product.image);
+  }
   for (const product of productRows.rows) {
     const image =
       typeof product.image_data === "string" && product.image_data.trim()
@@ -677,7 +688,7 @@ async function hydrateAdminOrderDetail(row: any) {
     image:
       typeof item?.image === "string" && item.image.trim()
         ? item.image
-        : imageById.get(String(item?.productId || "")) || null,
+        : imageById.get(String(item?.productId ?? item?.id ?? "")) || null,
   }));
 
   let billing = row.billing_details && Object.keys(row.billing_details || {}).length
@@ -2215,7 +2226,14 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
           unitPrice:item.unitPrice,price:item.price,total:item.total,totalPrice:item.totalPrice,
         })):[],
       });
-      const file=generateSupplierOrderPdf(safe,variant);
+      const billingAddress=supplierOrderView({delivery_address:[billing.addressLine,billing.district,billing.city,billing.postalCode].filter(Boolean).join(", ")}).delivery_address;
+      const details=order.shipping_details||{};
+      const deliveryRaw=order.shipping_method==="cargo"?details.carrier||address.carrier:
+        order.shipping_method==="freight"?details.companyName||address.freightCompany:
+        order.shipping_method==="pickup"?details.pickupTime||address.pickupTime:null;
+      const deliveryInfo=supplierOrderView({delivery_address:deliveryRaw}).delivery_address;
+      const logo=(await brandingMap().catch(()=>null))?.b2b_logo;
+      const file=generateAdminOrderA5Pdf(safe,variant,{billingAddress,deliveryInfo,logo});
       const ticket=randomBytes(32).toString("hex");
       for(const [key,val] of adminPdfTickets)if(Date.now()>val.expires)adminPdfTickets.delete(key);
       if(adminPdfTickets.size>80){const first=adminPdfTickets.keys().next().value;if(first)adminPdfTickets.delete(first);}
