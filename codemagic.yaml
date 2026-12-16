@@ -295,6 +295,7 @@ workflows:
         script: |
           set -e
           cd business-mobile
+          node scripts/prepare-niimbot.cjs
           npx expo prebuild --platform ios --clean --no-install
           cd ios
           pod install
