@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import {draftSchema} from "./edm-official-drafts";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import { registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders, documentQuery, parseInvoiceDocument } from "./edm";
@@ -204,4 +205,13 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     if (priorPrefix===undefined) delete process.env.EDM_TEST_SOAP_ACTION_PREFIX; else process.env.EDM_TEST_SOAP_ACTION_PREFIX=priorPrefix;
     for(const [key,val] of [["EDM_MODE",priorMode],["EDM_PROD_USERNAME",priorProdUser],["EDM_PROD_PASSWORD",priorProdPassword]] as const){if(val===undefined)delete process.env[key];else process.env[key]=val;}
   }
+});
+
+
+test("Official invoice preparation validates input and separates environments",()=>{
+ const draft={mode:"test",requestId:"4a7d2053-fbe3-4e06-821e-b816da575e43",recipient:{name:"Test Ltd",taxId:"1234567890",taxOffice:"",city:"İstanbul",district:"Fatih",address:"Test adresi"},profile:"EARSIVFATURA",lines:[{name:"Test ürün",quantity:1,unitMinor:10000,vat:20}],note:"Test"};
+ assert.equal(draftSchema.safeParse(draft).success,true);
+ assert.equal(draftSchema.safeParse({...draft,mode:"unknown"}).success,false);
+ assert.equal(draftSchema.safeParse({...draft,lines:[{...draft.lines[0],quantity:-1}]}).success,false);
+ assert.equal(draftSchema.safeParse({...draft,lines:[{...draft.lines[0],unitMinor:1.5}]}).success,false);
 });
