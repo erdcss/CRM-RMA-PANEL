@@ -66,7 +66,7 @@ export function cariShippingAddress(p:any,billing:unknown,shipping:unknown,metho
  if(str(method).toLowerCase()==="pickup"||str(s.method).toLowerCase()==="pickup")return {address:current,changed:false};
  return cariBillingAddress({...p,...current},{taxNumber:b.taxNumber,addressLine:s.addressLine||s.address_line||s.address,city:s.city,district:s.district});
 }
-async function backfillShippingAddresses(db:DB,storeId:number|string){
+export async function backfillShippingAddresses(db:DB,storeId:number|string){
  const rows=(await db.query("SELECT p.id,p.tax_number,p.shipping_address,p.shipping_city,p.shipping_district,u.tax_number AS user_tax_number,(SELECT COUNT(*) FROM dukkan_b2b_party_links x WHERE x.store_id=l.store_id AND x.party_id=l.party_id) AS link_count,first_order.billing_details,first_order.shipping_address AS order_shipping,first_order.shipping_method FROM dukkan_b2b_party_links l JOIN dukkan_parties p ON p.store_id=l.store_id AND p.id=l.party_id JOIN users u ON u.id=l.user_id LEFT JOIN LATERAL (SELECT o.billing_details,o.shipping_address,o.shipping_method FROM b2b_orders o WHERE o.user_id=l.user_id AND "+approvedBillingOrderSql+" ORDER BY o.created_at ASC NULLS LAST,o.id::text ASC LIMIT 1) first_order ON TRUE WHERE l.store_id=$1 AND p.type IN ('customer','both') AND u.role='b2b_customer' AND u.is_active=1 AND u.application_status='approved' AND COALESCE(u.company_name,'')<>'Çalışkan B2B - Google Play İnceleme' FOR UPDATE OF p",[storeId])).rows;
  let updated=0;
  for(const p of rows){
