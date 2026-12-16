@@ -1,7 +1,7 @@
-request=business-niimbot-testflight-20261216-02
-source=explicit-user-request
+request=business-niimbot-testflight-20261216-03
+source=explicit-user-request-sdk-variables-configured
 workflow=caliskan-business-ios-testflight
 bundle=com.caliskangroup.business
 profile=caliskan_business_appstore_2027
-requestedSource=9f86932901ec83331cc138f148a3f73bb6c69c2f
+requestedSource=ac470b9d9ce01e83ffd24eb8b34505770589f1d0
 requireNiimbot=true
