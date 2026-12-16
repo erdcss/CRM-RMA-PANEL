@@ -3,9 +3,10 @@ import { randomUUID } from "node:crypto";
 
 // Only these test-environment operations are allowed. No invoice writes.
 const endpoint = "https://test.edmbilisim.com.tr/EFaturaEDM21ea/EFaturaEDM.svc";
-const operations = ["Login", "CheckCounter", "Logout"] as const;
+const requiredOperations = ["Login", "CheckCounter", "Logout"] as const;
+const operations = [...requiredOperations, "GetInvoice"] as const;
 type Operation = typeof operations[number];
-type Actions = Record<Operation, string>;
+type Actions = Record<typeof requiredOperations[number], string> & {GetInvoice?: string};
 type Contract = { actions: Actions; source: "wsdl" | "configured" | "default" };
 type Diagnostic = "TIMEOUT" | "DNS" | "TLS" | "NETWORK" | "HTTP_AUTH" | "HTTP_ERROR" | "SOAP_ACTION" | "SOAP_FAULT" | "SOAP_FORMAT" | "EDM_REJECTED" | "NO_SESSION" | "UNKNOWN";
 class EdmError extends Error {
@@ -42,14 +43,14 @@ export function readSoap11Actions(xml: string): Actions | null {
       if (!safeAction(action) || actions[name as Operation]) { invalid = true; break; }
       actions[name as Operation] = action;
     }
-    if (!invalid && operations.every(op => actions[op])) return actions as Actions;
+    if (!invalid && requiredOperations.every(op => actions[op])) return actions as Actions;
   }
   return null;
 }
 function fallbackContract(): Contract {
   const configured = process.env.EDM_TEST_SOAP_ACTION_PREFIX;
   const prefix = configured || "http://tempuri.org/EFaturaEDMPort/";
-  return { actions: {Login: prefix+"Login", CheckCounter: prefix+"CheckCounter", Logout: prefix+"Logout"}, source: configured ? "configured" : "default" };
+  return { actions: {Login: prefix+"Login", CheckCounter: prefix+"CheckCounter", Logout: prefix+"Logout", GetInvoice: prefix+"GetInvoice"}, source: configured ? "configured" : "default" };
 }
 async function resolveContract(): Promise<Contract> {
   const fallback = fallbackContract();
@@ -91,7 +92,7 @@ async function call(contract: Contract, op: Operation, session: string, fields =
   if (response.status===415 || (/Fault\b/i.test(result) && /ActionNotSupported|ContractFilter|SOAPAction|action.{0,80}not supported/i.test(result))) throw new EdmError("SOAP_ACTION",op,response.status,providerCode);
   if (/<(?:[\w.-]+:)?Fault\b/i.test(result)) throw new EdmError("SOAP_FAULT",op,response.status,providerCode);
   if (!response.ok) throw new EdmError("HTTP_ERROR",op,response.status,providerCode);
-  if (!new RegExp("<(?:[\\w.-]+:)?" + op + "Response(?:\\s|>)").test(result)) throw new EdmError("SOAP_FORMAT",op,response.status);
+  if (!new RegExp("<(?:[\\w.-]+:)?" + op + "Response(?:\\s|/?>)").test(result)) throw new EdmError("SOAP_FORMAT",op,response.status);
   const code = value(result, "RETURN_CODE");
   if (code !== undefined && code !== "0") throw new EdmError("EDM_REJECTED",op,response.status,providerCode);
   return result;
@@ -118,12 +119,83 @@ function diagnostic(error: unknown, operation: Operation, source: Contract["sour
   if(e.providerCode!==undefined)parts.push("EDM "+e.providerCode);
   return {error: messages[e.code]+" ("+parts.join(" / ")+")",code:e.code,operation:e.operation,contractSource:source};
 }
+const invoiceLimit=100;
+const directions=["IN","OUT","OUT-EINVOICE","OUT-EARCHIVE"] as const;
+type Direction=typeof directions[number];
+function decodeXml(s: string) {
+  return s.replace(/&(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[\da-fA-F]{1,6});/g, entity=>{
+    const named:Record<string,string>={"&amp;":"&","&lt;":"<","&gt;":">","&quot;":'"',"&apos;":"'"};
+    if(named[entity])return named[entity];
+    const n=entity.startsWith("&#x")?parseInt(entity.slice(3,-1),16):Number(entity.slice(2,-1));
+    return n>0&&n<=0x10ffff&&!(n>=0xd800&&n<=0xdfff)?String.fromCodePoint(n):"";
+  }).slice(0,500);
+}
+export function invoiceSearch(input: unknown) {
+  const x=input as {direction?:unknown;start?:unknown;end?:unknown;archive?:unknown};
+  if(!x||!directions.includes(x.direction as Direction)||typeof x.start!=="string"||typeof x.end!=="string"||typeof x.archive!=="boolean")return null;
+  const valid=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+  if(!valid(x.start)||!valid(x.end)||x.start<"2000-01-01"||x.end>"2100-12-31")return null;
+  const days=(Date.parse(x.end)-Date.parse(x.start))/86400000;
+  if(days<0||days>30)return null;
+  return {direction:x.direction as Direction,start:x.start,end:x.end,archive:x.archive};
+}
+export function parseInvoiceHeaders(xml: string) {
+  const rows=[] as {uuid:string;number:string;issueDate:string;createdAt:string;supplier:string;customer:string;amount:string;currency:string;profile:string;status:string;type:string}[];
+  const seen=new Set<string>();
+  const matches=Array.from(xml.matchAll(/<((?:[\w.-]+:)?)INVOICE\b([^>]*?)>([\s\S]*?)<\/\1INVOICE\s*>/g));
+  const openCount=Array.from(xml.matchAll(/<(?:[\w.-]+:)?INVOICE(?:\s|>)/g)).length;
+  if(openCount!==matches.length||matches.length>invoiceLimit)throw new EdmError("SOAP_FORMAT","GetInvoice");
+  for(const m of matches){
+    const uuid=attr(m[2],"UUID")||"";
+    if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(uuid))throw new EdmError("SOAP_FORMAT","GetInvoice");
+    const key=uuid.toLowerCase();
+    if(seen.has(key))continue;
+    seen.add(key);
+    const h=m[3].match(/<((?:[\w.-]+:)?)HEADER(?:\s[^>]*)?>([\s\S]*?)<\/\1HEADER\s*>/)?.[2];
+    if(h===undefined)throw new EdmError("SOAP_FORMAT","GetInvoice");
+    const field=(name:string)=>decodeXml(value(h,name)||"");
+    const amountTag=h.match(/<(?:[\w.-]+:)?PAYABLE_AMOUNT\b([^>]*)>/)?.[1]||"";
+    const amount=field("PAYABLE_AMOUNT"), currency=attr(amountTag,"currencyID")||"";
+    rows.push({uuid:key,number:decodeXml(attr(m[2],"ID")||""),issueDate:field("ISSUE_DATE"),createdAt:field("CDATE"),supplier:field("SUPPLIER"),customer:field("CUSTOMER"),amount:/^-?\d{1,18}(?:\.\d{1,8})?$/.test(amount)?amount:"",currency:/^[A-Z]{3}$/.test(currency)?currency:"",profile:field("PROFILEID"),status:field("STATUS_DESCRIPTION")||field("STATUS"),type:field("INVOICE_TYPE")});
+  }
+  return {rows,limitReached:matches.length===invoiceLimit};
+}
 export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
   let busy = false;
   let lastAttempt = 0;
   app.get("/api/admin/edm/status", requireAdmin, (_req, res) => {
     const { username, password } = getCredentials();
     res.set("Cache-Control", "no-store").json({ configured: Boolean(username && password), mode: "test", sendingEnabled: false });
+  });
+  app.post("/api/admin/edm/invoices",requireAdmin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    const query=invoiceSearch(req.body);
+    if(!query)return res.status(400).json({error:"Geçerli yön ve en fazla 31 günlük tarih aralığı seçin."});
+    const {username,password}=getCredentials();
+    if(!username||!password)return res.status(409).json({error:"EDM test bilgileri tanımlanmadı."});
+    if(busy||Date.now()-lastAttempt<5000)return res.status(429).json({error:"EDM sorgusu devam ediyor veya çok sık denendi."});
+    busy=true;lastAttempt=Date.now();
+    let session:string|undefined, contract=fallbackContract();
+    let operation:Operation="Login";
+    try{
+      contract=await resolveContract();
+      const login=await call(contract,"Login","0",'<USER_NAME xmlns="">'+escapeXml(username)+'</USER_NAME><PASSWORD xmlns="">'+escapeXml(password)+'</PASSWORD>');
+      session=value(login,"SESSION_ID");
+      if(!session||session==="0")throw new EdmError("NO_SESSION","Login");
+      operation="GetInvoice";
+      // Date range uses invoice issue date, never marks documents as read.
+      const fields='<INVOICE_SEARCH_KEY xmlns=""><LIMIT>'+invoiceLimit+'</LIMIT><START_DATE>'+query.start+'T00:00:00+03:00</START_DATE><END_DATE>'+query.end+'T23:59:59+03:00</END_DATE><READ_INCLUDED>true</READ_INCLUDED><DIRECTION>'+query.direction+'</DIRECTION><ISARCHIVED>'+query.archive+'</ISARCHIVED></INVOICE_SEARCH_KEY><HEADER_ONLY xmlns="">Y</HEADER_ONLY><INVOICE_CONTENT_TYPE xmlns="">XML</INVOICE_CONTENT_TYPE>';
+      const response=await call(contract,"GetInvoice",session,fields);
+      const data=parseInvoiceHeaders(response);
+      return res.json({mode:"test",direction:query.direction,...data,limit:invoiceLimit,checkedAt:new Date().toISOString()});
+    }catch(error){
+      const details=diagnostic(error,operation,contract.source);
+      console.warn("[EDM invoice list]",details.code,details.operation,details.contractSource);
+      return res.status(502).json(details);
+    }finally{
+      if(session&&session!=="0"){try{await call(contract,"Logout",session);}catch{/* No raw errors or session logs. */}}
+      busy=false;
+    }
   });
   app.post("/api/admin/edm/test", requireAdmin, async (_req, res) => {
     res.set("Cache-Control", "no-store");
