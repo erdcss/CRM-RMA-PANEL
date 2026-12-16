@@ -1,3 +1,4 @@
+import {EdmTurmobLookup} from "@/components/edm-turmob-lookup";
 import {CustomerExclusiveProducts} from "@/components/customer-exclusive-products";
 import {PreviousPageLink} from "@/components/previous-page-link";
 import {useEffect,useMemo,useState} from "react";
@@ -482,7 +483,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
 
       <Dialog open={edmOpen} onOpenChange={open=>{if(!reviewApproval.isPending)setEdmOpen(open);}}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>EDM vergi sorgulaması ve başvuru onayı</DialogTitle><DialogDescription>EDM kaydını başvuruyla karşılaştırın. Vergi dairesi ve açık adres EDM CheckUser servisi tarafından sağlanmaz; vergi levhası veya güvenilir belgeyle manuel teyit edilmelidir.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>EDM vergi sorgulaması ve başvuru onayı</DialogTitle><DialogDescription>EDM kaydını başvuruyla karşılaştırın. CheckUser e-Fatura posta kutularını, TÜRMOB ise kayıtlı firma ve adres bilgilerini sorgular. Sonuçları inceleyin; başvuru onayı ayrı bir işlemdir.</DialogDescription></DialogHeader>
           <div className="space-y-3">
             <div className="rounded-lg border p-3 text-sm space-y-1"><strong>Başvuru: {customer.companyName}</strong><p>VKN / TCKN: {review.taxNumber}</p>
               {edmLookup.isPending&&<p>Canlı EDM sorgulanıyor…</p>}
@@ -490,6 +491,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
               {edmLookup.data&&<><p>{edmLookup.data.mailboxes.length?"e-Fatura posta kutusu bulundu":"Aktif posta kutusu dönmedi. Mükellefiyet ve e-Arşiv uygunluğu ayrıca kontrol edilmeli."}</p>{edmLookup.data.mailboxes.map((m,i)=><div key={i} className="rounded border p-2"><p className="font-semibold">{m.title||"Unvan yok"}</p><p className="break-all text-xs">{m.alias}</p>{m.title&&<Button type="button" size="sm" variant="outline" disabled={reviewApproval.isPending} onClick={()=>setReview(old=>({...old,companyName:m.title,saveCompany:true,confirmed:false}))}>Bu unvanı seç</Button>}</div>)}</>}
               <Button type="button" size="sm" variant="outline" disabled={edmLookup.isPending||reviewApproval.isPending} onClick={()=>edmLookup.mutate(review.taxNumber)}>EDM sorgusunu yenile</Button>
             </div>
+            {edmOpen&&<EdmTurmobLookup taxId={review.taxNumber} disabled={edmLookup.isPending||reviewApproval.isPending} onApply={v=>setReview(old=>({...old,companyName:v.name.slice(0,240)||old.companyName,taxOffice:v.taxOffice.slice(0,180)||old.taxOffice,city:v.city.slice(0,100)||old.city,district:v.district.slice(0,100)||old.district,addressLine:v.address||old.addressLine,saveCompany:old.saveCompany||!!v.name,saveAddress:old.saveAddress||!!(v.city&&v.district&&v.address),confirmed:false}))}/>}
             <fieldset disabled={reviewApproval.isPending} className="space-y-3">
               <label className="block text-sm">Firma unvanı<Input value={review.companyName} maxLength={240} onChange={e=>setReview(old=>({...old,companyName:e.target.value,confirmed:false}))}/></label>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={review.saveCompany} onChange={e=>setReview(old=>({...old,saveCompany:e.target.checked,confirmed:false}))}/> Seçilen unvanı müşteri hesabına kaydet</label>
