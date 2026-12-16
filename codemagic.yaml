@@ -289,7 +289,7 @@ workflows:
           if(!/^\d+$/.test(process.env.LATEST||''))throw Error('Apple latest build number could not be verified; check Business app access');
           const latest=Number(process.env.LATEST);
           if(!Number.isSafeInteger(latest)||latest<0||latest>=Number.MAX_SAFE_INTEGER)throw Error('Invalid Apple build number');
-          config.expo.ios.buildNumber=String(Math.max(latest+1,Number(config.expo.ios.buildNumber)||1));
+          config.expo.ios.buildNumber=String(Math.max(latest+1,39,Number(config.expo.ios.buildNumber)||1));
           fs.writeFileSync('app.json',JSON.stringify(config,null,2)+'\n');
           console.log('Business iOS '+config.expo.version+' build '+config.expo.ios.buildNumber);
           NODE
@@ -334,6 +334,11 @@ workflows:
               if not any(n.startswith("Payload/") and n.endswith(".app/Assets.car") for n in ipa.namelist()): raise SystemExit("Missing compiled asset catalog")
           if (info.get("CFBundleIdentifier"),str(info.get("CFBundleVersion")),info.get("CFBundleShortVersionString")) != ("com.caliskangroup.business",expected["ios"]["buildNumber"],expected["version"]):
               raise SystemExit("Signed Business IPA identity/version mismatch")
+          for key in ("NSSpeechRecognitionUsageDescription", "NSBluetoothAlwaysUsageDescription", "NSBluetoothPeripheralUsageDescription"):
+              value=info.get(key)
+              if not isinstance(value,str) or not value.strip() or value != expected["ios"]["infoPlist"].get(key):
+                  raise SystemExit("Missing or incorrect signed IPA privacy purpose string: "+key)
+          print("Verified Business IPA privacy purpose strings")
           print("Verified Business IPA",info["CFBundleShortVersionString"],info["CFBundleVersion"])
           PY
     artifacts:
