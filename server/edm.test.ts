@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {calculateB2BInvoice} from "../shared/edm-b2b-billing";
-import {draftSchema,orderDraftSource,netUnitFromGross,paid,paidOrderSql} from "./edm-official-drafts";
+import {draftSchema,orderDraftSource,netUnitFromGross,paid,paidOrderSql,registerOfficialDraftRoutes} from "./edm-official-drafts";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import { registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders, documentQuery, parseInvoiceDocument } from "./edm";
@@ -252,4 +252,43 @@ test("Stored EFT discount reconciles order and multi-koli VAT at line precision"
   assert.equal(calculateB2BInvoice(source.lines,[20,20],0,653760),null);
   const mixed=calculateB2BInvoice([{name:"A",quantity:1,grossMinor:12000},{name:"B",quantity:1,grossMinor:11000}],[20,10],920,22080);
   assert.ok(mixed);assert.equal(mixed.netMinor,19200);assert.equal(mixed.taxMinor,2880);
+});
+
+
+test("Saved B2B drafts move from pending to documents without becoming issued invoices",async()=>{
+  const {PGlite}=await import("@electric-sql/pglite");
+  const db=new PGlite();
+  const priorMode=process.env.EDM_MODE;
+  process.env.EDM_MODE="production";
+  const app=express();
+  const fakePool={query:async(sql:string,params?:any[])=>{
+    // The test pre-creates the tables; execute all route SELECTs in PostgreSQL.
+    if(/^\s*(CREATE TABLE|DO \$order_schema\$)/.test(sql))return {rows:[]};
+    return db.query(sql,params);
+  }};
+  registerOfficialDraftRoutes(app,(_req,_res,next)=>next(),fakePool as any);
+  const server=app.listen(0,"127.0.0.1");
+  try{
+    await new Promise<void>((resolve,reject)=>{server.once("listening",resolve);server.once("error",reject);});
+    await db.exec("CREATE TABLE users(id int,role text,company_name text); CREATE TABLE b2b_orders(id text,order_number text,created_at timestamptz,user_id int,total_amount numeric,status text,payment_status text,items jsonb,billing_details jsonb,payment_method text,checkout_trace jsonb); CREATE TABLE edm_official_drafts(id uuid,payload jsonb,total_minor bigint,created_at timestamptz); CREATE TABLE b2b_invoices(id bigint,user_id int,order_number text,invoice_number text,total_amount numeric,created_at timestamptz); CREATE TABLE b2b_invoice_documents(invoice_id bigint,order_id text); INSERT INTO users VALUES(1,'b2b_customer','Test'),(2,'admin','Other'); INSERT INTO b2b_orders(id,order_number,created_at,user_id,total_amount,status,payment_status,items,billing_details) VALUES('pending','P',now(),1,120,'processing','SUCCESS','[]','{}'),('draft','D',now(),1,120,'processing','bank_confirmed','[]','{}'),('issued','I',now(),1,120,'processing','SUCCESS','[]','{}'),('unpaid','U',now(),1,120,'processing','initialized','[]','{}'),('other','O',now(),2,120,'processing','SUCCESS','[]','{}');");
+    const payload={mode:"production",orderId:"draft",orderNumber:"D",recipient:{name:"Saved customer",taxId:"1234567890",taxOffice:"",city:"İstanbul",district:"Fatih",address:"Test adresi"},profile:"EARSIVFATURA",lines:[{name:"Saved product",quantity:1,unitMinor:10000,vat:20}]};
+    await db.query("INSERT INTO edm_official_drafts VALUES($1,$2,12000,now())",["4a7d2053-fbe3-4e06-821e-b816da575e43",JSON.stringify(payload)]);
+    await db.query("INSERT INTO edm_official_drafts VALUES($1,$2,12000,now())",["4a7d2053-fbe3-4e06-821e-b816da575e44",JSON.stringify({...payload,orderId:"issued"})]);
+    await db.exec("INSERT INTO b2b_invoices VALUES(1,1,'I','TEST2026000000001',120,now());");
+    const base="http://127.0.0.1:"+(server.address() as AddressInfo).port+"/api/admin/edm/b2b-orders";
+    const get=async(path:string)=>{const r=await fetch(base+path);assert.equal(r.status,200);return r.json();};
+    assert.deepEqual((await get("?tab=pending")).rows.map((r:any)=>r.id),["pending"]);
+    const documents=(await get("?tab=issued")).rows;
+    assert.equal(documents.length,2);
+    const draft=documents.find((r:any)=>r.id==="draft"),issued=documents.find((r:any)=>r.id==="issued");
+    assert.equal(draft.document_state,"draft");assert.equal(draft.invoice_number,null);assert.ok(draft.draft_id);
+    assert.equal(issued.document_state,"recorded");assert.equal(issued.draft_id,null);
+    const detail=await get("/draft");assert.equal(detail.lines[0].name,"Saved product");assert.equal(detail.totalMinor,12000);
+    await db.exec("UPDATE b2b_orders SET status='cancelled' WHERE id='draft'");
+    assert.equal((await get("/draft")).draft.id,draft.draft_id);
+  }finally{
+    await new Promise<void>(resolve=>server.close(()=>resolve()));
+    await db.close();
+    if(priorMode===undefined)delete process.env.EDM_MODE;else process.env.EDM_MODE=priorMode;
+  }
 });
