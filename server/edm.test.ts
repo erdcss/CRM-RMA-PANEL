@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {calculateB2BInvoice} from "../shared/edm-b2b-billing";
 import {verifyB2BOfficialXml} from "./edm-official-link";
 import {buildB2BInvoiceUbl} from "./edm-b2b-ubl";
-import {cariBillingAddress,resolveEdmCariRecipient,backfillB2BCariBillingAddresses} from "./dukkan-b2b-customers";
+import {cariBillingAddress,cariShippingAddress,resolveEdmCariRecipient,backfillB2BCariBillingAddresses} from "./dukkan-b2b-customers";
 import {draftSchema,orderDraftSource,netUnitFromGross,paid,paidOrderSql,registerOfficialDraftRoutes} from "./edm-official-drafts";
 import express from "express";
 import type { AddressInfo } from "node:net";
@@ -414,4 +414,13 @@ test("First approved order address is persisted in linked cari, and recipient co
   await db.exec("UPDATE dukkan_parties SET address='Manuel adres'");
   assert.equal((await resolveEdmCariRecipient(adapter,1,"1234567890",true)).recipient?.address,"Manuel adres");
  }finally{await db.close();}
+});
+
+test("Separate shipping addresses preserve existing delivery and exclude pickup",()=>{
+ const p={tax_number:"1234567890",user_tax_number:"1234567890",link_count:"1",address:"Fatura adresi",city:"İstanbul",district:"Fatih",shipping_address:null,shipping_city:null,shipping_district:null};
+ const billing={taxNumber:"1234567890"},shipping={addressLine:"Sevk sokak",city:"Ankara",district:"Çankaya"};
+ assert.deepEqual(cariShippingAddress(p,billing,shipping,"cargo"),{address:{address:"Sevk sokak",city:"Ankara",district:"Çankaya"},changed:true});
+ assert.equal(cariShippingAddress(p,billing,shipping,"pickup").changed,false);
+ assert.equal(cariShippingAddress({...p,shipping_address:"Mevcut sevk"},billing,shipping,"cargo").changed,false);
+ assert.equal(cariShippingAddress(p,{taxNumber:"9999999999"},shipping,"cargo").changed,false);
 });
