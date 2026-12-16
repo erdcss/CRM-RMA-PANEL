@@ -78,6 +78,15 @@ function networkError(error: unknown, op: Operation) {
     /ENOTFOUND|EAI_AGAIN/.test(code) ? "DNS" : /CERT|TLS|SSL/.test(code) ? "TLS" : "NETWORK";
   return new EdmError(category,op);
 }
+async function boundedResponse(response:Response,limit:number,op:Operation) {
+  if(!response.body)return "";
+  const reader=response.body.getReader();
+  const chunks:Uint8Array[]=[];let total=0;
+  try {
+    for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>limit){await reader.cancel();throw new EdmError("SOAP_FORMAT",op);}chunks.push(value);}
+    return Buffer.concat(chunks).toString("utf8");
+  }finally{reader.releaseLock();}
+}
 async function call(contract: Contract, op: Operation, session: string, fields = "") {
   const action = contract.actions[op];
   if (!safeAction(action)) throw new EdmError("SOAP_ACTION",op);
@@ -85,8 +94,8 @@ async function call(contract: Contract, op: Operation, session: string, fields =
   let response: Response, result: string;
   try {
     response = await fetch(endpoint, { method: "POST", redirect: "error", headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: '"' + action + '"' }, body: xml, signal: AbortSignal.timeout(15000) });
-    result = await response.text();
-  } catch (error) { throw networkError(error, op); }
+    result = await boundedResponse(response,24*1024*1024,op);
+  } catch (error) { if(error instanceof EdmError)throw error;throw networkError(error, op); }
   // EDM documents ERROR_CODE as unused in some RequestFault versions.
   // Read only a documented numeric prefix from the short fault description,
   // never disclose raw fault messages or stack traces.
@@ -168,6 +177,29 @@ export function parseInvoiceHeaders(xml: string) {
   }
   return {rows,limitReached:matches.length===invoiceLimit};
 }
+const uuidPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+type DocumentFormat="PDF"|"XML";
+export function documentQuery(input:unknown){
+  const q=input as {uuid?:unknown;direction?:unknown;format?:unknown};
+  if(!q||typeof q.uuid!=="string"||!uuidPattern.test(q.uuid)||!directions.includes(q.direction as Direction)||(q.format!=="PDF"&&q.format!=="XML"))return null;
+  return {uuid:q.uuid.toLowerCase(),direction:q.direction as Direction,format:q.format as DocumentFormat};
+}
+export function parseInvoiceDocument(xml:string,uuid:string,format:DocumentFormat){
+  const matches=Array.from(xml.matchAll(/<((?:[\w.-]+:)?)INVOICE\b([^>]*?)>([\s\S]*?)<\/\1INVOICE\s*>/g));
+  if(matches.length!==1||attr(matches[0][2],"UUID")?.toLowerCase()!==uuid.toLowerCase())throw new EdmError("SOAP_FORMAT","GetInvoice");
+  const encoded=value(matches[0][3],"CONTENT")?.replace(/\s/g,"")||"";
+  if(!encoded||encoded.length>22_400_000||encoded.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))throw new EdmError("SOAP_FORMAT","GetInvoice");
+  const bytes=Buffer.from(encoded,"base64");
+  if(bytes.length>16*1024*1024||bytes.toString("base64")!==encoded)throw new EdmError("SOAP_FORMAT","GetInvoice");
+  if(format==="PDF"){
+    if(bytes.subarray(0,5).toString()!=="%PDF-")throw new EdmError("SOAP_FORMAT","GetInvoice");
+  }else{
+    // Do not execute XML, XSLT or provider HTML. Only return an attachment.
+    const decoded=bytes.toString("utf8").replace(/^\uFEFF/,"").trimStart();
+    if(/<!DOCTYPE|<!ENTITY/i.test(decoded)||! /^(?:<\?xml[^?]*\?>\s*)?<(?:[\w.-]+:)?Invoice(?:\s|>)/.test(decoded))throw new EdmError("SOAP_FORMAT","GetInvoice");
+  }
+  return bytes;
+}
 export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
   let busy = false;
   let lastAttempt = 0;
@@ -205,6 +237,39 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
       return res.status(502).json(details);
     }finally{
       if(session&&session!=="0"){try{await call(contract,"Logout",session);}catch{/* No raw errors or session logs. */}}
+      busy=false;
+    }
+  });
+  app.post("/api/admin/edm/document",requireAdmin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    res.set("X-Content-Type-Options","nosniff");
+    const q=documentQuery(req.body);
+    if(!q)return res.status(400).json({error:"Geçerli ETTN, belge yönü ve PDF/XML biçimi seçin."});
+    const {username,password}=getCredentials();
+    if(!username||!password)return res.status(409).json({error:"EDM test bilgileri tanımlanmadı."});
+    if(busy||Date.now()-lastAttempt<5000)return res.status(429).json({error:"EDM sorgusu devam ediyor veya çok sık denendi."});
+    busy=true;lastAttempt=Date.now();
+    let session:string|undefined,contract=fallbackContract(),operation:Operation="Login";
+    try{
+      contract=await resolveContract();
+      const login=await call(contract,"Login","0",'<USER_NAME xmlns="">'+escapeXml(username)+'</USER_NAME><PASSWORD xmlns="">'+escapeXml(password)+'</PASSWORD>');
+      session=value(login,"SESSION_ID");
+      if(!session||session==="0")throw new EdmError("NO_SESSION","Login");
+      operation="GetInvoice";
+      const fields='<INVOICE_SEARCH_KEY xmlns=""><UUID>'+q.uuid+'</UUID><READ_INCLUDED>true</READ_INCLUDED><DIRECTION>'+q.direction+'</DIRECTION><ISARCHIVED>true</ISARCHIVED></INVOICE_SEARCH_KEY><HEADER_ONLY xmlns="">N</HEADER_ONLY><INVOICE_CONTENT_TYPE xmlns="">'+q.format+'</INVOICE_CONTENT_TYPE>';
+      const response=await call(contract,"GetInvoice",session,fields);
+      const bytes=parseInvoiceDocument(response,q.uuid,q.format);
+      res.set("Content-Type",q.format==="PDF"?"application/pdf":"application/xml");
+      res.set("Content-Disposition",'attachment; filename="EDM-TEST-'+q.uuid+'.'+q.format.toLowerCase()+'"');
+      res.set("Content-Security-Policy","default-src 'none'; sandbox");
+      return res.send(bytes);
+    }catch(error){
+      if(operation==="GetInvoice"&&error instanceof EdmError&&error.code==="SOAP_FAULT"&&error.providerCode==="11017")return res.status(404).json({error:"EDM test belgesi bulunamadı."});
+      const details=diagnostic(error,operation,contract.source);
+      console.warn("[EDM document]",details.code,details.operation,details.contractSource);
+      return res.status(502).json(details);
+    }finally{
+      if(session&&session!=="0"){try{await call(contract,"Logout",session);}catch{/* No raw errors. */}}
       busy=false;
     }
   });
