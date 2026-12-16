@@ -74,6 +74,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
   const sourceSql="FROM b2b_orders o JOIN users u ON u.id=o.user_id AND u.role='b2b_customer'";
   const invoiceMatch="i.user_id=o.user_id AND i.order_number=o.order_number";
   const nonFailed=paidOrderSql;
+  const draftJoin=" LEFT JOIN edm_official_drafts d ON d.payload->>'mode'='production' AND d.payload->>'orderId'=o.id::text";
   app.get("/api/admin/edm/b2b-orders",admin,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
     if(activeMode()!=="production")return res.status(409).json({error:"B2B gerçek siparişleri yalnızca canlı ortamda gösterilir."});
@@ -83,9 +84,9 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     try{
       await ensure();
       const query=issued?
-        "SELECT o.id::text,o.order_number,o.created_at,u.company_name AS customer,o.total_amount::text,i.id::text AS invoice_id,i.invoice_number,i.created_at AS invoice_date, EXISTS(SELECT 1 FROM b2b_invoice_documents doc WHERE doc.invoice_id=i.id AND doc.order_id::text=o.id::text) AS has_document "+sourceSql+" JOIN b2b_invoices i ON "+invoiceMatch+" WHERE TRUE":
-        "SELECT o.id::text,o.order_number,o.created_at,u.company_name AS customer,o.total_amount::text,o.status,o.payment_status,d.id::text AS draft_id "+sourceSql+" LEFT JOIN edm_official_drafts d ON d.payload->>'mode'='production' AND d.payload->>'orderId'=o.id::text WHERE "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")";
-      const r=await pool.query(query+" AND ($1='' OR strpos(lower(COALESCE(o.order_number,'')),lower($1))>0 OR strpos(lower(COALESCE(u.company_name,'')),lower($1))>0) ORDER BY o.created_at DESC,o.id DESC LIMIT 51 OFFSET $2",[search,(page-1)*50]);
+        "SELECT o.id::text,o.order_number,o.created_at,u.company_name AS customer,CASE WHEN i.id IS NULL THEN (d.total_minor::numeric/100)::text ELSE i.total_amount::text END AS total_amount,i.id::text AS invoice_id,i.invoice_number,COALESCE(i.created_at,d.created_at) AS invoice_date,CASE WHEN i.id IS NULL THEN d.id::text END AS draft_id,CASE WHEN i.id IS NULL THEN 'draft' ELSE 'recorded' END AS document_state, EXISTS(SELECT 1 FROM b2b_invoice_documents doc WHERE doc.invoice_id=i.id AND doc.order_id::text=o.id::text) AS has_document "+sourceSql+" LEFT JOIN b2b_invoices i ON "+invoiceMatch+draftJoin+" WHERE (i.id IS NOT NULL OR d.id IS NOT NULL)":
+        "SELECT o.id::text,o.order_number,o.created_at,u.company_name AS customer,o.total_amount::text,o.status,o.payment_status,d.id::text AS draft_id "+sourceSql+draftJoin+" WHERE "+nonFailed+" AND d.id IS NULL AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")";
+      const r=await pool.query(query+" AND ($1='' OR strpos(lower(COALESCE(o.order_number,'')),lower($1))>0 OR strpos(lower(COALESCE(u.company_name,'')),lower($1))>0) ORDER BY "+(issued?"invoice_date DESC":"o.created_at DESC")+",o.id DESC LIMIT 51 OFFSET $2",[search,(page-1)*50]);
       return res.json({rows:r.rows.slice(0,50),hasMore:r.rows.length>50,page});
     }catch{return res.status(500).json({error:"B2B fatura listesi alınamadı."});}
   });
@@ -95,10 +96,17 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     const id=String(req.params.id);if(!orderIdPattern.test(id))return res.status(400).json({error:"Geçersiz sipariş."});
     try{
       await ensure();
-      const row=(await pool.query("SELECT o.id::text,o.order_number,o.status,o.payment_status,o.items,o.billing_details,o.total_amount,o.payment_method,o.checkout_trace "+sourceSql+" WHERE o.id::text=$1 AND "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")",[id])).rows[0];
+      const row=(await pool.query("SELECT o.id::text,o.order_number,o.status,o.payment_status,o.items,o.billing_details,o.total_amount,o.payment_method,o.checkout_trace,d.id AS draft_id,d.payload AS draft_payload,d.total_minor AS draft_total_minor "+sourceSql+draftJoin+" WHERE o.id::text=$1 AND ("+nonFailed+" OR d.id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")",[id])).rows[0];
       if(!row)return res.status(404).json({error:"Faturalanmamış B2B siparişi bulunamadı."});
-      const draft=(await pool.query("SELECT id,payload FROM edm_official_drafts WHERE payload->>'mode'='production' AND payload->>'orderId'=$1",[id])).rows[0]||null;
-      return res.json({id,orderNumber:row.order_number,...orderDraftSource(row),draft});
+      const draft=row.draft_id?{id:row.draft_id,payload:row.draft_payload}:null;
+      const source=orderDraftSource(row);
+      // Display the saved snapshot, not mutable current-order line values.
+      if(draft){
+        const p=draft.payload, saved=p.totals;
+        const lines=Array.isArray(p.lines)?p.lines.map((l:any)=>({name:l.name,quantity:l.quantity,grossMinor:typeof l.originalGrossMinor==="number"?l.originalGrossMinor:l.quantity*l.unitMinor+Math.round(l.quantity*l.unitMinor*l.vat/100)})):[];
+        return res.json({id,orderNumber:p.orderNumber||row.order_number,...source,recipient:p.recipient,lines,totalMinor:Number(row.draft_total_minor),grossBeforeMinor:saved?.grossBeforeMinor??Number(row.draft_total_minor),discountMinor:saved?.discountGrossMinor??0,discountRate:p.discountRate??null,draft});
+      }
+      return res.json({id,orderNumber:row.order_number,...source,draft});
     }catch{return res.status(500).json({error:"Sipariş fatura bilgileri alınamadı."});}
   });
   app.post("/api/admin/edm/b2b-orders/:id/draft",admin,async(req,res)=>{
