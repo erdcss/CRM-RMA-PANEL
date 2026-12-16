@@ -1863,7 +1863,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
         ],
       ));
       notifyMetaCatalogChange();
-      return res.status(201).json(result.rows[0]);
+      return res.status(201).json(req.body?.assignBarcode === true ? { ...result.rows[0], barcodeAssigned: true } : result.rows[0]);
     } catch (error: any) {
       if (error?.code === "23505") {
         return res.status(409).json({ error: "Bu stok koduyla kayıtlı bir ürün var" });
@@ -2121,7 +2121,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
 
       if (!result.rows[0]) return res.status(404).json({ error: "Ürün bulunamadı" });
       notifyMetaCatalogChange();
-      return res.json(result.rows[0]);
+      return res.json(req.body?.assignBarcode === true ? { ...result.rows[0], barcodeAssigned: true } : result.rows[0]);
     } catch (error: any) {
       if (error?.code === "23505") {
         return res.status(409).json({ error: "Bu stok kodu başka bir üründe kullanılıyor" });
