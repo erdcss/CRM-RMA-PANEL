@@ -650,8 +650,8 @@ async function hydrateAdminOrderDetail(row: any) {
   }
 
   const items = Array.isArray(row.items) ? row.items.map((item: any) => ({ ...item })) : [];
-  const ids = Array.from(
-    new Set(items.map((item: any) => String(item?.productId ?? item?.id ?? "").trim()).filter(Boolean)),
+  const ids: string[] = Array.from(
+    new Set<string>(items.map((item: any) => String(item?.productId ?? item?.id ?? "").trim()).filter(Boolean)),
   );
   const productRows = ids.length
     ? await pool.query(
