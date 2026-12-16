@@ -9,3 +9,9 @@ data
 .local
 uploads/*
 !uploads/.gitkeep
+
+# Licensed NIIMBOT SDK - private build inputs only
+mobile/vendor/niimbot-ios/SDK/
+mobile/vendor/niimbot-ios/IOS_4.0.3*/
+mobile/modules/niimbot-printer/ios/NiimbotSDK/
+business-mobile/modules/niimbot-printer/
