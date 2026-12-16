@@ -207,6 +207,7 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     assert.deepEqual(calls, ["Login","CheckCounter","Logout","Login","Login","Login","GetInvoice","Logout","Login","GetInvoice","Logout","Login","GetInvoice","Logout","Login","GetInvoice","Logout","Login","GetInvoice","Logout","Login","CheckUser","Logout"]);
     process.env.EDM_MODE="production";
     process.env.EDM_PROD_USERNAME="unused-production-user";process.env.EDM_PROD_PASSWORD="unused-production-password";
+    process.env.EDM_TEST_PASSWORD="not-a-real-password<";
     base=await start();
     const turmobOptions={method:"POST",headers:{...authorized,"Content-Type":"application/json"},body:JSON.stringify({taxId:"1234567890",expectedMode:"test",confirmed:true})};
     assert.equal((await realFetch(base+"/api/admin/edm/turmob/test",{...turmobOptions,headers:{"Content-Type":"application/json"}})).status,403);
