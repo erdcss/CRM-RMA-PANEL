@@ -4,12 +4,12 @@ import {calculateB2BInvoice} from "../shared/edm-b2b-billing";
 import {draftSchema,orderDraftSource,netUnitFromGross,paid,paidOrderSql,registerOfficialDraftRoutes} from "./edm-official-drafts";
 import express from "express";
 import type { AddressInfo } from "node:net";
-import { registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders, documentQuery, parseInvoiceDocument } from "./edm";
+import { registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders, documentQuery, parseInvoiceDocument, turmobResponseFields } from "./edm";
 
 const wsdl = `<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:soap12="http://schemas.xmlsoap.org/wsdl/soap12/" xmlns:tns="http://tempuri.org/">
 <wsdl:binding name="SOAP12" type="tns:EFaturaEDMPort"><soap12:binding transport="http://schemas.xmlsoap.org/soap/http"/><wsdl:operation name="Login"><soap12:operation soapAction="urn:wrong:Login"/></wsdl:operation></wsdl:binding>
 <wsdl:binding name="SOAP11" type="tns:EFaturaEDMPort"><soap:binding transport="http://schemas.xmlsoap.org/soap/http"/>
-${["Login","CheckCounter","Logout","GetInvoice","CheckUser"].map(op=>`<wsdl:operation name="${op}"><soap:operation soapAction="urn:edm:${op}" style="document"/><wsdl:input><soap:body use="literal"/></wsdl:input></wsdl:operation>`).join("")}</wsdl:binding></wsdl:definitions>`;
+${["Login","CheckCounter","Logout","GetInvoice","CheckUser","GetTurmob"].map(op=>`<wsdl:operation name="${op}"><soap:operation soapAction="urn:edm:${op}" style="document"/><wsdl:input><soap:body use="literal"/></wsdl:input></wsdl:operation>`).join("")}</wsdl:binding></wsdl:definitions>`;
 
 const invoiceXml='<GetInvoiceResponse xmlns="http://tempuri.org/"><INVOICE UUID="4A7D2053-FBE3-4E06-821E-B816DA575E43" ID="TST2026000000001"><HEADER><SUPPLIER>A &amp; B</SUPPLIER><CUSTOMER>Test</CUSTOMER><ISSUE_DATE>2026-12-02</ISSUE_DATE><PAYABLE_AMOUNT currencyID="TRY">92.50</PAYABLE_AMOUNT></HEADER><CONTENT>private-content</CONTENT></INVOICE></GetInvoiceResponse>';
 test("EDM read-only invoice query validates dates and parses header without content",()=>{
@@ -37,7 +37,7 @@ test("EDM validates attachment format and exact invoice identity",()=>{
   assert.throws(()=>parseInvoiceDocument(documentResponse(Buffer.from("<!DOCTYPE Invoice><Invoice/>")),documentUuid,"XML"));
 });
 test("EDM WSDL selects complete SOAP 1.1 actions only",()=>{
-  assert.deepEqual(readSoap11Actions(wsdl),{Login:"urn:edm:Login",CheckCounter:"urn:edm:CheckCounter",Logout:"urn:edm:Logout",GetInvoice:"urn:edm:GetInvoice",CheckUser:"urn:edm:CheckUser"});
+  assert.deepEqual(readSoap11Actions(wsdl),{Login:"urn:edm:Login",CheckCounter:"urn:edm:CheckCounter",Logout:"urn:edm:Logout",GetInvoice:"urn:edm:GetInvoice",CheckUser:"urn:edm:CheckUser",GetTurmob:"urn:edm:GetTurmob"});
   assert.equal(readSoap11Actions(wsdl.replace("urn:edm:Login","bad action")),null);
   assert.equal(readSoap11Actions("<html>Unavailable</html>"),null);
 });
@@ -83,6 +83,11 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     if (action.endsWith('/CheckCounter"') || action==='"urn:edm:CheckCounter"') {
       calls.push("CheckCounter");
       return new Response('<CheckCounterResponse xmlns="http://tempuri.org/"><COUNTER_LEFT xmlns="">0</COUNTER_LEFT></CheckCounterResponse>');
+    }
+    if(action==='"urn:edm:GetTurmob"'){
+      calls.push("GetTurmob");
+      assert.ok(body.includes('<VKN xmlns="">1234567890</VKN>'));
+      return new Response('<GetTurmobResponse><REQUEST_RETURN><RETURN_CODE>0</RETURN_CODE></REQUEST_RETURN><TEST_RESULT><TEST_TITLE>private test value</TEST_TITLE><TEST_ADDRESS>private test address</TEST_ADDRESS></TEST_RESULT></GetTurmobResponse>');
     }
     if(action==='"urn:edm:CheckUser"'){
       calls.push("CheckUser");
@@ -131,7 +136,7 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     assert.equal((await realFetch(base + "/api/admin/edm/test",{method:"POST"})).status,403);
     assert.deepEqual(calls, []);
     const status = await realFetch(base+"/api/admin/edm/status",{headers:authorized});
-    assert.deepEqual(await status.json(),{configured:true,mode:"test",sendingEnabled:false});
+    assert.deepEqual(await status.json(),{configured:true,mode:"test",sendingEnabled:false,turmobTestConfigured:true,turmobLiveEnabled:false});
     const result = await realFetch(base+"/api/admin/edm/test",{method:"POST",headers:authorized});
     assert.equal(result.status,200);
     const data = await result.json();
@@ -192,7 +197,7 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     assert.equal(lookup.status,200);assert.equal((await lookup.json()).mailboxes[0].alias,"urn:mail:test@example.invalid");
     process.env.EDM_MODE="production";delete process.env.EDM_PROD_USERNAME;delete process.env.EDM_PROD_PASSWORD;
     base=await start();
-    assert.deepEqual(await (await realFetch(base+"/api/admin/edm/status",{headers:authorized})).json(),{configured:false,mode:"production",sendingEnabled:false});
+    assert.deepEqual(await (await realFetch(base+"/api/admin/edm/status",{headers:authorized})).json(),{configured:false,mode:"production",sendingEnabled:false,turmobTestConfigured:true,turmobLiveEnabled:false});
     assert.equal((await realFetch(base+"/api/admin/edm/test",{method:"POST",headers:authorized})).status,409);
     assert.equal((await realFetch(base+"/api/admin/edm/test",{method:"POST",headers:{...authorized,"Content-Type":"application/json"},body:JSON.stringify({expectedMode:"production"})})).status,409);
     delete process.env.EDM_MODE;
@@ -200,6 +205,18 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     base=await start();
     assert.equal((await realFetch(base+"/api/admin/edm/test",{method:"POST",headers:authorized})).status,409);
     assert.deepEqual(calls, ["Login","CheckCounter","Logout","Login","Login","Login","GetInvoice","Logout","Login","GetInvoice","Logout","Login","GetInvoice","Logout","Login","GetInvoice","Logout","Login","GetInvoice","Logout","Login","CheckUser","Logout"]);
+    process.env.EDM_MODE="production";
+    process.env.EDM_PROD_USERNAME="unused-production-user";process.env.EDM_PROD_PASSWORD="unused-production-password";
+    base=await start();
+    const turmobOptions={method:"POST",headers:{...authorized,"Content-Type":"application/json"},body:JSON.stringify({taxId:"1234567890",expectedMode:"test",confirmed:true})};
+    assert.equal((await realFetch(base+"/api/admin/edm/turmob/test",{...turmobOptions,headers:{"Content-Type":"application/json"}})).status,403);
+    assert.equal((await realFetch(base+"/api/admin/edm/turmob/test",{...turmobOptions,body:JSON.stringify({taxId:"1234567890",expectedMode:"production",confirmed:true})})).status,400);
+    assert.equal((await realFetch(base+"/api/admin/edm/turmob/test",{...turmobOptions,body:JSON.stringify({taxId:"1234567890",expectedMode:"test",confirmed:false})})).status,400);
+    const probe=await realFetch(base+"/api/admin/edm/turmob/test",turmobOptions);
+    assert.equal(probe.status,200);
+    const probeData=await probe.json();assert.equal(probeData.mode,"test");assert.equal(probeData.verified,false);assert.ok(probeData.fields.includes("TEST_TITLE"));assert.ok(!JSON.stringify(probeData).includes("private test"));
+    assert.deepEqual(calls.slice(-3),["Login","GetTurmob","Logout"]);
+    assert.equal((await realFetch(base+"/api/admin/edm/turmob/test",turmobOptions)).status,429);
   } finally {
     if (priorUser===undefined) delete process.env.EDM_TEST_USERNAME; else process.env.EDM_TEST_USERNAME=priorUser;
     if (priorPassword===undefined) delete process.env.EDM_TEST_PASSWORD; else process.env.EDM_TEST_PASSWORD=priorPassword;
@@ -291,4 +308,10 @@ test("Saved B2B drafts move from pending to documents without becoming issued in
     await db.close();
     if(priorMode===undefined)delete process.env.EDM_MODE;else process.env.EDM_MODE=priorMode;
   }
+});
+
+test("GetTurmob probe only exposes structure, not taxpayer values",()=>{
+ assert.deepEqual(turmobResponseFields("<GetTurmobResponse><EXAMPLE>private</EXAMPLE></GetTurmobResponse>"),["EXAMPLE"]);
+ assert.throws(()=>turmobResponseFields("<!DOCTYPE x><GetTurmobResponse></GetTurmobResponse>"));
+ assert.throws(()=>turmobResponseFields("<OtherResponse></OtherResponse>"));
 });
