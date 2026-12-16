@@ -3,11 +3,11 @@ import { randomUUID } from "node:crypto";
 
 // Explicit production opt-in, separate credentials; never fall back to the shared test account.
 const mode=()=>process.env.EDM_MODE==="production"?"production" as const:"test" as const;
-const endpoint=()=>mode()==="production"?"https://portal2.edmbilisim.com.tr/EFaturaEDM/EFaturaEDM.svc":"https://test.edmbilisim.com.tr/EFaturaEDM21ea/EFaturaEDM.svc";
+const endpoint=(environment=mode())=>environment==="production"?"https://portal2.edmbilisim.com.tr/EFaturaEDM/EFaturaEDM.svc":"https://test.edmbilisim.com.tr/EFaturaEDM21ea/EFaturaEDM.svc";
 const requiredOperations = ["Login", "CheckCounter", "Logout"] as const;
-const operations = [...requiredOperations, "GetInvoice", "CheckUser"] as const;
+const operations = [...requiredOperations, "GetInvoice", "CheckUser", "GetTurmob"] as const;
 type Operation = typeof operations[number];
-type Actions = Record<typeof requiredOperations[number], string> & {GetInvoice?: string;CheckUser?:string};
+type Actions = Record<typeof requiredOperations[number], string> & {GetInvoice?: string;CheckUser?:string;GetTurmob?:string};
 type Contract = { actions: Actions; source: "wsdl" | "configured" | "default" };
 type Diagnostic = "TIMEOUT" | "DNS" | "TLS" | "NETWORK" | "HTTP_AUTH" | "HTTP_ERROR" | "SOAP_ACTION" | "SOAP_FAULT" | "SOAP_FORMAT" | "EDM_REJECTED" | "NO_SESSION" | "UNKNOWN";
 class EdmError extends Error {
@@ -16,7 +16,7 @@ class EdmError extends Error {
   }
 }
 const escapeXml = (value: string) => value.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]!));
-const getCredentials = () => mode()==="production"
+const getCredentials = (environment=mode()) => environment==="production"
   ? {username:process.env.EDM_PROD_USERNAME||"",password:process.env.EDM_PROD_PASSWORD||""}
   : {username:process.env.EDM_TEST_USERNAME||"",password:process.env.EDM_TEST_PASSWORD||""};
 function value(xml: string, name: string) {
@@ -50,16 +50,16 @@ export function readSoap11Actions(xml: string): Actions | null {
   }
   return null;
 }
-function fallbackContract(): Contract {
-  const configured = mode()==="production"?process.env.EDM_PROD_SOAP_ACTION_PREFIX:process.env.EDM_TEST_SOAP_ACTION_PREFIX;
+function fallbackContract(environment=mode()): Contract {
+  const configured = environment==="production"?process.env.EDM_PROD_SOAP_ACTION_PREFIX:process.env.EDM_TEST_SOAP_ACTION_PREFIX;
   const prefix = configured || "http://tempuri.org/EFaturaEDMPort/";
-  return { actions: {Login: prefix+"Login", CheckCounter: prefix+"CheckCounter", Logout: prefix+"Logout", GetInvoice: prefix+"GetInvoice",CheckUser:prefix+"CheckUser"}, source: configured ? "configured" : "default" };
+  return { actions: {Login: prefix+"Login", CheckCounter: prefix+"CheckCounter", Logout: prefix+"Logout", GetInvoice: prefix+"GetInvoice",CheckUser:prefix+"CheckUser",GetTurmob:prefix+"GetTurmob"}, source: configured ? "configured" : "default" };
 }
-async function resolveContract(): Promise<Contract> {
-  const fallback = fallbackContract();
+async function resolveContract(environment=mode()): Promise<Contract> {
+  const fallback = fallbackContract(environment);
   if (fallback.source === "configured") return fallback;
   try {
-    const metadata = await fetch(endpoint()+"?singleWsdl", {method:"GET", redirect:"error", signal:AbortSignal.timeout(6000), headers:{Accept:"application/xml, text/xml"}});
+    const metadata = await fetch(endpoint(environment)+"?singleWsdl", {method:"GET", redirect:"error", signal:AbortSignal.timeout(6000), headers:{Accept:"application/xml, text/xml"}});
     if (metadata.ok) {
       const length = Number(metadata.headers.get("content-length")||"0");
       if (length <= 4_000_000) {
@@ -71,8 +71,8 @@ async function resolveContract(): Promise<Contract> {
   } catch { /* Missing metadata does not prevent the original configured test. */ }
   return fallback;
 }
-function header(session: string) {
-  return "<REQUEST_HEADER xmlns=\"\"><SESSION_ID>" + escapeXml(session) + "</SESSION_ID><CLIENT_TXN_ID>" + randomUUID() + "</CLIENT_TXN_ID><ACTION_DATE>" + new Date().toISOString() + "</ACTION_DATE><REASON>Connection test</REASON><APPLICATION_NAME>Caliskan B2B</APPLICATION_NAME><HOSTNAME>Caliskan</HOSTNAME><CHANNEL_NAME>"+(mode()==="production"?"ERP":"TEST")+"</CHANNEL_NAME><COMPRESSED>N</COMPRESSED></REQUEST_HEADER>";
+function header(session: string,environment=mode(),reason="Connection test") {
+  return "<REQUEST_HEADER xmlns=\"\"><SESSION_ID>" + escapeXml(session) + "</SESSION_ID><CLIENT_TXN_ID>" + randomUUID() + "</CLIENT_TXN_ID><ACTION_DATE>" + new Date().toISOString() + "</ACTION_DATE><REASON>" + escapeXml(reason) + "</REASON><APPLICATION_NAME>Caliskan B2B</APPLICATION_NAME><HOSTNAME>Caliskan</HOSTNAME><CHANNEL_NAME>"+(environment==="production"?"ERP":"TEST")+"</CHANNEL_NAME><COMPRESSED>N</COMPRESSED></REQUEST_HEADER>";
 }
 function networkError(error: unknown, op: Operation) {
   const err = error as {name?: string; cause?: {code?: string}};
@@ -90,13 +90,13 @@ async function boundedResponse(response:Response,limit:number,op:Operation) {
     return Buffer.concat(chunks).toString("utf8");
   }finally{reader.releaseLock();}
 }
-async function call(contract: Contract, op: Operation, session: string, fields = "") {
+async function call(contract: Contract, op: Operation, session: string, fields = "", environment=mode()) {
   const action = contract.actions[op];
   if (!safeAction(action)) throw new EdmError("SOAP_ACTION",op);
-  const xml = '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema"><' + op + 'Request xmlns="http://tempuri.org/">' + header(session) + fields + '</' + op + 'Request></s:Body></s:Envelope>';
+  const xml = '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema"><' + op + 'Request xmlns="http://tempuri.org/">' + header(session,environment,op==="GetTurmob"?"Taxpayer integration test":"Connection test") + fields + '</' + op + 'Request></s:Body></s:Envelope>';
   let response: Response, result: string;
   try {
-    response = await fetch(endpoint(), { method: "POST", redirect: "error", headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: '"' + action + '"' }, body: xml, signal: AbortSignal.timeout(15000) });
+    response = await fetch(endpoint(environment), { method: "POST", redirect: "error", headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: '"' + action + '"' }, body: xml, signal: AbortSignal.timeout(15000) });
     result = await boundedResponse(response,24*1024*1024,op);
   } catch (error) { if(error instanceof EdmError)throw error;throw networkError(error, op); }
   // EDM documents ERROR_CODE as unused in some RequestFault versions.
@@ -220,12 +220,48 @@ export function parseInvoiceDocument(xml:string,uuid:string,format:DocumentForma
   }
   return bytes;
 }
+// Expose only structural field names, never actual taxpayer values or raw SOAP.
+export function turmobResponseFields(xml:string){
+  if(xml.length>1000000||/<!DOCTYPE|<!ENTITY/i.test(xml))throw new EdmError("SOAP_FORMAT","GetTurmob");
+  const response=xml.match(/<((?:[\w.-]+:)?)GetTurmobResponse(?:\s[^>]*)?>([\s\S]*?)<\/\1GetTurmobResponse\s*>/);
+  if(!response)throw new EdmError("SOAP_FORMAT","GetTurmob");
+  const fields=new Set<string>();
+  for(const m of response[2].matchAll(/<(?:[\w.-]+:)?([A-Za-z_][A-Za-z0-9_.-]{0,80})(?:\s[^<>]*)?\/?>/g)){
+    if(!/^(?:SESSION_ID|REQUEST_HEADER|RESPONSE_HEADER|RETURN_CODE|CLIENT_TXN_ID)$/i.test(m[1]))fields.add(m[1]);
+    if(fields.size>200)throw new EdmError("SOAP_FORMAT","GetTurmob");
+  }
+  return [...fields];
+}
 export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
   let busy = false;
   let lastAttempt = 0;
   app.get("/api/admin/edm/status", requireAdmin, (_req, res) => {
     const { username, password } = getCredentials();
-    res.set("Cache-Control", "no-store").json({ configured: Boolean(username && password), mode: mode(), sendingEnabled: false });
+    res.set("Cache-Control", "no-store").json({ configured: Boolean(username && password), mode: mode(), sendingEnabled: false, turmobTestConfigured: Boolean(process.env.EDM_TEST_USERNAME && process.env.EDM_TEST_PASSWORD), turmobLiveEnabled:false });
+  });
+  // Independent test session: never switch the running production environment.
+  let lastTurmobAttempt=0;
+  app.post("/api/admin/edm/turmob/test",requireAdmin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    if(req.body?.expectedMode!=="test"||req.body?.confirmed!==true)return res.status(400).json({error:"Yalnızca test ortamı ve açık sorgu onayı kabul edilir."});
+    const taxId=req.body?.taxId;
+    if(typeof taxId!=="string"||!/^(?:\d{10}|\d{11})$/.test(taxId))return res.status(400).json({error:"Geçerli biçimde EDM test VKN/TCKN girin."});
+    const {username,password}=getCredentials("test");
+    if(!username||!password)return res.status(409).json({error:"EDM test hesabı Railway üzerinde tanımlı değil."});
+    if(busy||Date.now()-lastAttempt<5000||Date.now()-lastTurmobAttempt<60000)return res.status(429).json({error:"Sorgu devam ediyor veya test sorgusu çok sık denendi."});
+    busy=true;lastAttempt=lastTurmobAttempt=Date.now();
+    let session:string|undefined,contract=fallbackContract("test"),operation:Operation="Login";
+    try{
+      contract=await resolveContract("test");
+      const login=await call(contract,"Login","0",'<USER_NAME xmlns="">'+escapeXml(username)+'</USER_NAME><PASSWORD xmlns="">'+escapeXml(password)+'</PASSWORD>',"test");
+      session=value(login,"SESSION_ID");
+      if(!session||session==="0")throw new EdmError("NO_SESSION","Login");
+      operation="GetTurmob";
+      const result=await call(contract,"GetTurmob",session,'<VKN xmlns="">'+taxId+'</VKN>',"test");
+      const fields=turmobResponseFields(result);
+      return res.json({mode:"test",requestAccepted:true,fields,checkedAt:new Date().toISOString(),verified:false});
+    }catch(error){const details=diagnostic(error,operation,contract.source);console.warn("[EDM Turmob test]",details.code,details.operation);return res.status(502).json(details);}
+    finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","test");}catch{}}busy=false;}
   });
   app.post("/api/admin/edm/check-user",requireAdmin,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
