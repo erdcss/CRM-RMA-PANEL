@@ -263,7 +263,7 @@ export function ProductAddScreen({
     saving.current = true;
     setBusy(true);
     try {
-      const saved = await apiFetch<B2BProduct>(productId ? "/api/admin/b2b-products/" + encodeURIComponent(productId) : "/api/admin/b2b-products", {
+      const saved = await apiFetch<B2BProduct & { barcodeAssigned?: boolean }>(productId ? "/api/admin/b2b-products/" + encodeURIComponent(productId) : "/api/admin/b2b-products", {
         method: productId ? "PATCH" : "POST",
         body: JSON.stringify({
           sku: form.sku.trim(),
@@ -289,7 +289,7 @@ export function ProductAddScreen({
 
       if (assign) {
         const code = String(saved?.barcode ?? "");
-        if (!/^[0-9]{9}$/.test(code)) {
+        if (saved?.barcodeAssigned !== true || !/^[0-9]{9}$/.test(code)) {
           Alert.alert("Ürün kaydedildi", "Sunucu geçerli bir dahili barkod döndürmedi. Yazdırma yapılmadı.", [{ text: "Tamam", onPress: onCreated }]);
           return;
         }
