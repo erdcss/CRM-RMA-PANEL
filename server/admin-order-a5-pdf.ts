@@ -1,6 +1,6 @@
 import { jsPDF } from "jspdf";
 import type { SupplierOrderView } from "./supplier-privacy";
-import { orderNumberValue, sumKnown, deliveryLabel } from "../business-mobile/lib/order-detail-data";
+import { orderNumberValue, sumKnown, deliveryLabel } from "../shared/business-order-detail";
 
 export type AdminA5Variant="standard"|"simple";
 const clean=(v:unknown)=>String(v??"").replace(/[ğĞ]/g,"g").replace(/[şŞ]/g,"s")

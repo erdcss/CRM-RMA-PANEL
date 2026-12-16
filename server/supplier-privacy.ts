@@ -1,4 +1,4 @@
-import { normalizeOrderLine } from "../business-mobile/lib/order-detail-data";
+import { normalizeOrderLine } from "../shared/business-order-detail";
 
 /**
  * Least-privilege supplier order projection.
