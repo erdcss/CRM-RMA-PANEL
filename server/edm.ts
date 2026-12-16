@@ -1,8 +1,9 @@
 import type { Express, RequestHandler } from "express";
 import { randomUUID } from "node:crypto";
 
-// Only these test-environment operations are allowed. No invoice writes.
-const endpoint = "https://test.edmbilisim.com.tr/EFaturaEDM21ea/EFaturaEDM.svc";
+// Explicit production opt-in, separate credentials; never fall back to the shared test account.
+const mode=()=>process.env.EDM_MODE==="production"?"production" as const:"test" as const;
+const endpoint=()=>mode()==="production"?"https://portal2.edmbilisim.com.tr/EFaturaEDM/EFaturaEDM.svc":"https://test.edmbilisim.com.tr/EFaturaEDM21ea/EFaturaEDM.svc";
 const requiredOperations = ["Login", "CheckCounter", "Logout"] as const;
 const operations = [...requiredOperations, "GetInvoice"] as const;
 type Operation = typeof operations[number];
@@ -15,7 +16,9 @@ class EdmError extends Error {
   }
 }
 const escapeXml = (value: string) => value.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]!));
-const getCredentials = () => ({ username: process.env.EDM_TEST_USERNAME || "", password: process.env.EDM_TEST_PASSWORD || "" });
+const getCredentials = () => mode()==="production"
+  ? {username:process.env.EDM_PROD_USERNAME||"",password:process.env.EDM_PROD_PASSWORD||""}
+  : {username:process.env.EDM_TEST_USERNAME||"",password:process.env.EDM_TEST_PASSWORD||""};
 function value(xml: string, name: string) {
   return xml.match(new RegExp("<(?:[\\w.-]+:)?" + name + "(?:\\s[^>]*)?>([^<]*)</(?:[\\w.-]+:)?" + name + "\\s*>", "i"))?.[1]?.trim();
 }
@@ -48,7 +51,7 @@ export function readSoap11Actions(xml: string): Actions | null {
   return null;
 }
 function fallbackContract(): Contract {
-  const configured = process.env.EDM_TEST_SOAP_ACTION_PREFIX;
+  const configured = mode()==="production"?process.env.EDM_PROD_SOAP_ACTION_PREFIX:process.env.EDM_TEST_SOAP_ACTION_PREFIX;
   const prefix = configured || "http://tempuri.org/EFaturaEDMPort/";
   return { actions: {Login: prefix+"Login", CheckCounter: prefix+"CheckCounter", Logout: prefix+"Logout", GetInvoice: prefix+"GetInvoice"}, source: configured ? "configured" : "default" };
 }
@@ -56,7 +59,7 @@ async function resolveContract(): Promise<Contract> {
   const fallback = fallbackContract();
   if (fallback.source === "configured") return fallback;
   try {
-    const metadata = await fetch(endpoint+"?singleWsdl", {method:"GET", redirect:"error", signal:AbortSignal.timeout(6000), headers:{Accept:"application/xml, text/xml"}});
+    const metadata = await fetch(endpoint()+"?singleWsdl", {method:"GET", redirect:"error", signal:AbortSignal.timeout(6000), headers:{Accept:"application/xml, text/xml"}});
     if (metadata.ok) {
       const length = Number(metadata.headers.get("content-length")||"0");
       if (length <= 4_000_000) {
@@ -69,7 +72,7 @@ async function resolveContract(): Promise<Contract> {
   return fallback;
 }
 function header(session: string) {
-  return "<REQUEST_HEADER xmlns=\"\"><SESSION_ID>" + escapeXml(session) + "</SESSION_ID><CLIENT_TXN_ID>" + randomUUID() + "</CLIENT_TXN_ID><ACTION_DATE>" + new Date().toISOString() + "</ACTION_DATE><REASON>Connection test</REASON><APPLICATION_NAME>Caliskan B2B</APPLICATION_NAME><HOSTNAME>Caliskan</HOSTNAME><CHANNEL_NAME>TEST</CHANNEL_NAME><COMPRESSED>N</COMPRESSED></REQUEST_HEADER>";
+  return "<REQUEST_HEADER xmlns=\"\"><SESSION_ID>" + escapeXml(session) + "</SESSION_ID><CLIENT_TXN_ID>" + randomUUID() + "</CLIENT_TXN_ID><ACTION_DATE>" + new Date().toISOString() + "</ACTION_DATE><REASON>Connection test</REASON><APPLICATION_NAME>Caliskan B2B</APPLICATION_NAME><HOSTNAME>Caliskan</HOSTNAME><CHANNEL_NAME>"+(mode()==="production"?"ERP":"TEST")+"</CHANNEL_NAME><COMPRESSED>N</COMPRESSED></REQUEST_HEADER>";
 }
 function networkError(error: unknown, op: Operation) {
   const err = error as {name?: string; cause?: {code?: string}};
@@ -93,7 +96,7 @@ async function call(contract: Contract, op: Operation, session: string, fields =
   const xml = '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema"><' + op + 'Request xmlns="http://tempuri.org/">' + header(session) + fields + '</' + op + 'Request></s:Body></s:Envelope>';
   let response: Response, result: string;
   try {
-    response = await fetch(endpoint, { method: "POST", redirect: "error", headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: '"' + action + '"' }, body: xml, signal: AbortSignal.timeout(15000) });
+    response = await fetch(endpoint(), { method: "POST", redirect: "error", headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: '"' + action + '"' }, body: xml, signal: AbortSignal.timeout(15000) });
     result = await boundedResponse(response,24*1024*1024,op);
   } catch (error) { if(error instanceof EdmError)throw error;throw networkError(error, op); }
   // EDM documents ERROR_CODE as unused in some RequestFault versions.
@@ -222,14 +225,15 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
   let lastAttempt = 0;
   app.get("/api/admin/edm/status", requireAdmin, (_req, res) => {
     const { username, password } = getCredentials();
-    res.set("Cache-Control", "no-store").json({ configured: Boolean(username && password), mode: "test", sendingEnabled: false });
+    res.set("Cache-Control", "no-store").json({ configured: Boolean(username && password), mode: mode(), sendingEnabled: false });
   });
   app.post("/api/admin/edm/invoices",requireAdmin,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
+    if(mode()==="production"&&req.body?.expectedMode!=="production")return res.status(409).json({error:"Canlı EDM ortamı seçildi. Sayfayı yenileyin."});
     const query=invoiceSearch(req.body);
     if(!query)return res.status(400).json({error:"Geçerli yön ve en fazla 31 günlük tarih aralığı seçin."});
     const {username,password}=getCredentials();
-    if(!username||!password)return res.status(409).json({error:"EDM test bilgileri tanımlanmadı."});
+    if(!username||!password)return res.status(409).json({error:"Seçili EDM ortamının erişim bilgileri tanımlanmadı."});
     if(busy||Date.now()-lastAttempt<5000)return res.status(429).json({error:"EDM sorgusu devam ediyor veya çok sık denendi."});
     busy=true;lastAttempt=Date.now();
     let session:string|undefined, contract=fallbackContract();
@@ -244,10 +248,10 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
       const fields='<INVOICE_SEARCH_KEY xmlns=""><LIMIT>'+invoiceLimit+'</LIMIT><READ_INCLUDED>true</READ_INCLUDED><DIRECTION>'+query.direction+'</DIRECTION><CR_START_DATE>'+query.start+'T00:00:00+03:00</CR_START_DATE><CR_END_DATE>'+query.end+'T23:59:59.999+03:00</CR_END_DATE><ISARCHIVED>'+query.archive+'</ISARCHIVED></INVOICE_SEARCH_KEY><HEADER_ONLY xmlns="">Y</HEADER_ONLY><INVOICE_CONTENT_TYPE xmlns="">XML</INVOICE_CONTENT_TYPE>';
       const response=await call(contract,"GetInvoice",session,fields);
       const data=parseInvoiceHeaders(response);
-      return res.json({mode:"test",direction:query.direction,...data,limit:invoiceLimit,checkedAt:new Date().toISOString()});
+      return res.json({mode:mode(),direction:query.direction,...data,limit:invoiceLimit,checkedAt:new Date().toISOString()});
     }catch(error){
       if(operation==="GetInvoice"&&error instanceof EdmError&&error.code==="SOAP_FAULT"&&error.providerCode==="11017"){
-        return res.json({mode:"test",direction:query.direction,rows:[],limitReached:false,limit:invoiceLimit,checkedAt:new Date().toISOString()});
+        return res.json({mode:mode(),direction:query.direction,rows:[],limitReached:false,limit:invoiceLimit,checkedAt:new Date().toISOString()});
       }
       const details=diagnostic(error,operation,contract.source);
       console.warn("[EDM invoice list]",details.code,details.operation,details.contractSource);
@@ -260,10 +264,11 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
   app.post("/api/admin/edm/document",requireAdmin,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
     res.set("X-Content-Type-Options","nosniff");
+    if(mode()==="production"&&req.body?.expectedMode!=="production")return res.status(409).json({error:"Canlı EDM ortamı seçildi. Sayfayı yenileyin."});
     const q=documentQuery(req.body);
     if(!q)return res.status(400).json({error:"Geçerli ETTN, belge yönü ve PDF/XML biçimi seçin."});
     const {username,password}=getCredentials();
-    if(!username||!password)return res.status(409).json({error:"EDM test bilgileri tanımlanmadı."});
+    if(!username||!password)return res.status(409).json({error:"Seçili EDM ortamının erişim bilgileri tanımlanmadı."});
     if(busy||Date.now()-lastAttempt<5000)return res.status(429).json({error:"EDM sorgusu devam ediyor veya çok sık denendi."});
     busy=true;lastAttempt=Date.now();
     let session:string|undefined,contract=fallbackContract(),operation:Operation="Login";
@@ -284,11 +289,11 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
         bytes=parseInvoiceDocument(await call(contract,"GetInvoice",session,fieldsFor(false)),q.uuid,q.format);
       }
       res.set("Content-Type",q.format==="PDF"?"application/pdf":"application/xml");
-      res.set("Content-Disposition",'attachment; filename="EDM-TEST-'+q.uuid+'.'+q.format.toLowerCase()+'"');
+      res.set("Content-Disposition",'attachment; filename="EDM-'+(mode()==="test"?"TEST-":"")+q.uuid+'.'+q.format.toLowerCase()+'"');
       res.set("Content-Security-Policy","default-src 'none'; sandbox");
       return res.send(bytes);
     }catch(error){
-      if(operation==="GetInvoice"&&error instanceof EdmError&&error.code==="SOAP_FAULT"&&error.providerCode==="11017")return res.status(404).json({error:"EDM test belgesi bulunamadı."});
+      if(operation==="GetInvoice"&&error instanceof EdmError&&error.code==="SOAP_FAULT"&&error.providerCode==="11017")return res.status(404).json({error:"EDM belgesi bulunamadı."});
       const details=diagnostic(error,operation,contract.source);
       console.warn("[EDM document]",details.code,details.operation,details.contractSource,error instanceof EdmError?error.documentReason||"":"");
       return res.status(502).json(details);
@@ -297,10 +302,11 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
       busy=false;
     }
   });
-  app.post("/api/admin/edm/test", requireAdmin, async (_req, res) => {
+  app.post("/api/admin/edm/test", requireAdmin, async (req, res) => {
     res.set("Cache-Control", "no-store");
+    if(mode()==="production"&&req.body?.expectedMode!=="production")return res.status(409).json({error:"Canlı EDM ortamı seçildi. Sayfayı yenileyin."});
     const { username, password } = getCredentials();
-    if (!username || !password) return res.status(409).json({ error: "Railway üzerinde EDM test bilgileri tanımlanmadı." });
+    if (!username || !password) return res.status(409).json({ error: "Railway üzerinde seçili EDM ortamının bilgileri tanımlanmadı." });
     if (busy || Date.now() - lastAttempt < 5000) return res.status(429).json({ error: "Bir bağlantı testi zaten devam ediyor veya çok sık denendi." });
     busy = true;
     lastAttempt = Date.now();
@@ -320,7 +326,7 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
       } catch (error) { counterError = diagnostic(error,"CheckCounter",contract.source).error; }
       try { await call(contract,"Logout",session); } catch { /* Do not leak or log session. */ }
       session = undefined;
-      return res.json({ connected: true, mode: "test", counter, ...(counterError ? {counterError} : {}), checkedAt: new Date().toISOString() });
+      return res.json({ connected: true, mode: mode(), counter, ...(counterError ? {counterError} : {}), checkedAt: new Date().toISOString() });
     } catch (error) {
       const details=diagnostic(error,"Login",contract.source);
       console.warn("[EDM test]",details.code,details.operation,details.contractSource);
