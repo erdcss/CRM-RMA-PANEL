@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Receipt, Plug } from "lucide-react";
 
 type Mode="test"|"production";
-type Status = { configured: boolean; mode: Mode; sendingEnabled: false };
+type Status = { configured: boolean; mode: Mode; sendingEnabled: false; turmobTestConfigured?: boolean; turmobLiveEnabled?: boolean };
 type Result = { connected: boolean; mode: Mode; counter: number | null; counterError?: string; checkedAt: string };
 async function request<T>(url: string, method = "GET", body?: unknown): Promise<T> {
   const response = await fetch(url, { method, credentials: "same-origin", cache: "no-store", ...(body===undefined?{}:{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}) });
@@ -35,6 +35,22 @@ async function downloadDocument(params:DocumentParams){
 }
 const directionOptions: {value:Direction;label:string}[]=[{value:"IN",label:"Gelen faturalar"},{value:"OUT",label:"Tüm giden faturalar"},{value:"OUT-EINVOICE",label:"Giden e-Fatura"},{value:"OUT-EARCHIVE",label:"Giden e-Arşiv"}];
 function dateInTurkey(d:Date){return new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Istanbul",year:"numeric",month:"2-digit",day:"2-digit"}).format(d);}
+function TurmobTestPanel({configured}:{configured:boolean}){
+  const [taxId,setTaxId]=useState("");
+  const [confirmed,setConfirmed]=useState(false);
+  const probe=useMutation({mutationFn:(id:string)=>request<{mode:"test";requestAccepted:boolean;fields:string[];checkedAt:string;verified:false}>("/api/admin/edm/turmob/test","POST",{taxId:id,expectedMode:"test",confirmed:true}),onSuccess:()=>setConfirmed(false)});
+  return <Card><CardHeader><CardTitle>TÜRMOB / GetTurmob entegrasyon testi</CardTitle><p className="text-sm text-muted-foreground">Bağımsız EDM test hesabı kullanılır. Canlı EDM hesabına dokunulmaz. Bu aşamada sadece yanıt alan adları incelenir; müşteri kayıtlarına veri yazılmaz.</p></CardHeader><CardContent className="space-y-3">
+    <Badge variant="outline">TEST · canlı sorgu kapalı</Badge>
+    {!configured&&<p role="status" className="text-sm text-muted-foreground">Railway üzerinde EDM_TEST_USERNAME ve EDM_TEST_PASSWORD tanımlanmalıdır.</p>}
+    <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(configured&&confirmed&&/^\d{10,11}$/.test(taxId)&&!probe.isPending)probe.mutate(taxId);}}>
+      <label className="block text-sm space-y-1">EDM tarafından verilen test VKN/TCKN<input className="w-full max-w-sm rounded-md border bg-background px-3 py-2 block" inputMode="numeric" maxLength={11} value={taxId} onChange={e=>{setTaxId(e.target.value.replace(/\D/g,""));setConfirmed(false);probe.reset();}} disabled={probe.isPending}/></label>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={probe.isPending} onChange={e=>setConfirmed(e.target.checked)}/> Test hesabında sorgu yapılmasını onaylıyorum (test kontörü düşebilir).</label>
+      <Button type="submit" disabled={!configured||!confirmed||!/^\d{10,11}$/.test(taxId)||probe.isPending}>{probe.isPending?"Sorgulanıyor…":"GetTurmob test sorgusu"}</Button>
+    </form>
+    {probe.isError&&<p role="alert" className="text-sm text-destructive">{probe.error.message}</p>}
+    {probe.data&&<div role="status" className="rounded-lg border p-3 space-y-2 text-sm"><p>EDM test isteği kabul edildi; yanıt şeması henüz doğrulanmış değil.</p><p className="text-muted-foreground">Dönen alan adları (kişisel değerler gösterilmez)</p><div className="flex flex-wrap gap-1">{probe.data.fields.map(name=><Badge key={name} variant="secondary">{name}</Badge>)}</div>{!probe.data.fields.length&&<p>Yanıt alanı bulunamadı.</p>}</div>}
+  </CardContent></Card>;
+}
 export default function AdminEdm(){return <EdmWorkspace view="all"/>;}
 export function EdmWorkspace({view="all"}:{view?:"all"|"sales"|"purchases"|"stock"}) {
   const status = useQuery({ queryKey: ["/api/admin/edm/status"], queryFn: () => request<Status>("/api/admin/edm/status"), retry: false });
@@ -88,6 +104,7 @@ export function EdmWorkspace({view="all"}:{view?:"all"|"sales"|"purchases"|"stoc
       {test.isError && <p role="alert" className="text-sm text-destructive">{test.error.message}</p>}
       {result && <div role="status" className="rounded-lg border p-3 space-y-1"><p className="font-medium">EDM bağlantısı başarılı</p><p>Kalan kontör: {result.counter === null ? "Sorgulanamadı" : result.counter}</p>{result.counterError && <p className="text-sm text-destructive">{result.counterError}</p>}<p className="text-xs text-muted-foreground">{new Date(result.checkedAt).toLocaleString("tr-TR")}</p></div>}
     </CardContent></Card>}
+    {view==="all"&&<TurmobTestPanel configured={Boolean(status.data?.turmobTestConfigured)}/>}
     {view!=="all"&&status.isError&&<p role="alert" className="text-sm text-destructive">EDM bağlantı durumu alınamadı. Muhasebe → EDM e-Belge ekranını kontrol edin.</p>}
     {view==="sales"&&<><Button type="button" onClick={()=>setShowDraft(v=>!v)}>{showDraft?"Taslağı kapat":"Yeni resmi fatura hazırla"}</Button>{showDraft&&<EdmOfficialDraft key={status.data?.mode||"test"} mode={status.data?.mode||"test"} configured={Boolean(status.data?.configured)}/>}</>}
     <Card><CardHeader><CardTitle>EDM Fatura Listesi</CardTitle><p className="text-sm text-muted-foreground">{status.data?.mode==="production"?"Şirketin EDM hesabındaki belgeler. Mağazaya göre ayrıştırılmaz.":"EDM test belgeleri; gerçek şirket faturaları değildir."} Cari ve fiili stok kayıtları değişmez.</p></CardHeader>
