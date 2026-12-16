@@ -92,7 +92,7 @@ async function call(contract: Contract, op: Operation, session: string, fields =
   if (response.status===415 || (/Fault\b/i.test(result) && /ActionNotSupported|ContractFilter|SOAPAction|action.{0,80}not supported/i.test(result))) throw new EdmError("SOAP_ACTION",op,response.status,providerCode);
   if (/<(?:[\w.-]+:)?Fault\b/i.test(result)) throw new EdmError("SOAP_FAULT",op,response.status,providerCode);
   if (!response.ok) throw new EdmError("HTTP_ERROR",op,response.status,providerCode);
-  if (!new RegExp("<(?:[\\w.-]+:)?" + op + "Response(?:\\s|>)").test(result)) throw new EdmError("SOAP_FORMAT",op,response.status);
+  if (!new RegExp("<(?:[\\w.-]+:)?" + op + "Response(?:\\s|/?>)").test(result)) throw new EdmError("SOAP_FORMAT",op,response.status);
   const code = value(result, "RETURN_CODE");
   if (code !== undefined && code !== "0") throw new EdmError("EDM_REJECTED",op,response.status,providerCode);
   return result;
