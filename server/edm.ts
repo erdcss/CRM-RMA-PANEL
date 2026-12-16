@@ -202,6 +202,7 @@ function contentKind(bytes:Buffer){
 }
 // Deliberately isolated from read-only endpoints. The caller must persist a
 // one-time ETTN/attempt BEFORE invoking this function. Never retry SendInvoice.
+export class EdmB2BPreflightError extends Error {}
 export async function sendProductionB2BInvoice(input:ReturnType<typeof import("./edm-b2b-ubl").buildB2BInvoiceUbl>,receiverAlias:string){
  if(mode()!=="production"||process.env.EDM_B2B_SEND_ENABLED!=="true")throw Error("Canlı fatura gönderimi etkin değil.");
  const {username,password}=getCredentials("production");
@@ -228,7 +229,11 @@ export async function sendProductionB2BInvoice(input:ReturnType<typeof import(".
   const number=attr(rows[0][2],"ID")||"";
   if(!/^[A-Z0-9]{16}$/i.test(number)||number==="ABC2009123456789")throw new EdmError("SOAP_FORMAT","SendInvoice");
   return {uuid:input.uuid,number,status:decodeXml(value(rows[0][3],"STATUS")||"")};
- }catch(e){throw Error(diagnostic(e,operation,contract.source).error);}
+ }catch(e){
+  const message=e instanceof EdmError?diagnostic(e,operation,contract.source).error:operation==="CheckUser"?"Alıcı mükellefiyeti veya posta kutusu seçilen senaryoyla eşleşmiyor.":diagnostic(e,operation,contract.source).error;
+  if(operation!=="SendInvoice")throw new EdmB2BPreflightError(message);
+  throw Error(message);
+ }
  finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","production");}catch{}}}
 }
 // Read an exact outgoing EDM invoice within a fresh live session. No invoice
