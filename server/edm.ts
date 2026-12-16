@@ -5,9 +5,9 @@ import { randomUUID } from "node:crypto";
 const mode=()=>process.env.EDM_MODE==="production"?"production" as const:"test" as const;
 const endpoint=(environment=mode())=>environment==="production"?"https://portal2.edmbilisim.com.tr/EFaturaEDM/EFaturaEDM.svc":"https://test.edmbilisim.com.tr/EFaturaEDM21ea/EFaturaEDM.svc";
 const requiredOperations = ["Login", "CheckCounter", "Logout"] as const;
-const operations = [...requiredOperations, "GetInvoice", "CheckUser", "GetTurmob", "SendInvoice"] as const;
+const operations = [...requiredOperations, "GetInvoice", "GetInvoiceStatus", "CheckUser", "GetTurmob", "SendInvoice"] as const;
 type Operation = typeof operations[number];
-type Actions = Record<typeof requiredOperations[number], string> & {GetInvoice?: string;CheckUser?:string;GetTurmob?:string;SendInvoice?:string};
+type Actions = Record<typeof requiredOperations[number], string> & {GetInvoice?: string;GetInvoiceStatus?:string;CheckUser?:string;GetTurmob?:string;SendInvoice?:string};
 type Contract = { actions: Actions; source: "wsdl" | "configured" | "default" };
 type Diagnostic = "TIMEOUT" | "DNS" | "TLS" | "NETWORK" | "HTTP_AUTH" | "HTTP_ERROR" | "SOAP_ACTION" | "SOAP_FAULT" | "SOAP_FORMAT" | "EDM_REJECTED" | "NO_SESSION" | "UNKNOWN";
 class EdmError extends Error {
@@ -53,7 +53,7 @@ export function readSoap11Actions(xml: string): Actions | null {
 function fallbackContract(environment=mode()): Contract {
   const configured = environment==="production"?process.env.EDM_PROD_SOAP_ACTION_PREFIX:process.env.EDM_TEST_SOAP_ACTION_PREFIX;
   const prefix = configured || "http://tempuri.org/EFaturaEDMPort/";
-  return { actions: {Login: prefix+"Login", CheckCounter: prefix+"CheckCounter", Logout: prefix+"Logout", GetInvoice: prefix+"GetInvoice",CheckUser:prefix+"CheckUser",GetTurmob:prefix+"GetTurmob",SendInvoice:prefix+"SendInvoice"}, source: configured ? "configured" : "default" };
+  return { actions: {Login: prefix+"Login", CheckCounter: prefix+"CheckCounter", Logout: prefix+"Logout", GetInvoice: prefix+"GetInvoice",GetInvoiceStatus:prefix+"GetInvoiceStatus",CheckUser:prefix+"CheckUser",GetTurmob:prefix+"GetTurmob",SendInvoice:prefix+"SendInvoice"}, source: configured ? "configured" : "default" };
 }
 async function resolveContract(environment=mode()): Promise<Contract> {
   const fallback = fallbackContract(environment);
@@ -246,7 +246,7 @@ export async function sendProductionB2BInvoice(input:ReturnType<typeof import(".
 }
 // Read an exact outgoing EDM invoice within a fresh live session. No invoice
 // creation, sending, marking, or archive changes occur in this helper.
-export async function fetchProductionEdmDocument(uuid:string,archive:boolean,format:DocumentFormat){
+export async function fetchProductionEdmDocument(uuid:string,archive:boolean,format:DocumentFormat,direction:"OUT"|"OUT-EINVOICE"|"OUT-EARCHIVE"="OUT"){
   if(mode()!=="production"||!uuidPattern.test(uuid))throw Error("Canlı EDM ve geçerli ETTN gerekli.");
   const {username,password}=getCredentials("production");
   if(!username||!password)throw Error("Canlı EDM hesabı tanımlı değil.");
@@ -256,10 +256,10 @@ export async function fetchProductionEdmDocument(uuid:string,archive:boolean,for
     session=value(await call(contract,"Login","0",'<USER_NAME xmlns="">'+escapeXml(username)+'</USER_NAME><PASSWORD xmlns="">'+escapeXml(password)+'</PASSWORD>',"production"),"SESSION_ID");
     if(!session||session==="0")throw new EdmError("NO_SESSION","Login");
     operation="GetInvoice";
-    const fields='<INVOICE_SEARCH_KEY xmlns=""><LIMIT>1</LIMIT><UUID>'+uuid+'</UUID><READ_INCLUDED>true</READ_INCLUDED><DIRECTION>OUT</DIRECTION><ISARCHIVED>'+archive+'</ISARCHIVED></INVOICE_SEARCH_KEY><HEADER_ONLY xmlns="">N</HEADER_ONLY><INVOICE_CONTENT_TYPE xmlns="">'+format+'</INVOICE_CONTENT_TYPE>';
+    const fields='<INVOICE_SEARCH_KEY xmlns=""><LIMIT>1</LIMIT><UUID>'+uuid+'</UUID><READ_INCLUDED>true</READ_INCLUDED><DIRECTION>'+direction+'</DIRECTION><ISARCHIVED>'+archive+'</ISARCHIVED></INVOICE_SEARCH_KEY><HEADER_ONLY xmlns="">N</HEADER_ONLY><INVOICE_CONTENT_TYPE xmlns="">'+format+'</INVOICE_CONTENT_TYPE>';
     const result=await call(contract,"GetInvoice",session,fields,"production");
     const rows=Array.from(result.matchAll(/<((?:[\w.-]+:)?)INVOICE\b([^>]*?)>([\s\S]*?)<\/\1INVOICE\s*>/g));
-    if(rows.length!==1||attr(rows[0][2],"UUID")?.toLowerCase()!==uuid.toLowerCase())throw new EdmError("SOAP_FORMAT","GetInvoice");
+    if(rows.length!==1||attr(rows[0][2],"UUID")?.toLowerCase()!==uuid.toLowerCase())throw new EdmError("SOAP_FORMAT","GetInvoice",undefined,undefined,rows.length===0?"DOCUMENT_EMPTY":rows.length>1?"DOCUMENT_MULTIPLE":"DOCUMENT_ID_MISMATCH");
     const h=rows[0][3].match(/<((?:[\w.-]+:)?)HEADER(?:\s[^>]*)?>([\s\S]*?)<\/\1HEADER\s*>/)?.[2]||"";
     const number=attr(rows[0][2],"ID")||"";
     const status=decodeXml(value(h,"STATUS")||"");
@@ -267,8 +267,29 @@ export async function fetchProductionEdmDocument(uuid:string,archive:boolean,for
     const sender=decodeXml(value(h,"SENDER")||"");
     const profile=decodeXml(value(h,"PROFILEID")||"");
     const bytes=parseInvoiceDocument(result,uuid,format);
-    if(!/^[A-Z0-9]{16}$/i.test(number)||!status||!receiver||!sender||!profile)throw new EdmError("SOAP_FORMAT","GetInvoice");
+    if(!/^[A-Z0-9]{16}$/i.test(number)||!status||!receiver||!sender||!profile)throw new EdmError("SOAP_FORMAT","GetInvoice",undefined,undefined,"HEADER_MISSING_"+[!number||! /^[A-Z0-9]{16}$/i.test(number)?"ID":"",!status?"STATUS":"",!receiver?"RECEIVER":"",!sender?"SENDER":"",!profile?"PROFILEID":""].filter(Boolean).join("_"));
     return {uuid:uuid.toLowerCase(),number,status,receiver,sender,profile,bytes};
+  }catch(e){const safe=diagnostic(e,operation,contract.source);throw new EdmB2BProviderError(safe.error,safe.code,e instanceof EdmError?e.providerCode:undefined);}
+  finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","production");}catch{}}}
+}
+// GetInvoiceStatus is read-only and accepts the immutable UUID.
+export async function fetchProductionEdmStatus(uuid:string){
+  if(mode()!=="production"||!uuidPattern.test(uuid))throw Error("Canlı EDM ve geçerli ETTN gerekli.");
+  const {username,password}=getCredentials("production");
+  if(!username||!password)throw Error("Canlı EDM hesabı tanımlı değil.");
+  let session:string|undefined,contract=fallbackContract("production"),operation:Operation="Login";
+  try{
+    contract=await resolveContract("production");
+    session=value(await call(contract,"Login","0",'<USER_NAME xmlns="">'+escapeXml(username)+'</USER_NAME><PASSWORD xmlns="">'+escapeXml(password)+'</PASSWORD>',"production"),"SESSION_ID");
+    if(!session||session==="0")throw new EdmError("NO_SESSION","Login");
+    operation="GetInvoiceStatus";
+    const result=await call(contract,operation,session,'<INVOICE TRXID="0" UUID="'+uuid+'" xmlns=""/>',"production");
+    const rows=Array.from(result.matchAll(/<((?:[\w.-]+:)?)INVOICE_STATUS\b([^>]*?)>([\s\S]*?)<\/\1INVOICE_STATUS\s*>/g));
+    if(rows.length!==1||attr(rows[0][2],"UUID")?.toLowerCase()!==uuid.toLowerCase())throw new EdmError("SOAP_FORMAT",operation,undefined,undefined,rows.length===0?"STATUS_EMPTY":"STATUS_ID_MISMATCH");
+    const number=attr(rows[0][2],"ID")||"";
+    const status=decodeXml(value(rows[0][3],"STATUS")||"");
+    if(!status||status.length>100||!/^[A-Z0-9 _-]+$/i.test(status))throw new EdmError("SOAP_FORMAT",operation,undefined,undefined,"STATUS_MISSING");
+    return {number:/^[A-Z0-9]{16}$/i.test(number)?number:"",status};
   }catch(e){const safe=diagnostic(e,operation,contract.source);throw new EdmB2BProviderError(safe.error,safe.code,e instanceof EdmError?e.providerCode:undefined);}
   finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","production");}catch{}}}
 }
