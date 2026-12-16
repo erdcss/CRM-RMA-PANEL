@@ -220,7 +220,10 @@ export async function sendProductionB2BInvoice(input:ReturnType<typeof import(".
   const pk=[...new Set(users.filter(u=>u.unit==="PK"&&u.alias&&!u.removed).map(u=>u.alias))];
   const archive=input.profile==="EARSIVFATURA";
   const to=archive?"":receiverAlias|| (pk.length===1?pk[0]:"");
-  if(archive&&pk.length||!archive&&(!to||!pk.includes(to)))throw Error("Alıcı e-Fatura mükellefiyeti veya posta kutusu belge senaryosuyla eşleşmiyor.");
+  if(archive&&pk.length)throw new EdmB2BPreflightError("Alıcı e-Fatura mükellefi. e-Arşiv yerine e-Fatura senaryosu seçilmeli.");
+  if(!archive&&!pk.length)throw new EdmB2BPreflightError("EDM aktif e-Fatura posta kutusu döndürmedi. VKN ve mükellefiyet bilgilerini kontrol edin; e-Arşiv uygunluğu ayrıca doğrulanmalı.");
+  if(!archive&&!to)throw new EdmB2BPreflightError("Alıcının birden fazla aktif posta kutusu var. EDM tarafından dönen listeden alıcı posta kutusunu seçin.");
+  if(!archive&&!pk.includes(to))throw new EdmB2BPreflightError("Seçilen posta kutusu artık aktif değil. Mükellef sorgusunu yenileyin.");
   operation="SendInvoice";
   const fields='<INVOICE UUID="'+input.uuid+'" TRXID="0" xmlns=""><HEADER><SENDER>'+input.issuer.party.taxId+'</SENDER><RECEIVER>'+input.recipient.taxId+'</RECEIVER><FROM>'+escapeXml(input.issuer.alias)+'</FROM><TO>'+escapeXml(to)+'</TO><INTERNETSALES>'+archive+'</INTERNETSALES><EARCHIVE>'+archive+'</EARCHIVE>'+input.internetHeader+'</HEADER><CONTENT>'+Buffer.from(input.xml,"utf8").toString("base64")+'</CONTENT></INVOICE>';
   const sent=await call(contract,"SendInvoice",session,fields,"production");
@@ -230,6 +233,7 @@ export async function sendProductionB2BInvoice(input:ReturnType<typeof import(".
   if(!/^[A-Z0-9]{16}$/i.test(number)||number==="ABC2009123456789")throw new EdmError("SOAP_FORMAT","SendInvoice");
   return {uuid:input.uuid,number,status:decodeXml(value(rows[0][3],"STATUS")||"")};
  }catch(e){
+  if(e instanceof EdmB2BPreflightError&&operation!=="SendInvoice")throw e;
   const message=e instanceof EdmError?diagnostic(e,operation,contract.source).error:operation==="CheckUser"?"Alıcı mükellefiyeti veya posta kutusu seçilen senaryoyla eşleşmiyor.":diagnostic(e,operation,contract.source).error;
   if(operation!=="SendInvoice")throw new EdmB2BPreflightError(message);
   throw Error(message);
@@ -403,7 +407,7 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
       const result=await call(contract,"CheckUser",session,'<USER xmlns=""><IDENTIFIER>'+taxId+'</IDENTIFIER></USER>');
       const users=Array.from(result.matchAll(/<((?:[\w.-]+:)?)USER(?:\s[^>]*)?>([\s\S]*?)<\/\1USER\s*>/g)).map(m=>({taxId:value(m[2],"IDENTIFIER")||"",alias:decodeXml(value(m[2],"ALIAS")||""),title:decodeXml(value(m[2],"TITLE")||""),unit:value(m[2],"UNIT")||"",removed:value(m[2],"ALIAS_REMOVAL_TIME")||""}));
       if(users.some(u=>u.taxId!==taxId)||users.length>200)throw new EdmError("SOAP_FORMAT","CheckUser");
-      const mailboxes=users.filter(u=>u.unit==="PK"&&u.alias&&!u.removed).map(({alias,title})=>({alias,title}));
+      const mailboxes=Array.from(new Map(users.filter(u=>u.unit==="PK"&&u.alias&&!u.removed).map(({alias,title})=>[alias,{alias,title}] as const)).values());
       return res.json({mode:mode(),taxId,mailboxes,checkedAt:new Date().toISOString()});
     }catch(error){const details=diagnostic(error,operation,contract.source);console.warn("[EDM check user]",details.code,details.operation);return res.status(502).json(details);}
     finally{if(session&&session!=="0"){try{await call(contract,"Logout",session);}catch{/* No raw errors. */}}busy=false;}
