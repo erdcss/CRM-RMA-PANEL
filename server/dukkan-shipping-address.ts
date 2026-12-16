@@ -9,7 +9,7 @@ function shippingSource(doc:Row,saved?:Row){
  const pickup=clean(doc.shipping_method)==="pickup"||clean(delivery.method)==="pickup";
  // Pickup snapshot is our own warehouse, never print that as the customer's address.
  const orderAddress=doc.kind==="sale"?(!pickup&&street(delivery)?delivery:street(billing)?billing:null):null;
- const cariShipping={address:doc.cari_shipping_address,city:doc.cari_shipping_city,district:doc.cari_shipping_district};
+ const cariShipping:Row={address:doc.cari_shipping_address,city:doc.cari_shipping_city,district:doc.cari_shipping_district};
  return orderAddress||(doc.kind==="sale"&&street(cariShipping)?cariShipping:undefined)||(street(doc)?doc:undefined)||(saved&&street(saved)?saved:undefined);
 }
 export function resolveShippingRegion(doc:Row,saved?:Row){
