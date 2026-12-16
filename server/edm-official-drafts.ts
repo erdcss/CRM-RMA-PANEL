@@ -4,6 +4,8 @@ import {z} from "zod";
 import {randomUUID} from "node:crypto";
 import {calculateB2BInvoice} from "../shared/edm-b2b-billing";
 import {INVOICE_DOCUMENT_SCHEMA_SQL} from "./b2b-order-reference-schema";
+import {fetchProductionEdmDocument} from "./edm";
+import {officialUuidValid,verifyB2BOfficialXml} from "./edm-official-link";
 
 const activeMode=()=>process.env.EDM_MODE==="production"?"production":"test";
 export const draftSchema=z.object({
@@ -62,6 +64,8 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     app.get("/api/admin/edm/b2b-orders",admin,unavailable);
     app.get("/api/admin/edm/b2b-orders/:id",admin,unavailable);
     app.post("/api/admin/edm/b2b-orders/:id/draft",admin,unavailable);
+    app.post("/api/admin/edm/b2b-orders/:id/official-link",admin,unavailable);
+    app.get("/api/admin/edm/b2b-orders/:id/official-pdf",admin,unavailable);
     return;
   }
   let ready:Promise<unknown>|undefined;
@@ -70,6 +74,11 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     net_minor BIGINT NOT NULL, tax_minor BIGINT NOT NULL, total_minor BIGINT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   ); CREATE UNIQUE INDEX IF NOT EXISTS edm_b2b_order_draft_unique ON edm_official_drafts ((payload->>'mode'),(payload->>'orderId')) WHERE payload ? 'orderId';`).then(()=>pool.query(INVOICE_DOCUMENT_SCHEMA_SQL)).catch(e=>{ready=undefined;throw e;}));
+  let linksReady:Promise<unknown>|undefined;
+  const ensureLinks=()=>linksReady??=(ensure().then(()=>pool.query("CREATE TABLE IF NOT EXISTS edm_b2b_official_links (order_id TEXT PRIMARY KEY, draft_id UUID UNIQUE NOT NULL, uuid UUID UNIQUE NOT NULL, invoice_number TEXT NOT NULL, archive BOOLEAN NOT NULL, pdf BYTEA NOT NULL, linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW());")).catch(e=>{linksReady=undefined;throw e;}));
+  // Serializes provider reads for this workflow. The unique DB keys also prevent
+  // duplicate links across instances. No SendInvoice call is made.
+  let linking=false;
   // Match only the account that placed the order, never company name or invoice amount.
   const sourceSql="FROM b2b_orders o JOIN users u ON u.id=o.user_id AND u.role='b2b_customer'";
   const invoiceMatch="i.user_id=o.user_id AND i.order_number=o.order_number";
@@ -82,9 +91,9 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     const page=Math.max(1,Math.min(10000,Number.parseInt(String(req.query.page||"1"),10)||1));
     const search=str(req.query.search,100);
     try{
-      await ensure();
+      await ensureLinks();
       const query=issued?
-        "SELECT o.id::text,o.order_number,o.created_at,u.company_name AS customer,CASE WHEN i.id IS NULL THEN (d.total_minor::numeric/100)::text ELSE i.total_amount::text END AS total_amount,i.id::text AS invoice_id,i.invoice_number,COALESCE(i.created_at,d.created_at) AS invoice_date,CASE WHEN i.id IS NULL THEN d.id::text END AS draft_id,CASE WHEN i.id IS NULL THEN 'draft' ELSE 'recorded' END AS document_state, EXISTS(SELECT 1 FROM b2b_invoice_documents doc WHERE doc.invoice_id=i.id AND doc.order_id::text=o.id::text) AS has_document "+sourceSql+" LEFT JOIN b2b_invoices i ON "+invoiceMatch+draftJoin+" WHERE (i.id IS NOT NULL OR d.id IS NOT NULL)":
+        "SELECT o.id::text,o.order_number,o.created_at,u.company_name AS customer,CASE WHEN i.id IS NULL THEN (d.total_minor::numeric/100)::text ELSE i.total_amount::text END AS total_amount,i.id::text AS invoice_id,COALESCE(l.invoice_number,i.invoice_number) AS invoice_number,COALESCE(l.linked_at,i.created_at,d.created_at) AS invoice_date,CASE WHEN i.id IS NULL THEN d.id::text END AS draft_id,CASE WHEN l.order_id IS NOT NULL THEN 'official' WHEN i.id IS NULL THEN 'draft' ELSE 'recorded' END AS document_state, EXISTS(SELECT 1 FROM b2b_invoice_documents doc WHERE doc.invoice_id=i.id AND doc.order_id::text=o.id::text) AS has_document "+sourceSql+" LEFT JOIN b2b_invoices i ON "+invoiceMatch+draftJoin+" LEFT JOIN edm_b2b_official_links l ON l.order_id=o.id::text WHERE (i.id IS NOT NULL OR d.id IS NOT NULL)":
         "SELECT o.id::text,o.order_number,o.created_at,u.company_name AS customer,o.total_amount::text,o.status,o.payment_status,d.id::text AS draft_id "+sourceSql+draftJoin+" WHERE "+nonFailed+" AND d.id IS NULL AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")";
       const r=await pool.query(query+" AND ($1='' OR strpos(lower(COALESCE(o.order_number,'')),lower($1))>0 OR strpos(lower(COALESCE(u.company_name,'')),lower($1))>0) ORDER BY "+(issued?"invoice_date DESC":"o.created_at DESC")+",o.id DESC LIMIT 51 OFFSET $2",[search,(page-1)*50]);
       return res.json({rows:r.rows.slice(0,50),hasMore:r.rows.length>50,page});
@@ -134,6 +143,49 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
         await db.query("COMMIT");return res.status(201).json({id:draftId,sent:false});
       }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
     }catch{return res.status(500).json({error:"Sipariş fatura taslağı oluşturulamadı."});}
+  });
+  app.post("/api/admin/edm/b2b-orders/:id/official-link",admin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    if(activeMode()!=="production"||req.body?.confirmed!==true)return res.status(400).json({error:"Canlı EDM ve açık bağlantı onayı gerekli."});
+    const id=String(req.params.id),uuid=req.body?.uuid,archive=req.body?.archive;
+    if(!orderIdPattern.test(id)||!officialUuidValid(uuid)||typeof archive!=="boolean")return res.status(400).json({error:"Geçerli ETTN ve arşiv seçimi gerekli."});
+    if(linking)return res.status(429).json({error:"Başka bir belge kontrolü devam ediyor."});
+    linking=true;
+    try{
+      await ensureLinks();
+      const row=(await pool.query("SELECT o.id::text,o.order_number,o.status,o.payment_status,o.total_amount,d.id AS draft_id,d.payload,d.total_minor "+sourceSql+draftJoin+" WHERE o.id::text=$1 AND d.id IS NOT NULL AND "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")",[id])).rows[0];
+      if(!row)return res.status(409).json({error:"Ödenmiş ve taslağı olan, başka faturası bulunmayan sipariş gerekli."});
+      if((await pool.query("SELECT 1 FROM edm_b2b_official_links WHERE order_id=$1 OR uuid=$2::uuid",[id,uuid])).rowCount)return res.status(409).json({error:"Sipariş veya ETTN zaten bir resmi belgeye bağlanmış."});
+      const expected={orderNumber:row.order_number,taxId:row.payload?.recipient?.taxId,profile:row.payload?.profile,totalMinor:Number(row.total_minor)};
+      if(minor(row.total_amount)!==expected.totalMinor)return res.status(409).json({error:"Sipariş tutarı taslakla eşleşmiyor."});
+      const xml=await fetchProductionEdmDocument(uuid,archive,"XML");
+      if(!verifyB2BOfficialXml(xml.bytes,xml,expected))return res.status(422).json({error:"EDM belgesinin başarılı gönderim durumu, sipariş referansı, alıcı, senaryo veya tutarı taslakla eşleşmedi. Bağlantı yapılmadı."});
+      const pdf=await fetchProductionEdmDocument(uuid,archive,"PDF");
+      if(pdf.number!==xml.number||pdf.sender!==xml.sender||pdf.receiver!==xml.receiver||pdf.profile!==xml.profile||pdf.status!=="SEND - SUCCEED")return res.status(422).json({error:"PDF ve XML belge bilgileri eşleşmedi."});
+      const db=await pool.connect();
+      try{
+        await db.query("BEGIN");
+        const current=(await db.query("SELECT o.id::text,o.order_number,o.total_amount,d.id AS draft_id,d.payload,d.total_minor "+sourceSql+draftJoin+" WHERE o.id::text=$1 AND "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+") FOR UPDATE OF o",[id])).rows[0];
+        if(!current||current.draft_id!==row.draft_id||current.order_number!==expected.orderNumber||minor(current.total_amount)!==expected.totalMinor||Number(current.total_minor)!==expected.totalMinor||current.payload?.recipient?.taxId!==expected.taxId||current.payload?.profile!==expected.profile){await db.query("ROLLBACK");return res.status(409).json({error:"Sipariş veya taslak işlem sırasında değişti."});}
+        const inserted=await db.query("INSERT INTO edm_b2b_official_links(order_id,draft_id,uuid,invoice_number,archive,pdf) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING order_id",[id,row.draft_id,uuid,xml.number,archive,pdf.bytes]);
+        if(!inserted.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Belge zaten bağlanmış."});}
+        await db.query("COMMIT");
+        return res.json({linked:true,number:xml.number,uuid:xml.uuid});
+      }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
+    }catch{return res.status(502).json({error:"EDM belgesi alınamadı veya kaydedilemedi. ETTN, arşiv ve gönderim durumunu kontrol edin."});}
+    finally{linking=false;}
+  });
+  app.get("/api/admin/edm/b2b-orders/:id/official-pdf",admin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");res.set("X-Content-Type-Options","nosniff");
+    const id=String(req.params.id);
+    if(activeMode()!=="production"||!orderIdPattern.test(id))return res.status(400).json({error:"Canlı belge isteği geçersiz."});
+    try{
+      await ensureLinks();
+      const row=(await pool.query("SELECT l.pdf,l.uuid FROM edm_b2b_official_links l JOIN b2b_orders o ON o.id::text=l.order_id JOIN users u ON u.id=o.user_id AND u.role='b2b_customer' WHERE l.order_id=$1",[id])).rows[0];
+      if(!row||!Buffer.isBuffer(row.pdf)||row.pdf.subarray(0,5).toString()!=="%PDF-"||!officialUuidValid(row.uuid))return res.status(404).json({error:"Doğrulanmış resmi PDF bulunamadı."});
+      res.set("Content-Type","application/pdf");res.set("Content-Disposition",'attachment; filename="EDM-'+row.uuid+'.pdf"');res.set("Content-Security-Policy","default-src 'none'; sandbox");
+      return res.send(row.pdf);
+    }catch{return res.status(500).json({error:"PDF alınamadı."});}
   });
   app.get("/api/admin/edm/drafts",admin,async(_req,res)=>{
     res.set("Cache-Control","private, no-store");
