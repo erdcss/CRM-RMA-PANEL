@@ -4,7 +4,7 @@ import {z} from "zod";
 import {randomUUID} from "node:crypto";
 import {calculateB2BInvoice} from "../shared/edm-b2b-billing";
 import {INVOICE_DOCUMENT_SCHEMA_SQL} from "./b2b-order-reference-schema";
-import {fetchProductionEdmDocument,sendProductionB2BInvoice,EdmB2BPreflightError} from "./edm";
+import {fetchProductionEdmDocument,sendProductionB2BInvoice,EdmB2BPreflightError,EdmB2BProviderError} from "./edm";
 import {buildB2BInvoiceUbl,configuredIssuer,b2bSendEnabled,sendInputSchema} from "./edm-b2b-ubl";
 import {officialUuidValid,verifyB2BOfficialXml} from "./edm-official-link";
 import {resolveEdmCariRecipient} from "./dukkan-b2b-customers";
@@ -222,7 +222,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
       if(attemptId&&error instanceof EdmB2BPreflightError){
         try{await pool.query("DELETE FROM edm_b2b_send_attempts WHERE uuid=$1 AND state='attempting'",[attemptId]);return res.status(422).json({error:error.message});}catch{/* Preserve the attempt when the database outcome is unclear. */}
       }
-      if(attemptId){await pool.query("UPDATE edm_b2b_send_attempts SET state='unknown' WHERE uuid=$1",[attemptId]).catch(()=>{});return res.status(502).json({error:"Gönderim sonucu kesinleşmedi. Tekrar göndermeyin; kayıtlı ETTN ile EDM durumunu kontrol edin.",uuid:attemptId});}
+      if(attemptId){const reason=error instanceof EdmB2BProviderError?error.message:"Sunucu sonucu doğrulayamadı.";console.warn("[EDM send uncertain]",reason);await pool.query("UPDATE edm_b2b_send_attempts SET state='unknown',provider_status=$2 WHERE uuid=$1",[attemptId,reason]).catch(()=>{});return res.status(502).json({error:"Gönderim sonucu kesinleşmedi. Tekrar göndermeyin. "+reason,uuid:attemptId});}
       return res.status(500).json({error:"Fatura gönderimi başlatılamadı."});
     }finally{sending=false;}
   });
@@ -242,9 +242,21 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
       if((await pool.query("SELECT 1 FROM edm_b2b_official_links WHERE order_id=$1 OR uuid=$2::uuid",[id,uuid])).rowCount)return res.status(409).json({error:"Sipariş veya ETTN zaten bir resmi belgeye bağlanmış."});
       const expected={orderNumber:row.order_number,taxId:row.payload?.recipient?.taxId,profile:row.payload?.profile,totalMinor:Number(row.total_minor)};
       if(minor(row.total_amount)!==expected.totalMinor)return res.status(409).json({error:"Sipariş tutarı taslakla eşleşmiyor."});
-      const xml=await fetchProductionEdmDocument(uuid,archive,"XML");
+      let documentArchived=archive;
+      let xml;
+      try{xml=await fetchProductionEdmDocument(uuid,documentArchived,"XML");}
+      catch(firstError){
+        // Only retry a read, not SendInvoice. Search both active and archived documents.
+        if(!(firstError instanceof EdmB2BProviderError)||!(firstError.providerCode==="11017"||firstError.code==="SOAP_FORMAT"))throw firstError;
+        documentArchived=!documentArchived;
+        try{xml=await fetchProductionEdmDocument(uuid,documentArchived,"XML");}
+        catch(secondError){
+          if(firstError.providerCode==="11017"&&secondError instanceof EdmB2BProviderError&&secondError.providerCode==="11017")return res.status(409).json({error:"EDM bu ETTN ile aktif veya arşivlenmiş belge bulamadı (11017). Bu sonuç tek başına yeniden fatura kesme yetkisi vermez. EDM panelinden gönderim kaydını kontrol edin."});
+          throw secondError;
+        }
+      }
       if(!verifyB2BOfficialXml(xml.bytes,xml,expected))return res.status(422).json({error:"EDM belgesinin başarılı gönderim durumu, sipariş referansı, alıcı, senaryo veya tutarı taslakla eşleşmedi. Bağlantı yapılmadı."});
-      const pdf=await fetchProductionEdmDocument(uuid,archive,"PDF");
+      const pdf=await fetchProductionEdmDocument(uuid,documentArchived,"PDF");
       if(pdf.number!==xml.number||pdf.sender!==xml.sender||pdf.receiver!==xml.receiver||pdf.profile!==xml.profile||pdf.status!=="SEND - SUCCEED")return res.status(422).json({error:"PDF ve XML belge bilgileri eşleşmedi."});
       const db=await pool.connect();
       try{
@@ -253,12 +265,12 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
         if(!current||current.draft_id!==row.draft_id||current.order_number!==expected.orderNumber||minor(current.total_amount)!==expected.totalMinor||Number(current.total_minor)!==expected.totalMinor||current.payload?.recipient?.taxId!==expected.taxId||current.payload?.profile!==expected.profile){await db.query("ROLLBACK");return res.status(409).json({error:"Sipariş veya taslak işlem sırasında değişti."});}
         const pendingAttempt=(await db.query("SELECT uuid::text FROM edm_b2b_send_attempts WHERE order_id=$1",[id])).rows[0];
         if(pendingAttempt&&pendingAttempt.uuid.toLowerCase()!==uuid.toLowerCase()){await db.query("ROLLBACK");return res.status(409).json({error:"Kayıtlı gönderim ETTN değişti; belge bağlanmadı."});}
-        const inserted=await db.query("INSERT INTO edm_b2b_official_links(order_id,draft_id,uuid,invoice_number,archive,pdf) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING order_id",[id,row.draft_id,uuid,xml.number,archive,pdf.bytes]);
+        const inserted=await db.query("INSERT INTO edm_b2b_official_links(order_id,draft_id,uuid,invoice_number,archive,pdf) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING order_id",[id,row.draft_id,uuid,xml.number,documentArchived,pdf.bytes]);
         if(!inserted.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Belge zaten bağlanmış."});}
         await db.query("COMMIT");
         return res.json({linked:true,number:xml.number,uuid:xml.uuid});
       }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
-    }catch{return res.status(502).json({error:"EDM belgesi alınamadı veya kaydedilemedi. ETTN, arşiv ve gönderim durumunu kontrol edin."});}
+    }catch(error){const reason=error instanceof EdmB2BProviderError?error.message:"Yerel belge doğrulama veya kayıt hatası.";console.warn("[EDM document reconciliation]",reason);return res.status(502).json({error:"EDM belgesi doğrulanamadı. "+reason+" Tekrar fatura göndermeyin."});}
     finally{linking=false;}
   });
   app.get("/api/admin/edm/b2b-orders/:id/official-pdf",admin,async(req,res)=>{
