@@ -65,6 +65,53 @@ export function registerB2BAdminCustomerCenter(app:Express,requireAdmin:RequestH
 
   // Manual tax verification is an authenticated administrator action, never a public
   // taxpayer-service response. Record the actor and previous values for accountability.
+  // Explicit manual review. CheckUser is e-invoice registry evidence, not proof of
+  // a tax office, a legal address, or applicant ownership.
+  app.patch("/api/admin/b2b-customer-center/:id/tax-review",requireAdmin,async(req,res)=>{
+    noStore(res);
+    const id=validId(req.params.id),actor=Number(sessionUserId(req)||0);
+    const body=req.body||{};
+    const read=(key:string,max:number)=>typeof body[key]==="string"?body[key].trim().slice(0,max):"";
+    const taxNumber=read("taxNumber",20),taxOffice=read("taxOffice",180),companyName=read("companyName",240);
+    const addressLine=read("addressLine",700),city=read("city",100),district=read("district",100);
+    if(!id||!actor||body.confirmed!==true||!/^\d{10,11}$/.test(taxNumber)||taxOffice.length<2||
+       (body.saveCompany===true&&companyName.length<2)||
+       (body.saveAddress===true&&(!city||!district||addressLine.length<5))||
+       typeof body.saveCompany!=="boolean"||typeof body.saveAddress!=="boolean"){
+      return res.status(400).json({error:"Vergi dairesini, seçili bilgileri ve manuel teyidi kontrol edin."});
+    }
+    if(!pool)return res.status(503).json({error:"Veritabanı erişilemiyor."});
+    try{
+      const c=await pool.connect();
+      try{
+        await c.query("BEGIN");
+        const old=(await c.query("SELECT id,role,company_name,phone,tax_number,tax_office,tax_verified,application_status FROM users WHERE id=$1 FOR UPDATE",[id])).rows[0];
+        if(!old||old.role!=="b2b_customer"||["Çalışkan B2B - Apple İnceleme","Çalışkan B2B - Google Play İnceleme"].includes(old.company_name)){
+          await c.query("ROLLBACK");return res.status(404).json({error:"Firma bulunamadı."});
+        }
+        if(old.application_status!=="pending"||String(old.tax_number||"")!==taxNumber){
+          await c.query("ROLLBACK");return res.status(409).json({error:"Başvuru veya vergi numarası değişti. Sayfayı yenileyin."});
+        }
+        await c.query("CREATE TABLE IF NOT EXISTS b2b_tax_verification_audit (id BIGSERIAL PRIMARY KEY,customer_id INTEGER NOT NULL,admin_id INTEGER NOT NULL,old_tax_office TEXT,new_tax_office TEXT,old_verified BOOLEAN NOT NULL,new_verified BOOLEAN NOT NULL,note TEXT,created_at TIMESTAMPTZ DEFAULT NOW())");
+        const title=body.saveCompany?companyName:old.company_name;
+        await c.query("UPDATE users SET tax_office=$2,tax_verified=1,company_name=$3 WHERE id=$1",[id,taxOffice,title]);
+        let addressId:number|null=null;
+        if(body.saveAddress){
+          // Do not change any existing delivery/default address; avoid duplicate on retry.
+          const existing=await c.query("SELECT id FROM b2b_addresses WHERE user_id=$1 AND city=$2 AND district=$3 AND address_line=$4 LIMIT 1",[id,city,district,addressLine]);
+          if(existing.rows[0])addressId=Number(existing.rows[0].id);
+          else{
+            const inserted=await c.query("INSERT INTO b2b_addresses(user_id,title,recipient,phone,city,district,address_line,is_default) VALUES($1,'Vergi adresi (manuel teyit)',$2,$3,$4,$5,$6,FALSE) RETURNING id",[id,title||null,old.phone||null,city,district,addressLine]);
+            addressId=Number(inserted.rows[0].id);
+          }
+        }
+        const note=JSON.stringify({method:"manual_review",companyBefore:old.company_name,companyAfter:title,addressId}).slice(0,2000);
+        await c.query("INSERT INTO b2b_tax_verification_audit(customer_id,admin_id,old_tax_office,new_tax_office,old_verified,new_verified,note) VALUES($1,$2,$3,$4,$5,TRUE,$6)",[id,actor,old.tax_office,taxOffice,old.tax_verified===1,note]);
+        await c.query("COMMIT");
+        return res.json({ok:true,verificationMethod:"manual",addressId,taxVerified:true});
+      }catch(error){await c.query("ROLLBACK").catch(()=>{});throw error;}finally{c.release();}
+    }catch{ return res.status(500).json({error:"Vergi bilgileri kaydedilemedi."}); }
+  });
   app.patch("/api/admin/b2b-customer-center/:id/tax",requireAdmin,async(req,res)=>{
     noStore(res);
     const id=validId(req.params.id);
