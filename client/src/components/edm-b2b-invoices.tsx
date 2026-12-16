@@ -15,18 +15,24 @@ async function request<T>(path:string,body?:unknown):Promise<T>{
   const data=await r.json();if(!r.ok)throw Error(data.error||"İşlem tamamlanamadı.");return data;
 }
 const base="/api/admin/edm/b2b-orders";
+type MailboxResult={taxId:string;mode:string;mailboxes:{title:string;alias:string}[]};
+const mailboxKey=(taxId:string)=>["edm-active-mailboxes",taxId];
+const getMailboxes=(taxId:string)=>request<MailboxResult>("/api/admin/edm/check-user",{taxId,expectedMode:"production"});
 function DirectSendForm({detail,onSaved}:{detail:Detail;onSaved:()=>void}){
   const qc=useQueryClient();
   const readiness=useQuery({queryKey:["edm-b2b-send-status"],queryFn:()=>request<{enabled:boolean;issuerConfigured:boolean;mode:string}>("/api/admin/edm/b2b-send-status"),retry:false});
   const [pdfPending,setPdfPending]=useState(false);
   const [pdfError,setPdfError]=useState("");
-  const [advanced,setAdvanced]=useState(false);
   const [first,setFirst]=useState(""),[last,setLast]=useState("");
   const [alias,setAlias]=useState("");
   const [paymentDate,setPaymentDate]=useState(""),[shippingDate,setShippingDate]=useState(""),[carrierName,setCarrierName]=useState(""),[carrierTaxId,setCarrierTaxId]=useState("");
   const archive=detail.draft?.payload.profile==="EARSIVFATURA",person=detail.recipient.taxId.length===11;
-  const send=useMutation({mutationFn:()=>request<{submitted:boolean;uuid:string;number:string}>(base+"/"+encodeURIComponent(detail.id)+"/send",{confirmed:true,buyerFirstName:first,buyerLastName:last,receiverAlias:alias,...(archive?{internet:{paymentDate,shippingDate,carrierName,carrierTaxId}}:{})}),onSuccess:async result=>{setPdfPending(true);setPdfError("");try{await request(base+"/"+encodeURIComponent(detail.id)+"/official-link",{uuid:result.uuid,archive:false,confirmed:true});onSaved();}catch{setPdfError("EDM gönderimi kabul edildi. PDF henüz doğrulanamadı; tekrar fatura kesmeyin.");}finally{setPdfPending(false);void qc.invalidateQueries({queryKey:["edm-b2b-order",detail.id]});void qc.invalidateQueries({queryKey:["edm-b2b-invoices"]});}},onError:()=>{void qc.invalidateQueries({queryKey:["edm-b2b-order",detail.id]});void qc.invalidateQueries({queryKey:["edm-b2b-invoices"]});}});
-  const allowed=readiness.data?.enabled&&!detail.submission&&!detail.reasons.length&&(!person||!!first.trim()&&!!last.trim())&&(!archive||!!paymentDate&&!!shippingDate&&!!carrierName.trim()&&/^\d{10}$/.test(carrierTaxId));
+  const mailboxes=useQuery({queryKey:mailboxKey(detail.recipient.taxId),queryFn:()=>getMailboxes(detail.recipient.taxId),enabled:!detail.submission&&!!readiness.data?.enabled&&/^\d{10,11}$/.test(detail.recipient.taxId),staleTime:60000,retry:false});
+  const aliases=mailboxes.data?.mailboxes||[];
+  const resolvedAlias=aliases.length===1?aliases[0].alias:alias;
+  const mailboxReady=!!mailboxes.data&&(archive?aliases.length===0:aliases.some(m=>m.alias===resolvedAlias));
+  const send=useMutation({mutationFn:()=>request<{submitted:boolean;uuid:string;number:string}>(base+"/"+encodeURIComponent(detail.id)+"/send",{confirmed:true,buyerFirstName:first,buyerLastName:last,receiverAlias:resolvedAlias,...(archive?{internet:{paymentDate,shippingDate,carrierName,carrierTaxId}}:{})}),onSuccess:async result=>{setPdfPending(true);setPdfError("");try{await request(base+"/"+encodeURIComponent(detail.id)+"/official-link",{uuid:result.uuid,archive:false,confirmed:true});onSaved();}catch{setPdfError("EDM gönderimi kabul edildi. PDF henüz doğrulanamadı; tekrar fatura kesmeyin.");}finally{setPdfPending(false);void qc.invalidateQueries({queryKey:["edm-b2b-order",detail.id]});void qc.invalidateQueries({queryKey:["edm-b2b-invoices"]});}},onError:()=>{void qc.invalidateQueries({queryKey:["edm-b2b-order",detail.id]});void qc.invalidateQueries({queryKey:["edm-b2b-invoices"]});}});
+  const allowed=readiness.data?.enabled&&mailboxReady&&!detail.submission&&!detail.reasons.length&&(!person||!!first.trim()&&!!last.trim())&&(!archive||!!paymentDate&&!!shippingDate&&!!carrierName.trim()&&/^\d{10}$/.test(carrierTaxId));
   const fieldInput=(label:string,value:string,set:(v:string)=>void,type="text")=><label className="block text-xs font-medium">{label}<input type={type} className={field} disabled={send.isPending||!!detail.submission} value={value} onChange={e=>{set(e.target.value);}}/></label>;
   return <section className="space-y-3 rounded-xl border bg-card p-4">
     <h3 className="font-bold text-sm">Resmi faturayı kes ve EDM'ye gönder</h3>
@@ -35,7 +41,12 @@ function DirectSendForm({detail,onSaved}:{detail:Detail;onSaved:()=>void}){
     {readiness.data&&!readiness.data.enabled&&<p className="text-sm text-amber-700 dark:text-amber-300">{!readiness.data.issuerConfigured?"Satıcı resmi fatura bilgileri tanımlı değil. ":""}Canlı SendInvoice henüz etkinleştirilmedi. EDM test gönderimi doğrulanmadan resmi belge kesilmez.</p>}
     {detail.submission?<div className="space-y-1 rounded-lg border p-3 text-sm"><strong>EDM gönderim kaydı</strong><p>ETTN: {detail.submission.uuid}</p><p>{detail.submission.number||"Belge numarası henüz doğrulanmadı"}</p><p className="text-amber-700 dark:text-amber-300">Tekrar gönderim yapmayın. Aşağıdan resmi belgeyi sorgulayın.</p></div>:<>
     {person&&<div className="grid gap-2 sm:grid-cols-2">{fieldInput("Alıcının resmi adı",first,setFirst)}{fieldInput("Alıcının resmi soyadı",last,setLast)}</div>}
-    {!archive&&<><Button type="button" variant="ghost" size="sm" onClick={()=>setAdvanced(v=>!v)}>{advanced?"Ek bilgileri gizle":"Alıcı posta kutusu (gerekiyorsa)"}</Button>{advanced&&fieldInput("Alıcı posta kutusu etiketi",alias,setAlias)}</>}
+    {mailboxes.isFetching&&<p className="text-sm text-muted-foreground">EDM mükellefiyeti kontrol ediliyor…</p>}
+    {mailboxes.isError&&<div role="alert" className="text-sm text-destructive">{mailboxes.error.message} <Button type="button" variant="outline" size="sm" onClick={()=>void mailboxes.refetch()}>Tekrar sorgula</Button></div>}
+    {mailboxes.data&&!archive&&aliases.length===0&&<p role="alert" className="text-sm text-destructive">Aktif e-Fatura posta kutusu bulunamadı. VKN ve mükellefiyet bilgilerini kontrol edin.</p>}
+    {mailboxes.data&&archive&&aliases.length>0&&<p role="alert" className="text-sm text-destructive">Alıcı e-Fatura mükellefi; e-Arşiv senaryosu uygun değil.</p>}
+    {!archive&&aliases.length>1&&<label className="block text-xs font-medium">Alıcının aktif posta kutusu<select className={field} disabled={send.isPending||!!detail.submission} value={alias} onChange={e=>setAlias(e.target.value)}><option value="">Posta kutusu seçin</option>{aliases.map(m=><option key={m.alias} value={m.alias}>{m.alias}</option>)}</select></label>}
+    {!archive&&aliases.length===1&&<p className="text-xs text-muted-foreground">Alıcı posta kutusu otomatik doğrulandı.</p>}
     {archive&&<div className="grid gap-2 sm:grid-cols-2"><p className="sm:col-span-2 text-xs text-muted-foreground">e-Arşiv internet satışı için gerçek ödeme ve gönderim bilgilerini girin. İlk sürüm tüzel kişi taşıyıcıyı destekler.</p>{fieldInput("Ödeme tarihi",paymentDate,setPaymentDate,"date")}{fieldInput("Gönderim tarihi",shippingDate,setShippingDate,"date")}{fieldInput("Taşıyıcı firma unvanı",carrierName,setCarrierName)}{fieldInput("Taşıyıcı VKN",carrierTaxId,setCarrierTaxId)}</div>}
     <Button type="button" disabled={!allowed||send.isPending||pdfPending} onClick={()=>send.mutate()}>{send.isPending?"EDM'ye gönderiliyor…":pdfPending?"Resmi PDF alınıyor…":"Faturayı oluştur ve gönder"}</Button>
     <p className="text-xs text-muted-foreground">Bu işlem gerçek resmi fatura oluşturur. Gönderim tekrar edilmez.</p>
@@ -136,7 +147,9 @@ export function EdmB2BInvoices({configured}:{configured:boolean}){
     // Do not guess individual names or mandatory internet sale/shipping information.
     if(profile==="EARSIVFATURA"||current.recipient.taxId.length===11){setSelected(id);return {state:"details" as const};}
     if(!["TEMELFATURA","TICARIFATURA"].includes(profile)||!/^\d{10}$/.test(current.recipient.taxId))throw Error("Alıcı ve fatura senaryosu kontrol edilmeli.");
-    const sent=await request<{submitted:boolean;uuid:string;number:string}>(url+"/send",{confirmed:true});
+    const checked=await qc.fetchQuery({queryKey:mailboxKey(current.recipient.taxId),queryFn:()=>getMailboxes(current.recipient.taxId),staleTime:60000,retry:false});
+    if(checked.mailboxes.length!==1){setSelected(id);return {state:"details" as const};}
+    const sent=await request<{submitted:boolean;uuid:string;number:string}>(url+"/send",{confirmed:true,receiverAlias:checked.mailboxes[0].alias});
     try{
       await request(url+"/official-link",{uuid:sent.uuid,archive:false,confirmed:true});
       return {state:"official" as const,number:sent.number};
