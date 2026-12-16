@@ -24,6 +24,9 @@ type Cari = {
   mobile_number?: string | null;
   address?: string | null;
   district?: string | null;
+  shipping_city?: string | null;
+  shipping_district?: string | null;
+  shipping_address?: string | null;
   tax_office?: string | null;
   special_code_2?: string | null;
   special_code_3?: string | null;
@@ -57,6 +60,7 @@ type CariForm = {
   contactPrimary: string; contactSecondary: string;
   phoneSecondary: string; faxNumber: string; mobileNumber: string;
   address: string; district: string; taxOffice: string;
+  shippingCity: string; shippingDistrict: string; shippingAddress: string;
   specialCode2: string; specialCode3: string; notes: string;
 };
 const empty:CariForm = {
@@ -64,7 +68,7 @@ const empty:CariForm = {
   taxNumber:"",phone:"",email:"",specialCode:"",
   accountKind:"",contactPrimary:"",contactSecondary:"",
   phoneSecondary:"",faxNumber:"",mobileNumber:"",
-  address:"",district:"",taxOffice:"",specialCode2:"",specialCode3:"",notes:""
+  address:"",district:"",taxOffice:"",shippingCity:"",shippingDistrict:"",shippingAddress:"",specialCode2:"",specialCode3:"",notes:""
 };
 const splitEmails=(value:unknown):string[]=>String(value??"").split(/[;,\s]+/).map(x=>x.trim()).filter(Boolean);
 const fieldClass="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm text-[#172945] outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-100";
@@ -114,7 +118,7 @@ export default function DukkanCariEdit({id}:{id:string}){
       const keys=(Object.keys(next) as Array<keyof CariForm>);
       for(const key of keys){
         if(typeof data[key]==="string"&&key!=="type")
-          (next as Record<string,string>)[key]=String(data[key]).slice(0,key==="notes"?8000:key==="address"?1000:key==="email"?2600:200);
+          (next as Record<string,string>)[key]=String(data[key]).slice(0,key==="notes"?8000:(key==="address"||key==="shippingAddress")?1000:key==="email"?2600:200);
       }
       setForm(next);
       setEmails(splitEmails(next.email));
@@ -172,6 +176,7 @@ export default function DukkanCariEdit({id}:{id:string}){
           mobileNumber:String(item.mobile_number||""),
           address:String(item.address||""),
           district:String(item.district||""),
+          shippingCity:String(item.shipping_city||""),shippingDistrict:String(item.shipping_district||""),shippingAddress:String(item.shipping_address||""),
           taxOffice:String(item.tax_office||""),
           specialCode2:String(item.special_code_2||""),
           specialCode3:String(item.special_code_3||""),
@@ -314,7 +319,7 @@ export default function DukkanCariEdit({id}:{id:string}){
                 </div>
               </section>
               <section>
-                <h3 className="mb-3 border-b border-slate-100 pb-2 text-sm font-black text-[#20416f]">Adres ve Vergi Bilgileri</h3>
+                <h3 className="mb-3 border-b border-slate-100 pb-2 text-sm font-black text-[#20416f]">Fatura Adresi ve Vergi Bilgileri</h3>
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {input("city","İl")}
                   {input("district","İlçesi")}
@@ -323,11 +328,17 @@ export default function DukkanCariEdit({id}:{id:string}){
                 </div>
                 <div className="mt-3"><EdmTurmobLookup taxId={form.taxNumber.trim()} disabled={saving} onApply={v=>{setForm(old=>({...old,name:v.name||old.name,taxOffice:v.taxOffice||old.taxOffice,city:v.city||old.city,district:v.district||old.district,address:v.address||old.address}));setSaved(false);}}/></div>
                 <label className="mt-4 block">
-                  <span className="mb-1.5 block text-xs font-bold text-slate-600">Adresi</span>
+                  <span className="mb-1.5 block text-xs font-bold text-slate-600">Fatura adresi</span>
                   <textarea className={fieldClass+" min-h-24 resize-y"} maxLength={1000}
                     value={form.address} onChange={event=>edit("address",event.target.value)}
                     placeholder="Cadde, sokak, bina numarası ve diğer adres bilgileri" />
                 </label>
+              </section>
+              <section>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2"><h3 className="text-sm font-black text-[#20416f]">Sevk Adresi</h3><button type="button" disabled={saving} onClick={()=>{if((form.shippingAddress||form.shippingCity||form.shippingDistrict)&&!window.confirm("Mevcut sevk adresi fatura adresiyle değiştirilsin mi?"))return;setForm(old=>({...old,shippingCity:old.city,shippingDistrict:old.district,shippingAddress:old.address}));setSaved(false);}} className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800">Fatura adresiyle aynı</button></div>
+                <p className="mb-3 text-xs text-slate-500">Sevk adresi faturadan bağımsız kaydedilir. Mevcut B2B siparişlerinin teslimat bilgileri değiştirilmez.</p>
+                <div className="grid gap-4 sm:grid-cols-2">{input("shippingCity","İl")}{input("shippingDistrict","İlçe")}</div>
+                <label className="mt-4 block"><span className="mb-1.5 block text-xs font-bold text-slate-600">Sevk adresi</span><textarea className={fieldClass+" min-h-24 resize-y"} maxLength={1000} value={form.shippingAddress} onChange={event=>edit("shippingAddress",event.target.value)} placeholder="Teslimat cadde, sokak ve bina bilgileri"/></label>
               </section>
               <section>
                 <h3 className="mb-3 border-b border-slate-100 pb-2 text-sm font-black text-[#20416f]">Notlar</h3>

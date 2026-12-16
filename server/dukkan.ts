@@ -61,6 +61,7 @@ const SCHEMA = [
   "ALTER TABLE dukkan_parties ADD COLUMN IF NOT EXISTS mobile_number TEXT",
   "ALTER TABLE dukkan_parties ADD COLUMN IF NOT EXISTS address TEXT",
   "ALTER TABLE dukkan_parties ADD COLUMN IF NOT EXISTS district TEXT",
+  "ALTER TABLE dukkan_parties ADD COLUMN IF NOT EXISTS shipping_city TEXT, ADD COLUMN IF NOT EXISTS shipping_district TEXT, ADD COLUMN IF NOT EXISTS shipping_address TEXT",
   "ALTER TABLE dukkan_parties ADD COLUMN IF NOT EXISTS tax_office TEXT",
   "ALTER TABLE dukkan_parties ADD COLUMN IF NOT EXISTS special_code_2 TEXT",
   "ALTER TABLE dukkan_parties ADD COLUMN IF NOT EXISTS special_code_3 TEXT",
@@ -1110,6 +1111,9 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     mobileNumber:z.string().trim().max(50).optional(),
     address:z.string().trim().max(1000).optional(),
     district:z.string().trim().max(120).optional(),
+    shippingCity:z.string().trim().max(120).optional(),
+    shippingDistrict:z.string().trim().max(120).optional(),
+    shippingAddress:z.string().trim().max(1000).optional(),
     taxOffice:z.string().trim().max(160).optional(),
     specialCode2:z.string().trim().max(200).optional(),
     specialCode3:z.string().trim().max(200).optional(),
@@ -1121,7 +1125,8 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     p.accountKind||null,p.contactPrimary||null,p.contactSecondary||null,
     p.phoneSecondary||null,p.faxNumber||null,p.mobileNumber||null,
     p.address||null,p.district||null,p.taxOffice||null,
-    p.specialCode2||null,p.specialCode3||null,p.notes||null
+    p.specialCode2||null,p.specialCode3||null,p.notes||null,
+    p.shippingCity??null,p.shippingDistrict??null,p.shippingAddress??null
   ];
   app.post("/api/dukkan/stores/:storeId/parties",safe(async(req,res)=>{
     accountant(res);
@@ -1129,7 +1134,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const db=await ready();
     try{
       const r=await db.query(
-        "INSERT INTO dukkan_parties(store_id,name,type,source_cari_no,account_code,city,tax_number,phone,email,special_code,account_kind,contact_primary,contact_secondary,phone_secondary,fax_number,mobile_number,address,district,tax_office,special_code_2,special_code_3,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING *",
+        "INSERT INTO dukkan_parties(store_id,name,type,source_cari_no,account_code,city,tax_number,phone,email,special_code,account_kind,contact_primary,contact_secondary,phone_secondary,fax_number,mobile_number,address,district,tax_office,special_code_2,special_code_3,notes,shipping_city,shipping_district,shipping_address) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) RETURNING *",
         [store(req),...cariValues(p)]
       );
       res.status(201).json(r.rows[0]);
@@ -1142,6 +1147,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   app.get("/api/dukkan/stores/:storeId/parties/:partyId",safe(async(req,res)=>{
     accountant(res);
     const sid=store(req),partyId=id.parse(req.params.partyId),db=await ready();
+    if(res.locals.dukkanAdmin&&res.locals.dukkanRole!=="viewer")await syncB2BCustomersIfDue(db,sid).catch(error=>console.error("B2B customer refresh failed",error instanceof Error?error.message:"unknown"));
     const party=await db.query(
       "SELECT p.*,EXISTS(SELECT 1 FROM dukkan_b2b_party_links l WHERE l.store_id=p.store_id AND l.party_id=p.id) AS is_b2b_customer,COALESCE(SUM(e.debit-e.credit),0) AS balance,MAX(e.created_at) AS last_transaction_at "+
       "FROM dukkan_parties p LEFT JOIN dukkan_cari_entries e ON e.store_id=p.store_id AND e.party_id=p.id "+
@@ -1173,7 +1179,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     try{
       const db=await ready();
       const r=await db.query(
-        "UPDATE dukkan_parties SET name=$3,type=$4,source_cari_no=$5,account_code=$6,city=$7,tax_number=$8,phone=$9,email=$10,special_code=$11,account_kind=$12,contact_primary=$13,contact_secondary=$14,phone_secondary=$15,fax_number=$16,mobile_number=$17,address=$18,district=$19,tax_office=$20,special_code_2=$21,special_code_3=$22,notes=$23 WHERE store_id=$1 AND id=$2 RETURNING *",
+        "UPDATE dukkan_parties SET name=$3,type=$4,source_cari_no=$5,account_code=$6,city=$7,tax_number=$8,phone=$9,email=$10,special_code=$11,account_kind=$12,contact_primary=$13,contact_secondary=$14,phone_secondary=$15,fax_number=$16,mobile_number=$17,address=$18,district=$19,tax_office=$20,special_code_2=$21,special_code_3=$22,notes=$23,shipping_city=CASE WHEN $24::text IS NULL THEN shipping_city ELSE NULLIF($24,'') END,shipping_district=CASE WHEN $25::text IS NULL THEN shipping_district ELSE NULLIF($25,'') END,shipping_address=CASE WHEN $26::text IS NULL THEN shipping_address ELSE NULLIF($26,'') END WHERE store_id=$1 AND id=$2 RETURNING *",
         [sid,partyId,...cariValues(p)]
       );
       if(!r.rowCount)return res.status(404).json({error:"Cari hesap bu mağazada bulunamadı."});
@@ -2264,7 +2270,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   }));
   app.get("/api/dukkan/stores/:storeId/invoices/:invoiceId/shipping-label",safe(async(req,res)=>{
     const sid=store(req),invoiceId=id.parse(req.params.invoiceId),db=await ready();
-    const result=await db.query("SELECT i.invoice_no,i.kind,i.shipping_type,i.package_count,i.freight_snapshot,i.party_id,s.name AS store_name,p.name AS party_name,p.address,p.district,p.city,p.phone,p.mobile_number,p.phone_secondary,p.contact_primary,o.user_id AS order_user_id,o.shipping_method,o.shipping_address,o.shipping_details,o.billing_details FROM dukkan_invoices i JOIN dukkan_stores s ON s.id=i.store_id JOIN dukkan_parties p ON p.store_id=i.store_id AND p.id=i.party_id LEFT JOIN b2b_orders o ON o.id::text=i.b2b_order_id WHERE i.store_id=$1 AND i.id=$2 AND i.status='posted'",[sid,invoiceId]);
+    const result=await db.query("SELECT i.invoice_no,i.kind,i.shipping_type,i.package_count,i.freight_snapshot,i.party_id,s.name AS store_name,p.name AS party_name,p.address,p.district,p.city,p.shipping_address AS cari_shipping_address,p.shipping_city AS cari_shipping_city,p.shipping_district AS cari_shipping_district,p.phone,p.mobile_number,p.phone_secondary,p.contact_primary,o.user_id AS order_user_id,o.shipping_method,o.shipping_address,o.shipping_details,o.billing_details FROM dukkan_invoices i JOIN dukkan_stores s ON s.id=i.store_id JOIN dukkan_parties p ON p.store_id=i.store_id AND p.id=i.party_id LEFT JOIN b2b_orders o ON o.id::text=i.b2b_order_id WHERE i.store_id=$1 AND i.id=$2 AND i.status='posted'",[sid,invoiceId]);
     if(!result.rowCount)return res.status(404).json({error:"Fatura bulunamadı."});
     const doc=result.rows[0];
     if(["purchase","purchase_return"].includes(doc.kind))accountant(res);
