@@ -12,7 +12,8 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSBluetoothAlwaysUsageDescription": "Çalışkan Business barkod etiketi yazdırmak için Bluetooth erişimini kullanır.",
-        "NSBluetoothPeripheralUsageDescription": "Çalışkan Business barkod etiketi yazdırmak için Bluetooth erişimini kullanır."
+        "NSBluetoothPeripheralUsageDescription": "Çalışkan Business barkod etiketi yazdırmak için Bluetooth erişimini kullanır.",
+        "NSSpeechRecognitionUsageDescription": "Çalışkan Business, NIIMBOT yazıcı SDK'sının içerdiği konuşma tanıma API'leri nedeniyle bu açıklamayı sağlar. Ürün barkodu oluşturma ve yazdırma işlemlerinde konuşma tanıma erişimi kullanılmaz."
       }
     },
     "android": {
