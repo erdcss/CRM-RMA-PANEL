@@ -5,7 +5,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
@@ -13,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { Screen } from '@/components/ui/Screen';
+import { Text } from '@/components/ui/AppTypography';
 import { useAppearance, type AppPalette } from '@/contexts/AppearanceContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { colors, minTouchTarget, radius, spacing, typography } from '@/constants/theme';
@@ -342,6 +342,16 @@ export default function ProductDetailScreen() {
             <Text style={styles.collection}>{product.collection_name}</Text>
           ) : null}
 
+          {loggedIn && product.price != null ? (
+            <View style={styles.priceSection}>
+              <Text style={styles.priceLabel}>B2B fiyatı</Text>
+              <View style={styles.vatPriceRow}>
+                <Text style={styles.price}>{money(product.price)}</Text>
+                <Text style={styles.vatPriceNote}>Fiyatlarımıza KDV dahildir</Text>
+              </View>
+              <Text style={styles.priceNote}>Birim fiyat · Koli içi {pack} adet</Text>
+            </View>
+          ) : null}
           <View style={styles.infoGrid}>
             <InfoCard
               icon="albums-outline"
@@ -894,6 +904,8 @@ const buildStyles = (palette: AppPalette) => StyleSheet.create({
     fontWeight: '900',
     marginTop: 2,
   },
+  vatPriceRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 4 },
+  vatPriceNote: { fontSize: 12, lineHeight: 18, color: palette.textSecondary, flexShrink: 1 },
   priceNote: {
     ...typography.caption,
     color: palette.muted,
