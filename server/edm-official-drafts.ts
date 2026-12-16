@@ -2,6 +2,7 @@ import type {Express,RequestHandler} from "express";
 import type {Pool} from "pg";
 import {z} from "zod";
 import {randomUUID} from "node:crypto";
+import {INVOICE_DOCUMENT_SCHEMA_SQL} from "./b2b-order-reference-schema";
 
 const activeMode=()=>process.env.EDM_MODE==="production"?"production":"test";
 export const draftSchema=z.object({
@@ -23,8 +24,10 @@ export function orderDraftSource(row:any){
   const items=Array.isArray(row.items)?row.items:[];
   const lines=items.map((l:any)=>({name:str(l?.name,200),quantity:Number(l?.quantity),grossMinor:minor(l?.total),supplier:!!l?.supplierId}));
   const totalMinor=minor(row.total_amount);
-  const recipient={name:str(billing.companyName,200),taxId:str(billing.taxNumber,11),taxOffice:str(billing.taxOffice,100),city:str(billing.city,100),district:str(billing.district,100),address:str(billing.addressLine,500)};
+  const recipient={name:str(billing.companyName,200),taxId:str(billing.taxNumber,30),taxOffice:str(billing.taxOffice,100),city:str(billing.city,100),district:str(billing.district,100),address:str(billing.addressLine,500)};
   const reasons:string[]=[];
+  if(!str(row.order_number,200))reasons.push("Sipariş numarası eksik.");
+  if(!/^\d{10,11}$/.test(recipient.taxId))reasons.push("Sipariş fatura kaydında geçerli biçimde VKN/TCKN bulunmuyor.");
   if(!paid(row))reasons.push("Ödeme ve sipariş durumu kontrol edilmeli.");
   if(!lines.length||lines.length>100||lines.some((l:any)=>!l.name||!Number.isSafeInteger(l.quantity)||l.quantity<1||l.quantity>100000||l.grossMinor<1))reasons.push("Sipariş kalemleri eksik veya desteklenmiyor.");
   if(lines.some((l:any)=>l.supplier))reasons.push("Pazaryeri tedarikçi kalemleri satıcı bazında ayrıştırılmalı.");
@@ -52,7 +55,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     id UUID PRIMARY KEY, request_id UUID UNIQUE NOT NULL, payload JSONB NOT NULL,
     net_minor BIGINT NOT NULL, tax_minor BIGINT NOT NULL, total_minor BIGINT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-  ); CREATE UNIQUE INDEX IF NOT EXISTS edm_b2b_order_draft_unique ON edm_official_drafts ((payload->>'mode'),(payload->>'orderId')) WHERE payload ? 'orderId';`).catch(e=>{ready=undefined;throw e;}));
+  ); CREATE UNIQUE INDEX IF NOT EXISTS edm_b2b_order_draft_unique ON edm_official_drafts ((payload->>'mode'),(payload->>'orderId')) WHERE payload ? 'orderId';`).then(()=>pool.query(INVOICE_DOCUMENT_SCHEMA_SQL)).catch(e=>{ready=undefined;throw e;}));
   // Match only the account that placed the order, never company name or invoice amount.
   const sourceSql="FROM b2b_orders o JOIN users u ON u.id=o.user_id AND u.role='b2b_customer'";
   const invoiceMatch="i.user_id=o.user_id AND i.order_number=o.order_number";
@@ -66,7 +69,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     try{
       await ensure();
       const query=issued?
-        "SELECT o.id::text,o.order_number,o.created_at,u.company_name AS customer,o.total_amount::text,i.id::text AS invoice_id,i.invoice_number,i.created_at AS invoice_date, i.download_url IS NOT NULL AS has_document "+sourceSql+" JOIN b2b_invoices i ON "+invoiceMatch+" WHERE TRUE":
+        "SELECT o.id::text,o.order_number,o.created_at,u.company_name AS customer,o.total_amount::text,i.id::text AS invoice_id,i.invoice_number,i.created_at AS invoice_date, EXISTS(SELECT 1 FROM b2b_invoice_documents doc WHERE doc.invoice_id=i.id AND doc.order_id::text=o.id::text) AS has_document "+sourceSql+" JOIN b2b_invoices i ON "+invoiceMatch+" WHERE TRUE":
         "SELECT o.id::text,o.order_number,o.created_at,u.company_name AS customer,o.total_amount::text,o.status,o.payment_status,d.id::text AS draft_id "+sourceSql+" LEFT JOIN edm_official_drafts d ON d.payload->>'mode'='production' AND d.payload->>'orderId'=o.id::text WHERE "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")";
       const r=await pool.query(query+" AND ($1='' OR strpos(lower(COALESCE(o.order_number,'')),lower($1))>0 OR strpos(lower(COALESCE(u.company_name,'')),lower($1))>0) ORDER BY o.created_at DESC,o.id DESC LIMIT 51 OFFSET $2",[search,(page-1)*50]);
       return res.json({rows:r.rows.slice(0,50),hasMore:r.rows.length>50,page});
