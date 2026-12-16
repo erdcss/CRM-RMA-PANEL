@@ -236,20 +236,33 @@ export function turmobResponseFields(xml:string){
 // with taxpayer verification: provider status code semantics are not yet documented.
 export function parseTurmobPreview(xml:string,taxId:string){
   turmobResponseFields(xml);
-  const elements=(source:string,name:string)=>Array.from(source.matchAll(new RegExp("<((?:[\\w.-]+:)?)"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)<\\/\\1"+name+"\\s*>","g")),m=>m[2]);
-  const field=(source:string,name:string)=>{const a=elements(source,name);return a.length===1&&!a[0].includes("<")?decodeXml(a[0].trim()):"";};
+  // Match complete elements, excluding self-closing tags from opening matches.
+  const elements=(source:string,name:string)=>Array.from(source.matchAll(new RegExp("<((?:[\\w.-]+:)?)"+name+"(?:\\s[^<>]*?)?(?<!/)>([\\s\\S]*?)<\\/\\1"+name+"\\s*>","g")),m=>m[2]);
+  const field=(source:string,name:string)=>{
+    const a=elements(source,name);
+    if(a.length!==1)return "";
+    const raw=a[0].trim();
+    const cdata=raw.match(/^<!\[CDATA\[([\s\S]*?)\]\]>$/);
+    if(cdata)return cdata[1].trim().slice(0,500);
+    return !raw.includes("<")?decodeXml(raw).trim():"";
+  };
   const response=elements(xml,"GetTurmobResponse")[0]||"";
   const records=elements(response,"sonuc");
-  const matches=records.filter(r=>field(r,taxId.length===11?"tckn":"vkn")===taxId);
+  const expected=taxId.length===11?"tckn":"vkn";
+  const other=expected==="tckn"?"vkn":"tckn";
+  const ids=records.map(r=>field(r,expected));
+  const matches=records.filter((_,i)=>ids[i]===taxId);
   const status={code:field(response,"durumKodu"),description:field(response,"durumKodAciklamasi"),state:field(response,"durum")};
-  if(matches.length!==1)return {identityMatched:false,status,record:null};
+  // Counts only: never reveal the unrelated taxpayer's actual identifier.
+  const diagnostics={expectedField:expected,resultCount:records.length,presentCount:ids.filter(Boolean).length,validLengthCount:ids.filter(id=>/^\d+$/.test(id)&&id.length===taxId.length).length,otherFieldCount:records.filter(r=>Boolean(field(r,other))).length,matchCount:matches.length,reason:matches.length===1?"matched":matches.length>1?"multiple_matches":records.length===0?"no_result":ids.every(id=>!id)?"missing_identity":ids.every(id=>!/^\d+$/.test(id)||id.length!==taxId.length)?"invalid_identity_format":"different_identity"};
+  if(matches.length!==1)return {identityMatched:false,status,diagnostics,record:null};
   const r=matches[0];
   const addresses=elements(r,"AdresBilgileri").map(a=>({
     type:field(a,"adresTipiAciklamasi")||field(a,"adresTipi"),
     city:field(a,"ilAdi"),district:field(a,"ilceAdi"),
     address:[field(a,"mahalleSemt"),field(a,"koy"),field(a,"caddeSokak"),field(a,"disKapiNo")&&"No: "+field(a,"disKapiNo"),field(a,"icKapiNo")&&"İç kapı: "+field(a,"icKapiNo"),field(a,"beldeBucak")].filter(Boolean).join(" ").slice(0,500)
   })).filter(a=>a.city||a.district||a.address).slice(0,20);
-  return {identityMatched:true,status,record:{name:field(r,"unvan")||field(r,"kimlikUnvani")||[field(r,"ad"),field(r,"soyad")].filter(Boolean).join(" "),taxOffice:field(r,"vergiDairesiAdi"),taxOfficeCode:field(r,"vergiDairesiKodu"),activity:field(r,"faalTerkDurumu"),addresses}};
+  return {identityMatched:true,status,diagnostics,record:{name:field(r,"unvan")||field(r,"kimlikUnvani")||[field(r,"ad"),field(r,"soyad")].filter(Boolean).join(" "),taxOffice:field(r,"vergiDairesiAdi"),taxOfficeCode:field(r,"vergiDairesiKodu"),activity:field(r,"faalTerkDurumu"),addresses}};
 }
 export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
   let busy = false;

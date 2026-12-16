@@ -324,6 +324,11 @@ test("Turmob preview only accepts one identity-matched result and separates addr
   const p=parseTurmobPreview(result,"1234567890");
   assert.equal(p.identityMatched,true);assert.equal(p.record?.name,"A & B");assert.equal(p.record?.addresses.length,2);assert.equal(p.record?.addresses[0].address,"Test No: 1");assert.equal(p.status.code,"sample");
   assert.equal(parseTurmobPreview(result,"9999999999").record,null);
+  const wrong=parseTurmobPreview(result,"9999999999");assert.equal(wrong.diagnostics.reason,"different_identity");assert.equal(wrong.diagnostics.validLengthCount,1);assert.ok(!JSON.stringify(wrong).includes("1234567890"));
+  const blank=parseTurmobPreview(result,"12345678901");assert.equal(blank.diagnostics.reason,"missing_identity");assert.equal(blank.diagnostics.otherFieldCount,1);
+  assert.equal(parseTurmobPreview(result.replace("<tckn/>","<tckn>0</tckn>"),"12345678901").diagnostics.reason,"invalid_identity_format");
+  assert.equal(parseTurmobPreview(result.replace("<tckn/>","<tckn><![CDATA[ 12345678901 ]]></tckn>"),"12345678901").identityMatched,true);
+  const two=result.replace("</sonuc>","</sonuc><sonuc><tckn>12345678901</tckn></sonuc>");assert.equal(parseTurmobPreview(two,"12345678901").identityMatched,true);
   assert.equal(parseTurmobPreview(result.replace("</sonuc>","</sonuc><sonuc><vkn>1234567890</vkn></sonuc>"),"1234567890").record,null);
   assert.equal(parseTurmobPreview(result.replace("<tckn/>","<tckn>12345678901</tckn>"),"12345678901").identityMatched,true);
   assert.equal(parseTurmobPreview('<GetTurmobResponse><MUKELLEF><durumKodu>error</durumKodu></MUKELLEF></GetTurmobResponse>',"1234567890").identityMatched,false);

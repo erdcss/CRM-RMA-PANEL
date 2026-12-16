@@ -3,7 +3,7 @@ import {useMutation} from "@tanstack/react-query";
 import {Button} from "@/components/ui/button";
 
 export type TurmobAddress={type:string;city:string;district:string;address:string};
-export type TurmobPreview={identityMatched:boolean;status:{code:string;description:string;state:string};record:null|{name:string;taxOffice:string;taxOfficeCode:string;activity:string;addresses:TurmobAddress[]}};
+export type TurmobPreview={identityMatched:boolean;diagnostics?:{expectedField:string;resultCount:number;presentCount:number;validLengthCount:number;otherFieldCount:number;matchCount:number;reason:string};status:{code:string;description:string;state:string};record:null|{name:string;taxOffice:string;taxOfficeCode:string;activity:string;addresses:TurmobAddress[]}};
 export type TurmobSelection={name:string;taxOffice:string;city:string;district:string;address:string};
 export function TurmobPreviewCard({preview,onApply,disabled=false}:{preview:TurmobPreview;onApply?:(value:TurmobSelection)=>void;disabled?:boolean}){
   const [selected,setSelected]=useState("");
@@ -13,6 +13,11 @@ export function TurmobPreviewCard({preview,onApply,disabled=false}:{preview:Turm
   return <div className="space-y-3 rounded-xl border bg-card p-3 text-sm">
     <p className="font-semibold">{preview.identityMatched?"Kimlik numarası eşleşti":"Kimlik numarası tekil olarak eşleşmedi"}</p>
     <p className="text-xs text-muted-foreground">EDM durum kodu: {preview.status.code||"—"} · Durum: {preview.status.state||"—"} · {preview.status.description||"Açıklama yok"}</p>
+    {!preview.identityMatched&&preview.diagnostics&&<div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
+      <strong>{({no_result:"Mükellef sonuç kaydı okunamadı.",missing_identity:"Beklenen kimlik alanı boş veya mevcut değil.",invalid_identity_format:"Dönen kimlik değeri beklenen uzunlukta değil.",different_identity:"EDM, sorgulanandan farklı bir kimlik numarası döndürdü.",multiple_matches:"Aynı kimlik için birden fazla sonuç döndü."} as Record<string,string>)[preview.diagnostics.reason]||"Kimlik eşleşmesi doğrulanamadı."}</strong>
+      <p>Beklenen alan: {preview.diagnostics.expectedField.toUpperCase()} · Sonuç: {preview.diagnostics.resultCount} · Dolu alan: {preview.diagnostics.presentCount} · Geçerli uzunluk: {preview.diagnostics.validLengthCount} · Diğer kimlik alanı: {preview.diagnostics.otherFieldCount} · Tam eşleşme: {preview.diagnostics.matchCount}</p>
+      <p>Başka kişilere ait kimlik değerleri gösterilmez. Test ortamında EDM örnek mükellef kaydı döndürebilir.</p>
+    </div>}
     <p className="text-xs text-amber-700 dark:text-amber-300">Bu ön izleme otomatik mükellefiyet onayı değildir. Durum kodları ve bilgileri kontrol edin.</p>
     {record&&<><dl className="grid gap-2 sm:grid-cols-2">{[["Resmi unvan / ad soyad",record.name],["Vergi dairesi",record.taxOffice],["Vergi dairesi kodu",record.taxOfficeCode],["Faal / terk durumu",record.activity]].map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="break-words font-medium">{value||"—"}</dd></div>)}</dl>
     {record.addresses.length>0&&<div className="space-y-2"><p className="font-medium">Kayıtlı adresler</p>{record.addresses.map((a,i)=><label key={i} className="flex items-start gap-2 rounded-lg border p-2"><input type="radio" name="turmob-address" checked={selected===String(i)} disabled={disabled} onChange={()=>{setSelected(String(i));setReviewed(false);}}/><span><strong>{a.type||"Adres "+(i+1)}</strong><span className="block text-xs">{[a.address,a.district,a.city].filter(Boolean).join(" / ")}</span></span></label>)}</div>}
