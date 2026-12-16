@@ -200,6 +200,34 @@ function contentKind(bytes:Buffer){
   if(prefix.startsWith("<"))return "CONTENT_XML";
   return "CONTENT_UNKNOWN";
 }
+// Read an exact outgoing EDM invoice within a fresh live session. No invoice
+// creation, sending, marking, or archive changes occur in this helper.
+export async function fetchProductionEdmDocument(uuid:string,archive:boolean,format:DocumentFormat){
+  if(mode()!=="production"||!uuidPattern.test(uuid))throw Error("Canlı EDM ve geçerli ETTN gerekli.");
+  const {username,password}=getCredentials("production");
+  if(!username||!password)throw Error("Canlı EDM hesabı tanımlı değil.");
+  let session:string|undefined,contract=fallbackContract("production"),operation:Operation="Login";
+  try{
+    contract=await resolveContract("production");
+    session=value(await call(contract,"Login","0",'<USER_NAME xmlns="">'+escapeXml(username)+'</USER_NAME><PASSWORD xmlns="">'+escapeXml(password)+'</PASSWORD>',"production"),"SESSION_ID");
+    if(!session||session==="0")throw new EdmError("NO_SESSION","Login");
+    operation="GetInvoice";
+    const fields='<INVOICE_SEARCH_KEY xmlns=""><LIMIT>1</LIMIT><UUID>'+uuid+'</UUID><READ_INCLUDED>true</READ_INCLUDED><DIRECTION>OUT</DIRECTION><ISARCHIVED>'+archive+'</ISARCHIVED></INVOICE_SEARCH_KEY><HEADER_ONLY xmlns="">N</HEADER_ONLY><INVOICE_CONTENT_TYPE xmlns="">'+format+'</INVOICE_CONTENT_TYPE>';
+    const result=await call(contract,"GetInvoice",session,fields,"production");
+    const rows=Array.from(result.matchAll(/<((?:[\w.-]+:)?)INVOICE\b([^>]*?)>([\s\S]*?)<\/\1INVOICE\s*>/g));
+    if(rows.length!==1||attr(rows[0][2],"UUID")?.toLowerCase()!==uuid.toLowerCase())throw new EdmError("SOAP_FORMAT","GetInvoice");
+    const h=rows[0][3].match(/<((?:[\w.-]+:)?)HEADER(?:\s[^>]*)?>([\s\S]*?)<\/\1HEADER\s*>/)?.[2]||"";
+    const number=attr(rows[0][2],"ID")||"";
+    const status=decodeXml(value(h,"STATUS")||"");
+    const receiver=decodeXml(value(h,"RECEIVER")||"");
+    const sender=decodeXml(value(h,"SENDER")||"");
+    const profile=decodeXml(value(h,"PROFILEID")||"");
+    const bytes=parseInvoiceDocument(result,uuid,format);
+    if(!/^[A-Z0-9]{16}$/i.test(number)||!status||!receiver||!sender||!profile)throw new EdmError("SOAP_FORMAT","GetInvoice");
+    return {uuid:uuid.toLowerCase(),number,status,receiver,sender,profile,bytes};
+  }catch(e){throw Error(diagnostic(e,operation,contract.source).error);}
+  finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","production");}catch{}}}
+}
 export function parseInvoiceDocument(xml:string,uuid:string,format:DocumentFormat){
   const matches=Array.from(xml.matchAll(/<((?:[\w.-]+:)?)INVOICE\b([^>]*?)>([\s\S]*?)<\/\1INVOICE\s*>/g));
   const matching=matches.filter(m=>attr(m[2],"UUID")?.toLowerCase()===uuid.toLowerCase());
