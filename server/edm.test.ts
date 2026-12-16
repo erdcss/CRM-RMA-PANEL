@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import {calculateB2BInvoice} from "../shared/edm-b2b-billing";
 import {draftSchema,orderDraftSource,netUnitFromGross,paid,paidOrderSql} from "./edm-official-drafts";
 import express from "express";
 import type { AddressInfo } from "node:net";
@@ -233,4 +234,22 @@ test("B2B order billing preserves gross cents and refuses unresolved financial d
   assert.ok(orderDraftSource({...row,status:"cancelled"}).reasons.length);
   assert.ok(orderDraftSource({...row,items:[{...row.items[0],supplierId:42}]}).reasons.length);
   assert.ok(orderDraftSource({...row,billing_details:{...row.billing_details,taxNumber:"123456789012"}}).reasons.length);
+});
+
+test("Stored EFT discount reconciles order and multi-koli VAT at line precision",()=>{
+  const row={order_number:"B2B-TEST",payment_status:"bank_confirmed",payment_method:"bank_transfer",status:"processing",total_amount:"6537.60",billing_details:{taxNumber:"1234567890",companyName:"Test",city:"İstanbul",district:"Fatih",addressLine:"Test adresi"},items:[{name:"A",quantity:1,total:"1800.00"},{name:"B",quantity:6,total:"5010.00"}],checkout_trace:{bankTransferDiscount:{rate:4,subtotal:6810,discountAmount:272.4,total:6537.6}}};
+  const source=orderDraftSource(row);
+  assert.deepEqual(source.reasons,[]);assert.equal(source.discountMinor,27240);
+  const t=calculateB2BInvoice(source.lines,[20,20],source.discountMinor,source.totalMinor);
+  assert.ok(t);assert.equal(t.netBeforeMinor,567500);assert.equal(t.discountNetMinor,22700);
+  assert.equal(t.netMinor,544800);assert.equal(t.taxMinor,108960);assert.equal(t.totalMinor,653760);
+  assert.equal(t.lines[1].unitPrice,"695.83333333");
+  assert.ok(orderDraftSource({...row,checkout_trace:{}}).reasons.length);
+  assert.ok(orderDraftSource({...row,payment_method:"card"}).reasons.length);
+  assert.ok(orderDraftSource({...row,checkout_trace:{bankTransferDiscount:{...row.checkout_trace.bankTransferDiscount,discountAmount:1}}}).reasons.length);
+  const noDiscount=calculateB2BInvoice([{name:"B",quantity:6,grossMinor:501000}],[20],0,501000);
+  assert.ok(noDiscount);assert.equal(noDiscount.netMinor,417500);assert.equal(noDiscount.taxMinor,83500);
+  assert.equal(calculateB2BInvoice(source.lines,[20,20],0,653760),null);
+  const mixed=calculateB2BInvoice([{name:"A",quantity:1,grossMinor:12000},{name:"B",quantity:1,grossMinor:11000}],[20,10],920,22080);
+  assert.ok(mixed);assert.equal(mixed.netMinor,19200);assert.equal(mixed.taxMinor,2880);
 });

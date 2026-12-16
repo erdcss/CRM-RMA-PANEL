@@ -2,6 +2,7 @@ import type {Express,RequestHandler} from "express";
 import type {Pool} from "pg";
 import {z} from "zod";
 import {randomUUID} from "node:crypto";
+import {calculateB2BInvoice} from "../shared/edm-b2b-billing";
 import {INVOICE_DOCUMENT_SCHEMA_SQL} from "./b2b-order-reference-schema";
 
 const activeMode=()=>process.env.EDM_MODE==="production"?"production":"test";
@@ -34,8 +35,18 @@ export function orderDraftSource(row:any){
   if(!paid(row))reasons.push("Ödeme ve sipariş durumu kontrol edilmeli.");
   if(!lines.length||lines.length>100||lines.some((l:any)=>!l.name||!Number.isSafeInteger(l.quantity)||l.quantity<1||l.quantity>100000||l.grossMinor<1))reasons.push("Sipariş kalemleri eksik veya desteklenmiyor.");
   if(lines.some((l:any)=>l.supplier))reasons.push("Pazaryeri tedarikçi kalemleri satıcı bazında ayrıştırılmalı.");
-  if(totalMinor<1||lines.reduce((s:number,l:any)=>s+l.grossMinor,0)!==totalMinor)reasons.push("İndirim, kargo veya ödeme farkı nedeniyle sipariş toplamı kalemlerle eşleşmiyor; muhasebe mutabakatı gerekiyor.");
-  return {recipient,lines:lines.map(({supplier,...l}:any)=>l),totalMinor,reasons};
+  const grossBeforeMinor=lines.reduce((s:number,l:any)=>s+l.grossMinor,0);
+  let discountMinor=0;
+  let discountRate:number|null=null;
+  const evidence=row.checkout_trace?.bankTransferDiscount;
+  if(evidence!==undefined&&evidence!==null){
+    const rate=Number(evidence.rate),subtotal=minor(evidence.subtotal),discount=minor(evidence.discountAmount),final=minor(evidence.total);
+    if(row.payment_method==="bank_transfer"&&row.payment_status==="bank_confirmed"&&rate===4&&subtotal===grossBeforeMinor&&discount===Math.round(subtotal*4/100)&&final===totalMinor&&subtotal-discount===final){
+      discountMinor=discount;discountRate=rate;
+    }else reasons.push("Kayıtlı havale iskontosu sipariş tutarı ile doğrulanamadı.");
+  }
+  if(totalMinor<1||grossBeforeMinor-discountMinor!==totalMinor)reasons.push("Açıklanamayan sipariş tutarı farkı var; kargo, ödeme veya diğer indirimler muhasebe tarafından kontrol edilmeli.");
+  return {recipient,lines:lines.map(({supplier,...l}:any)=>l),totalMinor,grossBeforeMinor,discountMinor,discountRate,reasons};
 }
 export function netUnitFromGross(gross:number,qty:number,vat:number){
   if(!Number.isSafeInteger(gross)||gross<1||!Number.isSafeInteger(qty)||qty<1||![1,10,20].includes(vat))return null;
@@ -84,7 +95,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     const id=String(req.params.id);if(!orderIdPattern.test(id))return res.status(400).json({error:"Geçersiz sipariş."});
     try{
       await ensure();
-      const row=(await pool.query("SELECT o.id::text,o.order_number,o.status,o.payment_status,o.items,o.billing_details,o.total_amount "+sourceSql+" WHERE o.id::text=$1 AND "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")",[id])).rows[0];
+      const row=(await pool.query("SELECT o.id::text,o.order_number,o.status,o.payment_status,o.items,o.billing_details,o.total_amount,o.payment_method,o.checkout_trace "+sourceSql+" WHERE o.id::text=$1 AND "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")",[id])).rows[0];
       if(!row)return res.status(404).json({error:"Faturalanmamış B2B siparişi bulunamadı."});
       const draft=(await pool.query("SELECT id,payload FROM edm_official_drafts WHERE payload->>'mode'='production' AND payload->>'orderId'=$1",[id])).rows[0]||null;
       return res.json({id,orderNumber:row.order_number,...orderDraftSource(row),draft});
@@ -100,18 +111,17 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
       await ensure();const db=await pool.connect();
       try{
         await db.query("BEGIN");
-        const row=(await db.query("SELECT o.id::text,o.order_number,o.status,o.payment_status,o.items,o.billing_details,o.total_amount "+sourceSql+" WHERE o.id::text=$1 AND "+nonFailed+" FOR UPDATE OF o",[id])).rows[0];
+        const row=(await db.query("SELECT o.id::text,o.order_number,o.status,o.payment_status,o.items,o.billing_details,o.total_amount,o.payment_method,o.checkout_trace "+sourceSql+" WHERE o.id::text=$1 AND "+nonFailed+" FOR UPDATE OF o",[id])).rows[0];
         if(!row){await db.query("ROLLBACK");return res.status(404).json({error:"Sipariş bulunamadı."});}
         if((await db.query("SELECT 1 FROM b2b_orders o JOIN b2b_invoices i ON "+invoiceMatch+" WHERE o.id::text=$1 LIMIT 1",[id])).rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Siparişin faturası zaten kayıtlı."});}
         const existing=(await db.query("SELECT id FROM edm_official_drafts WHERE payload->>'mode'='production' AND payload->>'orderId'=$1",[id])).rows[0];
         if(existing){await db.query("ROLLBACK");return res.status(409).json({error:"Bu sipariş için taslak zaten var. Mevcut taslağı görüntüleyin."});}
         const source=orderDraftSource(row),v=input.data;
         if(source.reasons.length||v.rates.length!==source.lines.length||!/^\d{10,11}$/.test(source.recipient.taxId)||v.recipient.taxId!==source.recipient.taxId){await db.query("ROLLBACK");return res.status(409).json({error:source.reasons.join(" ")||"Sipariş vergi numarası veya kalemleri değişmiş/eksik."});}
-        const lines=source.lines.map((l:any,i:number)=>({name:l.name,quantity:l.quantity,unitMinor:netUnitFromGross(l.grossMinor,l.quantity,v.rates[i]),vat:v.rates[i]}));
-        if(lines.some((l:any)=>l.unitMinor===null)){await db.query("ROLLBACK");return res.status(422).json({error:"KDV ve birim fiyat yuvarlaması sipariş toplamıyla tam eşleşmiyor. Muhasebe kontrolü gerekli."});}
-        const payload={mode:"production",orderId:id,orderNumber:row.order_number,recipient:v.recipient,profile:v.profile,lines,note:"B2B sipariş: "+row.order_number,unit:"box"};
-        const net=lines.reduce((s:number,l:any)=>s+l.quantity*l.unitMinor,0),tax=lines.reduce((s:number,l:any)=>s+Math.round(l.quantity*l.unitMinor*l.vat/100),0);
-        if(net+tax!==source.totalMinor){await db.query("ROLLBACK");return res.status(422).json({error:"Sipariş toplamı eşleşmedi."});}
+        const totals=calculateB2BInvoice(source.lines,v.rates,source.discountMinor,source.totalMinor);
+        if(!totals){await db.query("ROLLBACK");return res.status(422).json({error:"KDV veya sipariş toplamı kuruş düzeyinde doğrulanamadı. Muhasebe kontrolü gerekli."});}
+        const payload={mode:"production",orderId:id,orderNumber:row.order_number,recipient:v.recipient,profile:v.profile,calculationVersion:2,lines:totals.lines,totals,discountRate:source.discountRate,note:"B2B sipariş: "+row.order_number,unit:"box"};
+        const net=totals.netMinor,tax=totals.taxMinor;
         const draftId=randomUUID();await db.query("INSERT INTO edm_official_drafts(id,request_id,payload,net_minor,tax_minor,total_minor) VALUES($1,$2,$3,$4,$5,$6)",[draftId,randomUUID(),JSON.stringify(payload),net,tax,net+tax]);
         await db.query("COMMIT");return res.status(201).json({id:draftId,sent:false});
       }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
