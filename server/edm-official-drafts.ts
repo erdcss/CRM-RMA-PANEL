@@ -115,18 +115,23 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     const id=String(req.params.id);if(!orderIdPattern.test(id))return res.status(400).json({error:"Geçersiz sipariş."});
     try{
       await ensureAttempts();
-      const row=(await pool.query("SELECT o.id::text,o.user_id,o.order_number,o.status,o.payment_status,o.items,o.billing_details,o.total_amount,o.payment_method,o.checkout_trace,d.id AS draft_id,d.payload AS draft_payload,d.total_minor AS draft_total_minor,a.uuid::text AS send_uuid,a.state AS send_state,a.invoice_number AS send_number "+sourceSql+draftJoin+" LEFT JOIN edm_b2b_send_attempts a ON a.order_id=o.id::text WHERE o.id::text=$1 AND ("+nonFailed+" OR d.id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")",[id])).rows[0];
+      const row=(await pool.query("SELECT o.id::text,o.user_id,o.order_number,o.status,o.payment_status,o.items,o.billing_details,o.total_amount,o.payment_method,o.checkout_trace,o.shipping_method,o.shipping_details,d.id AS draft_id,d.payload AS draft_payload,d.total_minor AS draft_total_minor,a.uuid::text AS send_uuid,a.state AS send_state,a.invoice_number AS send_number "+sourceSql+draftJoin+" LEFT JOIN edm_b2b_send_attempts a ON a.order_id=o.id::text WHERE o.id::text=$1 AND ("+nonFailed+" OR d.id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")",[id])).rows[0];
       if(!row)return res.status(404).json({error:"Faturalanmamış B2B siparişi bulunamadı."});
       const draft=row.draft_id?{id:row.draft_id,payload:row.draft_payload}:null;
       const source=orderDraftSource(row);
+      const shipping=row.shipping_details&&typeof row.shipping_details==="object"?row.shipping_details:{};
+      const completed=row.checkout_trace?.completedAt;
+      const verifiedCardDate=row.payment_status==="SUCCESS"&&row.checkout_trace?.result==="SUCCESS"&&typeof completed==="string"&&Number.isFinite(Date.parse(completed))?new Date(completed).toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"}):"";
+      const invoiceDate=new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"});
+      const internetDefaults={invoiceDate,paymentDate:verifiedCardDate&&verifiedCardDate<=invoiceDate?verifiedCardDate:"",carrierName:row.shipping_method==="cargo"?str(shipping.carrier,200):row.shipping_method==="freight"?str(shipping.companyName,200):"",carrierTaxId:"",shippingMethod:str(row.shipping_method,30)};
       // Display the saved snapshot, not mutable current-order line values.
       if(draft){
         const p=draft.payload, saved=p.totals;
         const lines=Array.isArray(p.lines)?p.lines.map((l:any)=>({name:l.name,quantity:l.quantity,grossMinor:typeof l.originalGrossMinor==="number"?l.originalGrossMinor:l.quantity*l.unitMinor+Math.round(l.quantity*l.unitMinor*l.vat/100)})):[];
-        return res.json({id,orderNumber:p.orderNumber||row.order_number,...source,recipient:p.recipient,lines,totalMinor:Number(row.draft_total_minor),grossBeforeMinor:saved?.grossBeforeMinor??Number(row.draft_total_minor),discountMinor:saved?.discountGrossMinor??0,discountRate:p.discountRate??null,draft,submission:row.send_uuid?{uuid:row.send_uuid,state:row.send_state,number:row.send_number}:null});
+        return res.json({id,orderNumber:p.orderNumber||row.order_number,...source,internetDefaults,recipient:p.recipient,lines,totalMinor:Number(row.draft_total_minor),grossBeforeMinor:saved?.grossBeforeMinor??Number(row.draft_total_minor),discountMinor:saved?.discountGrossMinor??0,discountRate:p.discountRate??null,draft,submission:row.send_uuid?{uuid:row.send_uuid,state:row.send_state,number:row.send_number}:null});
       }
       const cari=await resolveEdmCariRecipient(pool,row.user_id,source.recipient.taxId);
-      return res.json({id,orderNumber:row.order_number,...source,recipient:cari.recipient??source.recipient,reasons:cari.reason?[...source.reasons,cari.reason]:source.reasons,cariSource:cari.addressSource,draft});
+      return res.json({id,orderNumber:row.order_number,...source,internetDefaults,recipient:cari.recipient??source.recipient,reasons:cari.reason?[...source.reasons,cari.reason]:source.reasons,cariSource:cari.addressSource,draft});
     }catch{return res.status(500).json({error:"Sipariş fatura bilgileri alınamadı."});}
   });
   app.post("/api/admin/edm/b2b-orders/:id/draft",admin,async(req,res)=>{
