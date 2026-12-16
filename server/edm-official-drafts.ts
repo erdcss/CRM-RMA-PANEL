@@ -12,7 +12,13 @@ export const draftSchema=z.object({
   lines:z.array(z.object({name:z.string().trim().min(1).max(200),quantity:z.number().int().min(1).max(100000),unitMinor:z.number().int().min(1).max(100000000),vat:z.union([z.literal(1),z.literal(10),z.literal(20)])})).min(1).max(100),
   note:z.string().trim().max(1000)
 });
-export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,pool:Pool){
+export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,pool:Pool|undefined){
+  if(!pool){
+    const unavailable:RequestHandler=(_req,res)=>{res.status(503).json({error:"Fatura taslakları için PostgreSQL bağlantısı gerekli."});};
+    app.get("/api/admin/edm/drafts",admin,unavailable);
+    app.post("/api/admin/edm/drafts",admin,unavailable);
+    return;
+  }
   let ready:Promise<unknown>|undefined;
   const ensure=()=>ready??=(pool.query(`CREATE TABLE IF NOT EXISTS edm_official_drafts (
     id UUID PRIMARY KEY, request_id UUID UNIQUE NOT NULL, payload JSONB NOT NULL,
