@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseMarkupPercent,parsePriceInput,productProfitPreview,suggestedSaleFromMarkup } from "./dukkan-profit-price";
+import { parseMarkupPercent,parsePriceInput,productProfitPreview,suggestedSaleFromMarkup,vatPriceFromNet } from "./dukkan-profit-price";
 
 test("quick markup 10/20/30 percent derives sale from purchase, not from current sale",()=>{
   assert.equal(suggestedSaleFromMarkup("100",10),110);
@@ -45,4 +45,15 @@ test("loss and zero sales are clear and never divide by zero",()=>{
   assert.equal(preview.profit,-100);
   assert.equal(preview.markupPercent,-100);
   assert.equal(preview.marginPercent,0);
+});
+
+test("Explicit VAT price addition supports requested 8, 10 and 20 percent rates",()=>{
+ assert.deepEqual(vatPriceFromNet("375",8),{net:375,vat:30,gross:405});
+ assert.deepEqual(vatPriceFromNet("375",10),{net:375,vat:37.5,gross:412.5});
+ assert.deepEqual(vatPriceFromNet("375",20),{net:375,vat:75,gross:450});
+ assert.deepEqual(vatPriceFromNet("199,99",20),{net:199.99,vat:40,gross:239.99});
+ assert.deepEqual(vatPriceFromNet("0.05",10),{net:0.05,vat:0.01,gross:0.06});
+ for(const v of ["","0","-1","1.999","1e3","abc","99999999999"])assert.equal(vatPriceFromNet(v,20),null);
+ assert.equal(vatPriceFromNet("375",18),null);
+ assert.equal(vatPriceFromNet("1000000000",20),null);
 });
