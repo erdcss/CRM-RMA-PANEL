@@ -305,6 +305,7 @@ workflows:
           npx expo prebuild --platform ios --clean --no-install
           cd ios
           pod install
+          grep -q 'NiimbotPrinter' Podfile.lock || { echo 'NIIMBOT pod missing from Business native build'; exit 1; }
       - name: Sign Business bundle for TestFlight
         script: |
           set -e
