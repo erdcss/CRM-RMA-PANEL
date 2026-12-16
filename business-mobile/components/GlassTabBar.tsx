@@ -42,7 +42,7 @@ export function GlassTabBar({
               <View style={[s.iconWrap, selected && s.iconWrapActive]}>
                 <Ionicons
                   name={selected ? tab.activeIcon : tab.icon}
-                  size={23}
+                  size={20}
                   color={selected ? "#A6C7FF" : "#8D9BAA"}
                 />
               </View>
@@ -66,15 +66,15 @@ const s = StyleSheet.create({
     zIndex: 50,
   },
   glass: {
-    minHeight: 76,
-    borderRadius: 26,
+    minHeight: 62,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: "rgba(170,202,241,0.17)",
     backgroundColor: "rgba(12,19,29,0.97)",
     flexDirection: "row",
     paddingHorizontal: 5,
-    paddingTop: 9,
-    paddingBottom: 6,
+    paddingTop: 5,
+    paddingBottom: 4,
     shadowColor: "#000",
     shadowOpacity: 0.48,
     shadowRadius: 22,
@@ -86,12 +86,12 @@ const s = StyleSheet.create({
     minWidth: 0,
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 58,
+    minHeight: 48,
     paddingHorizontal: 2,
   },
   iconWrap: {
-    height: 32,
-    width: 42,
+    height: 28,
+    width: 34,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
@@ -115,7 +115,7 @@ const s = StyleSheet.create({
   indicator: {
     width: 17,
     height: 3,
-    marginTop: 5,
+    marginTop: 3,
     borderRadius: 99,
     backgroundColor: C.blue,
   },

@@ -8,6 +8,7 @@ import { apiFetch } from "../lib/api";
 import type { AdminOrder } from "../types";
 import { statusMeta } from "../ui/theme";
 import { shortDate } from "../ui/theme";
+import { orderImageUri } from "../lib/order-image";
 import { normalizeOrderLine, orderNumberValue, sumKnown, paymentLabel, deliveryLabel, paymentStatusLabel } from "../lib/order-detail-data";
 
 export type SupplierOrder={
@@ -42,6 +43,12 @@ const orderStatus=(status:string)=>{
 const addressText=(value:Record<string,any>)=>[value.addressLine,value.district,value.city,value.postalCode].filter(Boolean).join(", ");
 const textValue=(value:unknown)=>typeof value==="string"?value.trim():"";
 
+function OrderProductImage({uri}:{uri:string}){
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>setFailed(false),[uri]);
+  return failed?<View style={styles.productIcon}><Ionicons name="cube-outline" size={22} color={DARK}/></View>:
+    <Image source={{uri}} style={styles.productImage} resizeMode="contain" onError={()=>setFailed(true)}/>;
+}
 function OrderLine({icon,label,value}:{icon:React.ComponentProps<typeof Ionicons>["name"];label:string;value:string}){
   return <View style={styles.detailLine}>
     <View style={styles.detailIcon}><Ionicons name={icon} size={22} color={DARK}/></View>
@@ -259,7 +266,7 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
           {products.length?products.map((item,index)=><View key={String(item.productId??"item")+"-"+index}
             style={[styles.productRow,index>0&&{borderTopColor:LINE,borderTopWidth:1}]}>
             <View style={styles.productTop}>
-              {adminMode&&item.image?<Image source={{uri:item.image}} style={styles.productImage} resizeMode="contain"/>:
+              {orderImageUri(item.image)?<OrderProductImage uri={orderImageUri(item.image)!}/>:
                 <View style={styles.productIcon}><Ionicons name="cube-outline" size={22} color={DARK}/></View>}
               <View style={{flex:1,minWidth:0}}>
                 <Text style={styles.productName}>{index+1}. {item.name||"Ürün adı belirtilmedi"}</Text>
@@ -376,6 +383,7 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
     <Modal transparent animationType="slide" visible={showPdf} onRequestClose={()=>setShowPdf(false)}>
       <View style={styles.modalOverlay}>
         <View style={styles.sheet}>
+        <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:12}}>
           <View style={styles.sheetHead}>
             <View style={{flex:1}}><Text style={styles.sheetTitle}>Siparişi PDF Olarak Dışa Aktar</Text>
               <Text style={styles.sheetDescription}>İstediğiniz belge biçimini seçin.</Text></View>
@@ -384,8 +392,8 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
             </TouchableOpacity>
           </View>
           <View style={styles.formatRow}>
-            {([{id:"standard",label:"Standart Tasarım",description:"Detaylı sipariş belgesi",icon:"document-text-outline"},
-              {id:"simple",label:"Sade Liste",description:"Yalnızca ürün listesi",icon:"receipt-outline"}] as const)
+            {([{id:"standard",label:adminMode?"A5 Standart":"Standart Tasarım",description:adminMode?"Web ile aynı sipariş çıktısı":"Detaylı sipariş belgesi",icon:"document-text-outline"},
+              {id:"simple",label:adminMode?"A5 Sade Liste":"Sade Liste",description:"Yalnızca ürün listesi",icon:"receipt-outline"}] as const)
               .map(value=><TouchableOpacity key={value.id}
                 style={[styles.formatCard,pdfType===value.id&&styles.formatSelected]}
                 onPress={()=>setPdfType(value.id)}>
@@ -394,7 +402,13 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
                 <Text style={styles.formatCaption}>{value.description}</Text>
               </TouchableOpacity>)}
           </View>
-          <View style={styles.preview}>
+          {adminMode?<View style={styles.preview}>
+            <Text style={styles.sectionTitle}>{pdfType==="standard"?"A5 Standart Sipariş":"A5 Sade Ürün Listesi"}</Text>
+            <Text style={styles.previewDetail}>{orderNo} · {order?shortDate(order.created_at):""}</Text>
+            <Text style={styles.previewDetail}>{products.length} ürün çeşidi · {fmtCount(quantity)} adet</Text>
+            <Text style={styles.previewTotalText}>Toplam: {price(order?.subtotal)}</Text>
+            <Text style={styles.previewFootnote}>Web yönetim paneliyle aynı A5 PDF dosyası kullanılır.</Text>
+          </View>:<View style={styles.preview}>
             <View style={styles.previewTop}><View style={styles.previewLogo}>
               <Text style={styles.previewLogoText}>ÇALIŞKAN</Text></View>
               <Text style={styles.previewTitle}>ÇALIŞKAN BUSINESS</Text>
@@ -415,7 +429,7 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
             <View style={styles.previewTotal}><Text style={styles.previewTotalText}>
               Toplam: {price(order?.subtotal)}</Text></View>
             <Text style={styles.previewFootnote}>Sipariş özetidir, resmi fatura yerine geçmez. Telefon / e-posta içermez.</Text>
-          </View>
+          </View>}
           <TouchableOpacity disabled={!order||exporting}
             style={[styles.downloadButton,exporting&&{opacity:0.6}]} onPress={()=>void exportPdf()}>
             {exporting?<ActivityIndicator color="#FFFFFF"/>:<Ionicons name="download-outline" size={20} color="#FFFFFF"/>}
@@ -431,6 +445,7 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
           <Text style={[styles.previewFootnote,{marginTop:10}]}>
             PDF sunucuda hazırlanır. İndirilen belge sipariş özeti niteliğindedir, fatura değildir.
           </Text>
+        </ScrollView>
         </View>
       </View>
     </Modal>
@@ -441,14 +456,14 @@ const styles=StyleSheet.create({
   topBar:{flexDirection:"row",alignItems:"center",gap:8,paddingHorizontal:12,paddingVertical:11,
     borderBottomColor:LINE,borderBottomWidth:1,backgroundColor:"#FFFFFF"},
   back:{width:34,height:40,justifyContent:"center",alignItems:"center"},
-  topTitle:{color:DARK,fontSize:17,fontWeight:"800",flex:1,textAlign:"center"},
+  topTitle:{color:DARK,fontSize:15,fontWeight:"800",flex:1,minWidth:0,textAlign:"center"},
   share:{width:32,height:40,justifyContent:"center",alignItems:"center"},
   topPdf:{backgroundColor:DARK,flexDirection:"row",alignItems:"center",gap:6,
     borderRadius:11,paddingHorizontal:11,minHeight:39},
   topPdfText:{color:"#FFFFFF",fontSize:12,fontWeight:"800"},
-  content:{padding:14,paddingBottom:48,gap:12},
+  content:{padding:10,paddingBottom:36,gap:8},
   panel:{backgroundColor:"#FFFFFF",borderRadius:17,borderColor:LINE,borderWidth:1,
-    paddingHorizontal:15,paddingVertical:16},
+    paddingHorizontal:11,paddingVertical:11},
   headingRow:{flexDirection:"row",gap:10,alignItems:"center"},
   mutedLabel:{color:GRAY,fontSize:11,marginBottom:5},
   number:{color:DARK,fontWeight:"900",fontSize:17},
@@ -470,11 +485,11 @@ const styles=StyleSheet.create({
   count:{color:GRAY,fontSize:12},
   tableHead:{backgroundColor:"#F1F4F8",borderRadius:9,padding:10,flexDirection:"row"},
   tableHeading:{color:"#5E6C7D",fontSize:11,fontWeight:"700"},
-  productRow:{gap:10,paddingVertical:14},
+  productRow:{gap:7,paddingVertical:9},
   productTop:{flexDirection:"row",alignItems:"center",gap:10},
-  productImage:{width:52,height:52,borderRadius:9,backgroundColor:"#F1F4F8"},
+  productImage:{width:55,height:55,borderRadius:9,backgroundColor:"#F1F4F8"},
   productMetrics:{flexDirection:"row",flexWrap:"wrap",gap:8},
-  metric:{flexGrow:1,flexBasis:"45%",backgroundColor:"#F6F8FC",borderRadius:9,padding:9,gap:4},
+  metric:{flexGrow:1,flexBasis:"45%",minWidth:0,backgroundColor:"#F6F8FC",borderRadius:8,padding:7,gap:3},
   lineTotal:{flexDirection:"row",justifyContent:"space-between",alignItems:"center"},
   lineAmount:{fontSize:15,fontWeight:"900",color:DARK},
   productIcon:{height:39,width:39,borderRadius:10,backgroundColor:"#F1F4F8",
@@ -508,7 +523,7 @@ const styles=StyleSheet.create({
   formatSelected:{borderColor:BLUE,backgroundColor:"#EEF6FF"},
   formatTitle:{color:DARK,fontSize:12,fontWeight:"800"},
   formatCaption:{color:GRAY,fontSize:10,lineHeight:15},
-  preview:{minHeight:210,borderColor:LINE,borderWidth:1,borderRadius:14,
+  preview:{minHeight:0,borderColor:LINE,borderWidth:1,borderRadius:14,
     padding:15,marginBottom:14,backgroundColor:"#FFFFFF"},
   previewTop:{flexDirection:"row",alignItems:"center",gap:7},
   previewLogo:{backgroundColor:AMBER,borderRadius:7,padding:6},

@@ -28,7 +28,7 @@ test("Tedarikçi sipariş API'si müşteri iletişim bilgilerini asla içermez",
     "id","items","order_id","order_number","payment_method","status","subtotal",
   ].sort());
   assert.deepEqual(Object.keys(order.items[0]).sort(),[
-    "boxes","name","price","productId","sku","total","totalUnits","unitsPerBox",
+    "boxes","image","name","price","productId","sku","total","totalUnits","unitsPerBox",
   ].sort());
   const json=JSON.stringify(order);
   for(const secret of ["0532 123 45 67","buyer@example.com","buyer_user_id","shipping_address","billing_details","customer_phone"]){
@@ -41,4 +41,10 @@ test("Müşterinin telefon bilgisi tedarikçi mesajlarından maskelenir", () => 
     assert.equal(redactCustomerPhones("Telefon: "+phone),"Telefon: [Telefon gizlendi]");
   }
   assert.equal(redactCustomerPhones("Barkod: 8691234567890, SKU ABC-2026"),"Barkod: 8691234567890, SKU ABC-2026");
+});
+
+test("Tedarikçi görseli yalnızca kendi ürününün güvenli medya yolu olabilir",()=>{
+  const order=supplierOrderView({items:[{image:"/api/marketplace/media/"+"a".repeat(32)},{image:"https://example.com/customer@example.com"}]});
+  assert.equal(order.items[0].image,"/api/marketplace/media/"+"a".repeat(32));
+  assert.equal(order.items[1].image,null);
 });

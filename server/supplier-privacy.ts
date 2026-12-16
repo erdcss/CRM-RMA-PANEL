@@ -17,6 +17,12 @@ function safeVisibleText(value: unknown, maxLength=180): string {
     .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g,"[E-posta gizlendi]")
     .slice(0,maxLength).trim();
 }
+// Supplier image fields are limited to stored marketplace media references, never arbitrary URLs or contact text.
+export function safeSupplierImage(value:unknown):string|null{
+  if(typeof value!=="string")return null;
+  const path=value.replace(/^https:\/\/admin\.ecalisgan\.com/i,"");
+  return /^\/api\/marketplace\/media\/[a-f0-9]{32}$/i.test(path)?path:null;
+}
 export function supplierOrderView(row: Record<string, any>) {
   const items=Array.isArray(row.items)?row.items:[];
   const company=safeVisibleText(row.customer_company,120);
@@ -39,6 +45,7 @@ export function supplierOrderView(row: Record<string, any>) {
       sku:safeVisibleText(item.sku,80),
       name:safeVisibleText(item.name,170),
       ...normalizeOrderLine(item),
+      image:safeSupplierImage(item.image),
     })),
   };
 }
