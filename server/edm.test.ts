@@ -2,15 +2,23 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import express from "express";
 import type { AddressInfo } from "node:net";
-import { registerEdmRoutes, readSoap11Actions } from "./edm";
+import { registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders } from "./edm";
 
 const wsdl = `<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:soap12="http://schemas.xmlsoap.org/wsdl/soap12/" xmlns:tns="http://tempuri.org/">
 <wsdl:binding name="SOAP12" type="tns:EFaturaEDMPort"><soap12:binding transport="http://schemas.xmlsoap.org/soap/http"/><wsdl:operation name="Login"><soap12:operation soapAction="urn:wrong:Login"/></wsdl:operation></wsdl:binding>
 <wsdl:binding name="SOAP11" type="tns:EFaturaEDMPort"><soap:binding transport="http://schemas.xmlsoap.org/soap/http"/>
-${["Login","CheckCounter","Logout"].map(op=>`<wsdl:operation name="${op}"><soap:operation soapAction="urn:edm:${op}" style="document"/><wsdl:input><soap:body use="literal"/></wsdl:input></wsdl:operation>`).join("")}</wsdl:binding></wsdl:definitions>`;
+${["Login","CheckCounter","Logout","GetInvoice"].map(op=>`<wsdl:operation name="${op}"><soap:operation soapAction="urn:edm:${op}" style="document"/><wsdl:input><soap:body use="literal"/></wsdl:input></wsdl:operation>`).join("")}</wsdl:binding></wsdl:definitions>`;
 
+const invoiceXml='<GetInvoiceResponse xmlns="http://tempuri.org/"><INVOICE UUID="4A7D2053-FBE3-4E06-821E-B816DA575E43" ID="TST2026000000001"><HEADER><SUPPLIER>A &amp; B</SUPPLIER><CUSTOMER>Test</CUSTOMER><ISSUE_DATE>2026-12-02</ISSUE_DATE><PAYABLE_AMOUNT currencyID="TRY">92.50</PAYABLE_AMOUNT></HEADER><CONTENT>private-content</CONTENT></INVOICE></GetInvoiceResponse>';
+test("EDM read-only invoice query validates dates and parses header without content",()=>{
+  assert.equal(invoiceSearch({direction:"IN",start:"2026-02-30",end:"2026-03-01",archive:false}),null);
+  assert.equal(invoiceSearch({direction:"SEND",start:"2026-12-01",end:"2026-12-02",archive:false}),null);
+  assert.equal(parseInvoiceHeaders(invoiceXml).rows[0].currency,"TRY");
+  assert.equal(parseInvoiceHeaders('<GetInvoiceResponse/>').rows.length,0);
+  assert.throws(()=>parseInvoiceHeaders(invoiceXml.replace('UUID="4A7D2053-FBE3-4E06-821E-B816DA575E43"','UUID="invalid"')));
+});
 test("EDM WSDL selects complete SOAP 1.1 actions only",()=>{
-  assert.deepEqual(readSoap11Actions(wsdl),{Login:"urn:edm:Login",CheckCounter:"urn:edm:CheckCounter",Logout:"urn:edm:Logout"});
+  assert.deepEqual(readSoap11Actions(wsdl),{Login:"urn:edm:Login",CheckCounter:"urn:edm:CheckCounter",Logout:"urn:edm:Logout",GetInvoice:"urn:edm:GetInvoice"});
   assert.equal(readSoap11Actions(wsdl.replace("urn:edm:Login","bad action")),null);
   assert.equal(readSoap11Actions("<html>Unavailable</html>"),null);
 });
@@ -53,12 +61,22 @@ test("EDM test-only route protects credentials, checks session and zero counter,
       calls.push("CheckCounter");
       return new Response('<CheckCounterResponse xmlns="http://tempuri.org/"><COUNTER_LEFT xmlns="">0</COUNTER_LEFT></CheckCounterResponse>');
     }
+    if(action==='"urn:edm:GetInvoice"'){
+      calls.push("GetInvoice");
+      assert.ok(body.includes("<READ_INCLUDED>true</READ_INCLUDED>"));
+      assert.ok(body.includes("<HEADER_ONLY xmlns=\"\">Y</HEADER_ONLY>"));
+      assert.ok(body.includes("<DIRECTION>IN</DIRECTION>"));
+      assert.ok(body.includes("<LIMIT>100</LIMIT>"));
+      assert.ok(!body.includes("MarkInvoice"));
+      return new Response(invoiceXml);
+    }
     assert.ok(action.endsWith('/Logout"') || action==='"urn:edm:Logout"');
     calls.push("Logout");
     return new Response('<LogoutResponse xmlns="http://tempuri.org/"><REQUEST_RETURN><RETURN_CODE>0</RETURN_CODE></REQUEST_RETURN></LogoutResponse>');
   });
   const start = async () => {
     const app = express();
+    app.use(express.json());
     registerEdmRoutes(app, (req, res, next) => {
       if (req.headers["x-test-admin"] !== "yes") { res.sendStatus(403); return; }
       next();
@@ -100,10 +118,22 @@ test("EDM test-only route protects credentials, checks session and zero counter,
     const network=await realFetch(base+"/api/admin/edm/test",{method:"POST",headers:authorized});
     const networkDetails=await network.json();
     assert.equal(network.status,502);assert.equal(networkDetails.code,"DNS");assert.equal(networkDetails.contractSource,"default");
+    base=await start();
+    metadataAvailable=true;rejectNetwork=false;
+    const search={direction:"IN",start:"2026-12-01",end:"2026-12-15",archive:false};
+    const options={method:"POST",headers:{...authorized,"Content-Type":"application/json"},body:JSON.stringify(search)};
+    assert.equal((await realFetch(base+"/api/admin/edm/invoices",{...options,headers:{"Content-Type":"application/json"}})).status,403);
+    assert.equal((await realFetch(base+"/api/admin/edm/invoices",{...options,body:JSON.stringify({...search,end:"2027-01-30"})})).status,400);
+    const invoices=await realFetch(base+"/api/admin/edm/invoices",options);
+    assert.equal(invoices.status,200);
+    const listed=await invoices.json();
+    assert.equal(listed.rows.length,1);assert.equal(listed.rows[0].supplier,"A & B");assert.equal(listed.rows[0].amount,"92.50");
+    assert.ok(!JSON.stringify(listed).includes("private-content"));
+    assert.deepEqual(calls.slice(-3),["Login","GetInvoice","Logout"]);
     delete process.env.EDM_TEST_PASSWORD;
     base=await start();
     assert.equal((await realFetch(base+"/api/admin/edm/test",{method:"POST",headers:authorized})).status,409);
-    assert.deepEqual(calls, ["Login","CheckCounter","Logout","Login","Login"]);
+    assert.deepEqual(calls, ["Login","CheckCounter","Logout","Login","Login","Login","GetInvoice","Logout"]);
   } finally {
     if (priorUser===undefined) delete process.env.EDM_TEST_USERNAME; else process.env.EDM_TEST_USERNAME=priorUser;
     if (priorPassword===undefined) delete process.env.EDM_TEST_PASSWORD; else process.env.EDM_TEST_PASSWORD=priorPassword;
