@@ -328,10 +328,11 @@ export default function B2BProductPage() {
                   <span className="rounded-md bg-red-50 px-2 py-1 text-xs font-extrabold text-red-700">KAMPANYALI FİYAT</span>
                 </div>
               )}
-              <div className={`mt-1 text-2xl font-black ${cannotOrder ? "text-slate-400" : hasCampaign ? "text-red-600" : "text-slate-950"}`}>
-                {loggedIn && product.price !== null && product.price !== undefined
-                  ? formatProductPrice(product.price)
-                  : "Fiyat için giriş yapın"}
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="b2b-product-price-row">
+                <div className={`text-2xl font-black ${cannotOrder ? "text-slate-400" : hasCampaign ? "text-red-600" : "text-slate-950"}`}>
+                  {loggedIn && product.price !== null && product.price !== undefined ? formatProductPrice(product.price) : "Fiyat için giriş yapın"}
+                </div>
+                {loggedIn && product.price !== null && product.price !== undefined && <span className="text-xs font-semibold leading-5 text-slate-700" data-testid="b2b-vat-inclusive-note">Fiyatlarımıza KDV dahildir</span>}
               </div>
               {loggedIn ? (
                 <div className="mt-1 text-xs text-slate-500">
