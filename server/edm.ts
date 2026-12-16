@@ -5,9 +5,9 @@ import { randomUUID } from "node:crypto";
 const mode=()=>process.env.EDM_MODE==="production"?"production" as const:"test" as const;
 const endpoint=(environment=mode())=>environment==="production"?"https://portal2.edmbilisim.com.tr/EFaturaEDM/EFaturaEDM.svc":"https://test.edmbilisim.com.tr/EFaturaEDM21ea/EFaturaEDM.svc";
 const requiredOperations = ["Login", "CheckCounter", "Logout"] as const;
-const operations = [...requiredOperations, "GetInvoice", "GetInvoiceStatus", "CheckUser", "GetTurmob", "SendInvoice"] as const;
+const operations = [...requiredOperations, "GetInvoice", "GetInvoiceStatus", "CheckUser", "GetTurmob", "LoadInvoice", "SendInvoice"] as const;
 type Operation = typeof operations[number];
-type Actions = Record<typeof requiredOperations[number], string> & {GetInvoice?: string;GetInvoiceStatus?:string;CheckUser?:string;GetTurmob?:string;SendInvoice?:string};
+type Actions = Record<typeof requiredOperations[number], string> & {GetInvoice?: string;GetInvoiceStatus?:string;LoadInvoice?:string;CheckUser?:string;GetTurmob?:string;SendInvoice?:string};
 type Contract = { actions: Actions; source: "wsdl" | "configured" | "default" };
 type Diagnostic = "TIMEOUT" | "DNS" | "TLS" | "NETWORK" | "HTTP_AUTH" | "HTTP_ERROR" | "SOAP_ACTION" | "SOAP_FAULT" | "SOAP_FORMAT" | "EDM_REJECTED" | "NO_SESSION" | "UNKNOWN";
 class EdmError extends Error {
@@ -53,7 +53,7 @@ export function readSoap11Actions(xml: string): Actions | null {
 function fallbackContract(environment=mode()): Contract {
   const configured = environment==="production"?process.env.EDM_PROD_SOAP_ACTION_PREFIX:process.env.EDM_TEST_SOAP_ACTION_PREFIX;
   const prefix = configured || "http://tempuri.org/EFaturaEDMPort/";
-  return { actions: {Login: prefix+"Login", CheckCounter: prefix+"CheckCounter", Logout: prefix+"Logout", GetInvoice: prefix+"GetInvoice",GetInvoiceStatus:prefix+"GetInvoiceStatus",CheckUser:prefix+"CheckUser",GetTurmob:prefix+"GetTurmob",SendInvoice:prefix+"SendInvoice"}, source: configured ? "configured" : "default" };
+  return { actions: {Login: prefix+"Login", CheckCounter: prefix+"CheckCounter", Logout: prefix+"Logout", GetInvoice: prefix+"GetInvoice",GetInvoiceStatus:prefix+"GetInvoiceStatus",LoadInvoice:prefix+"LoadInvoice",CheckUser:prefix+"CheckUser",GetTurmob:prefix+"GetTurmob",SendInvoice:prefix+"SendInvoice"}, source: configured ? "configured" : "default" };
 }
 async function resolveContract(environment=mode()): Promise<Contract> {
   const fallback = fallbackContract(environment);
@@ -214,7 +214,7 @@ export async function sendProductionB2BInvoice(input:ReturnType<typeof import(".
  let session:string|undefined,contract=fallbackContract("production"),operation:Operation="Login";
  try{
   contract=await resolveContract("production");
-  if(contract.source==="default")throw new EdmError("SOAP_ACTION","SendInvoice");
+  if(contract.source==="default"||!safeAction(contract.actions.LoadInvoice)||!safeAction(contract.actions.GetInvoice)||!safeAction(contract.actions.SendInvoice))throw new EdmError("SOAP_ACTION","LoadInvoice");
   session=value(await call(contract,"Login","0",'<USER_NAME xmlns="">'+escapeXml(username)+'</USER_NAME><PASSWORD xmlns="">'+escapeXml(password)+'</PASSWORD>',"production"),"SESSION_ID");
   if(!session||session==="0")throw new EdmError("NO_SESSION","Login");
   operation="CheckUser";
@@ -228,9 +228,24 @@ export async function sendProductionB2BInvoice(input:ReturnType<typeof import(".
   if(!archive&&!pk.length)throw new EdmB2BPreflightError("EDM aktif e-Fatura posta kutusu döndürmedi. VKN ve mükellefiyet bilgilerini kontrol edin; e-Arşiv uygunluğu ayrıca doğrulanmalı.");
   if(!archive&&!to)throw new EdmB2BPreflightError("Alıcının birden fazla aktif posta kutusu var. EDM tarafından dönen listeden alıcı posta kutusunu seçin.");
   if(!archive&&!pk.includes(to))throw new EdmB2BPreflightError("Seçilen posta kutusu artık aktif değil. Mükellef sorgusunu yenileyin.");
+  // Phase 1: load a draft without assigning a fiscal serial. The caller has
+  // already persisted the unique UUID; never retry a write after uncertainty.
+  const headerFields='<HEADER><SENDER>'+input.issuer.party.taxId+'</SENDER><RECEIVER>'+input.recipient.taxId+'</RECEIVER><FROM>'+escapeXml(input.issuer.alias)+'</FROM><TO>'+escapeXml(to)+'</TO><INTERNETSALES>'+archive+'</INTERNETSALES><EARCHIVE>'+archive+'</EARCHIVE>'+input.internetHeader+'</HEADER>';
+  operation="LoadInvoice";
+  const loaded=await call(contract,operation,session,'<INVOICE ID="ABC2009123456789" UUID="'+input.uuid+'" TRXID="0" xmlns="">'+headerFields+'<CONTENT>'+Buffer.from(input.xml,"utf8").toString("base64")+'</CONTENT></INVOICE><GENERATEINVOICEIDONLOAD xmlns="">false</GENERATEINVOICEIDONLOAD>',"production");
+  const loadRows=Array.from(loaded.matchAll(/<((?:[\w.-]+:)?)INVOICE\b([^>]*?)>([\s\S]*?)<\/\1INVOICE\s*>/g));
+  if(value(loaded,"RETURN_CODE")!=="0"||loadRows.length!==1||attr(loadRows[0][2],"UUID")?.toLowerCase()!==input.uuid.toLowerCase())throw new EdmError("SOAP_FORMAT",operation,undefined,undefined,"LOAD_UUID_NOT_CONFIRMED");
+  // Phase 2: read the exact draft back. Require identity and load status before SendInvoice.
+  operation="GetInvoice";
+  const direction=archive?"OUT-EARCHIVE":"OUT-EINVOICE";
+  const draftResponse=await call(contract,operation,session,'<INVOICE_SEARCH_KEY xmlns=""><LIMIT>1</LIMIT><UUID>'+input.uuid+'</UUID><READ_INCLUDED>true</READ_INCLUDED><DIRECTION>'+direction+'</DIRECTION><ISARCHIVED>false</ISARCHIVED></INVOICE_SEARCH_KEY><HEADER_ONLY xmlns="">Y</HEADER_ONLY><INVOICE_CONTENT_TYPE xmlns="">XML</INVOICE_CONTENT_TYPE>',"production");
+  const draftRows=Array.from(draftResponse.matchAll(/<((?:[\w.-]+:)?)INVOICE\b([^>]*?)>([\s\S]*?)<\/\1INVOICE\s*>/g));
+  if(draftRows.length!==1||attr(draftRows[0][2],"UUID")?.toLowerCase()!==input.uuid.toLowerCase())throw new EdmError("SOAP_FORMAT",operation,undefined,undefined,"LOADED_DRAFT_NOT_FOUND");
+  const draftHeader=draftRows[0][3].match(/<((?:[\w.-]+:)?)HEADER(?:\s[^>]*)?>([\s\S]*?)<\/\1HEADER\s*>/)?.[2]||"";
+  if(value(draftHeader,"STATUS")!=="LOAD - SUCCEED"||value(draftHeader,"SENDER")!==input.issuer.party.taxId||value(draftHeader,"RECEIVER")!==input.recipient.taxId||value(draftHeader,"PROFILEID")!==input.profile)throw new EdmError("SOAP_FORMAT",operation,undefined,undefined,"LOADED_DRAFT_NOT_VERIFIED");
+  // Phase 3: send the verified UUID with no UBL content, as required by EDM.
   operation="SendInvoice";
-  const fields='<INVOICE UUID="'+input.uuid+'" TRXID="0" xmlns=""><HEADER><SENDER>'+input.issuer.party.taxId+'</SENDER><RECEIVER>'+input.recipient.taxId+'</RECEIVER><FROM>'+escapeXml(input.issuer.alias)+'</FROM><TO>'+escapeXml(to)+'</TO><INTERNETSALES>'+archive+'</INTERNETSALES><EARCHIVE>'+archive+'</EARCHIVE>'+input.internetHeader+'</HEADER><CONTENT>'+Buffer.from(input.xml,"utf8").toString("base64")+'</CONTENT></INVOICE>';
-  const sent=await call(contract,"SendInvoice",session,fields,"production");
+  const sent=await call(contract,operation,session,'<INVOICE UUID="'+input.uuid+'" TRXID="0" xmlns="">'+headerFields+'</INVOICE>',"production");
   const rows=Array.from(sent.matchAll(/<((?:[\w.-]+:)?)INVOICE\b([^>]*?)>([\s\S]*?)<\/\1INVOICE\s*>/g));
   if(value(sent,"RETURN_CODE")!=="0"||rows.length!==1||attr(rows[0][2],"UUID")?.toLowerCase()!==input.uuid.toLowerCase())throw new EdmError("SOAP_FORMAT","SendInvoice");
   const number=attr(rows[0][2],"ID")||"";
@@ -239,7 +254,7 @@ export async function sendProductionB2BInvoice(input:ReturnType<typeof import(".
  }catch(e){
   if(e instanceof EdmB2BPreflightError&&operation!=="SendInvoice")throw e;
   const message=e instanceof EdmError?diagnostic(e,operation,contract.source).error:operation==="CheckUser"?"Alıcı mükellefiyeti veya posta kutusu seçilen senaryoyla eşleşmiyor.":diagnostic(e,operation,contract.source).error;
-  if(operation!=="SendInvoice")throw new EdmB2BPreflightError(message);
+  if(operation==="Login"||operation==="CheckUser")throw new EdmB2BPreflightError(message);
   throw new EdmB2BProviderError(message,e instanceof EdmError?e.code:"UNKNOWN",e instanceof EdmError?e.providerCode:undefined);
  }
  finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","production");}catch{}}}
