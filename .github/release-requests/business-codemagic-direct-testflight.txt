@@ -1,8 +1,8 @@
-request=business-niimbot-testflight-20261218-01
-source=bluetooth-discovery-print-ack-reprint-fix
+request=business-niimbot-testflight-20261218-02
+source=d110m-connected-peripheral-discovery-and-manual-name-recovery
 workflow=caliskan-business-ios-testflight
 bundle=com.caliskangroup.business
 profile=caliskan_business_appstore_2027
-requestedSource=1e690650cd8302c09a2763da5c1bb1d832999567
+requestedSource=b4e4f1a48b7137a0cfd4a5f3a63c102de430c8c8
 requireNiimbot=true
-minimumBuild=40
+minimumBuild=41
