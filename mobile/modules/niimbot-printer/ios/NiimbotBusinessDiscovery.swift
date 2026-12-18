@@ -10,7 +10,14 @@ final class NiimbotBusinessDiscovery: NSObject, CBCentralManagerDelegate {
   private var timeout: DispatchWorkItem?
   private var session = UUID()
   private var currentAttempt = 0
+  // Common NIIMBOT BLE service (community-documented, not guaranteed on every model).
+  // Use it in addition to names, never as a fabricated printer identity.
+  private static let printerService = CBUUID(string: "E7810A71-73AE-499D-8C15-FAA9AEF0C3F2")
   private var discovered: [String: [String: Any?]] = [:]
+  private var seenPeripherals = Set<UUID>()
+  private var namedPeripherals = Set<UUID>()
+  private var servicePeripherals = Set<UUID>()
+  private var systemConnected = Set<UUID>()
 
   func scan(completion: @escaping (Result<[[String: Any?]], Error>) -> Void) {
     DispatchQueue.main.async {
@@ -22,6 +29,10 @@ final class NiimbotBusinessDiscovery: NSObject, CBCentralManagerDelegate {
       self.completion = completion
       self.phase = .waitingForBluetooth
       self.discovered.removeAll()
+      self.seenPeripherals.removeAll()
+      self.namedPeripherals.removeAll()
+      self.servicePeripherals.removeAll()
+      self.systemConnected.removeAll()
       // Wait for CoreBluetooth authorization and poweredOn before invoking JCAPI.
       self.schedule(after: 20) { [weak self] in
         self?.finish(.failure(NiimbotNativeError.connectionFailed("Bluetooth hazır olmadı. İzni ve Bluetooth ayarını kontrol edip tekrar arayın.")))
@@ -37,6 +48,8 @@ final class NiimbotBusinessDiscovery: NSObject, CBCentralManagerDelegate {
     switch central.state {
     case .poweredOn:
       if phase == .waitingForBluetooth {
+        collectConnectedPrinters(central)
+        // JCAPI first, but retain a system-connected printer even when the SDK scan is empty.
         scanSDK(attempt: 1)
       }
     case .poweredOff:
@@ -62,15 +75,15 @@ final class NiimbotBusinessDiscovery: NSObject, CBCentralManagerDelegate {
     currentAttempt = attempt
     let currentSession = session
     schedule(after: 18) { [weak self] in
-      self?.finish(.failure(NiimbotNativeError.connectionFailed("NIIMBOT taraması zaman aşımına uğradı. Yazıcıyı kapatıp açın ve tekrar arayın.")))
+      self?.startFallback()
     }
     NiimbotPrintEngine.shared.scanPrinters { [weak self] result in
       DispatchQueue.main.async {
         guard let self, self.session == currentSession, self.phase == .sdk, self.currentAttempt == attempt else { return }
         self.timeout?.cancel()
         switch result {
-        case .failure(let error):
-          self.finish(.failure(error))
+        case .failure:
+          self.startFallback()
         case .success(let printers):
           if !printers.isEmpty {
             self.finish(.success(printers))
@@ -93,37 +106,71 @@ final class NiimbotBusinessDiscovery: NSObject, CBCentralManagerDelegate {
       return
     }
     phase = .fallback
-    manager.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
-    schedule(after: 8) { [weak self] in
+    collectConnectedPrinters(manager)
+    // Repeated advertising packets may expose the local name or service later.
+    // Keep the foreground scan bounded and deduplicate by real identifier.
+    manager.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+    schedule(after: 15) { [weak self] in
       guard let self else { return }
       let printers = self.discovered.values.sorted {
         (($0["name"] as? String) ?? "") < (($1["name"] as? String) ?? "")
       }
       if printers.isEmpty {
-        self.finish(.failure(NiimbotNativeError.connectionFailed("Bluetooth açık fakat NIIMBOT bulunamadı. NIIMBOT uygulamasını tamamen kapatın, yazıcıyı yeniden açın, iPhone'a yaklaştırın ve tekrar arayın.")))
+        let summary = "Tarama: \(self.seenPeripherals.count) BLE cihazı, \(self.namedPeripherals.count) isimli, \(self.servicePeripherals.count) NIIMBOT servis eşleşmesi, \(self.systemConnected.count) sisteme bağlı NIIMBOT."
+        self.finish(.failure(NiimbotNativeError.connectionFailed("Bluetooth açık fakat yazıcı bulunamadı. " + summary + " NIIMBOT uygulamasında bağlantıyı kesin, uygulamayı kapatıp yazıcıyı yeniden açın. Tam Bluetooth cihaz adını biliyorsanız elle bağlanmayı deneyin.")))
       } else {
         self.finish(.success(printers))
       }
     }
   }
 
-  func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
-                      advertisementData: [String: Any], rssi RSSI: NSNumber) {
-    guard central === manager, phase == .fallback else { return }
-    let names = [advertisementData[CBAdvertisementDataLocalNameKey] as? String, peripheral.name]
-      .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-    // Only advertise known label-printer names; other nearby devices are ignored.
-    guard let name = names.first(where: {
-      let value = $0.uppercased()
-      return value.hasPrefix("D110") || value.hasPrefix("NIIMBOT") || value.hasPrefix("D11")
-    }) else { return }
+  private func recognizedName(_ name: String) -> Bool {
+    let value = name.uppercased()
+    return value.contains("D110") || value.contains("NIIMBOT") || value.hasPrefix("D11")
+  }
+
+  private func collectConnectedPrinters(_ central: CBCentralManager) {
+    // Apple returns peripherals connected by this or another app. They may
+    // not be advertising, so an ordinary scan alone can miss them completely.
+    for peripheral in central.retrieveConnectedPeripherals(withServices: [Self.printerService]) {
+      systemConnected.insert(peripheral.identifier)
+      servicePeripherals.insert(peripheral.identifier)
+      remember(peripheral: peripheral, names: [peripheral.name], serviceMatched: true, rssi: nil, connected: true)
+    }
+  }
+
+  private func remember(peripheral: CBPeripheral, names: [String?], serviceMatched: Bool, rssi: Int?, connected: Bool) {
+    let names = names.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    if !names.isEmpty { namedPeripherals.insert(peripheral.identifier) }
+    // Prefer the real advertised model name. Service matching permits other
+    // actual names, but a nameless peripheral is not a valid JCAPI openPrinter argument.
+    guard let name = names.first(where: recognizedName) ?? (serviceMatched ? names.first : nil) else { return }
+    let alreadyConnected = discovered[name]?["systemConnected"] as? Bool ?? false
     discovered[name] = [
       "id": name,
       "name": name,
       "model": NiimbotNativeError.inferModel(from: name),
-      "rssi": RSSI.intValue == 127 ? nil : RSSI.intValue,
+      "rssi": rssi,
       "source": "bluetooth",
+      "systemConnected": connected || alreadyConnected,
     ]
+  }
+
+  func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
+                      advertisementData: [String: Any], rssi RSSI: NSNumber) {
+    guard central === manager, phase == .fallback else { return }
+    seenPeripherals.insert(peripheral.identifier)
+    let advertisedServices = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []
+    let overflowServices = (advertisementData[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID]) ?? []
+    let solicitedServices = (advertisementData[CBAdvertisementDataSolicitedServiceUUIDsKey] as? [CBUUID]) ?? []
+    let serviceData = (advertisementData[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data]) ?? [:]
+    let serviceMatched = (advertisedServices + overflowServices + solicitedServices + Array(serviceData.keys)).contains(Self.printerService)
+    if serviceMatched { servicePeripherals.insert(peripheral.identifier) }
+    remember(peripheral: peripheral,
+             names: [advertisementData[CBAdvertisementDataLocalNameKey] as? String, peripheral.name],
+             serviceMatched: serviceMatched || servicePeripherals.contains(peripheral.identifier),
+             rssi: RSSI.intValue == 127 ? nil : RSSI.intValue,
+             connected: systemConnected.contains(peripheral.identifier))
   }
 
   private func schedule(after seconds: TimeInterval, _ action: @escaping () -> Void) {
