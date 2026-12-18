@@ -44,5 +44,3 @@ function LookupForId({taxId,onApply,disabled}:{taxId:string;onApply?:(value:Turm
     {lookup.data&&<TurmobPreviewCard preview={lookup.data} onApply={onApply} disabled={disabled}/>}
   </div>;
 }
-
-

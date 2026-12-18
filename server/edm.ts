@@ -413,13 +413,26 @@ function turmobIdentity(node:TurmobNode,keys:Set<string>){
 export function parseTurmobPreview(xml:string,taxId:string){
   const response=turmobResponseNode(xml);
   const isIdentityField=(name:string)=>[turmobVkn,turmobTckn,turmobCombined].some(keys=>keys.has(turmobKey(name)));
-  let results=turmobDescendants(response,n=>turmobKey(n.name)==="sonuc");
-  if(!results.length)results=turmobDescendants(response,n=>["mukellef","getturmobresult"].includes(turmobKey(n.name))&&(n.children.some(c=>isIdentityField(c.name))||turmobDescendants(n,c=>isIdentityField(c.name)).length>0||turmobLeaf(n)&&!!n.text.trim()));
+  // EDM WSDL: Mukellef carries the taxpayer. Durum.sonuc is an xs:boolean.
+  const taxpayers=response.children.filter(n=>turmobKey(n.name)==="mukellef");
+  const statuses=taxpayers.flatMap(n=>n.children.filter(c=>turmobKey(c.name)==="durum"&&!turmobLeaf(c)));
+  const official=statuses.length>0||taxpayers.some(n=>n.children.some(c=>isIdentityField(c.name)));
+  const flags=statuses.flatMap(n=>n.children.filter(c=>turmobKey(c.name)==="sonuc").map(turmobText));
+  const statusOK=statuses.length===1&&flags.length===1&&["true","1"].includes(flags[0]);
+  const statusFailed=official&&statuses.length>0&&!statusOK;
+  let results=official?taxpayers:turmobDescendants(response,n=>turmobKey(n.name)==="sonuc");
+  if(!results.length)results=turmobDescendants(response,n=>turmobKey(n.name)==="getturmobresult"&&!turmobLeaf(n));
   const rows:TurmobNode[]=[];
   const resultSources:TurmobNode[]=[];
   let unreadable=false;
   const payloadKinds=new Set<string>();
   for(const result of results){
+    if(official){
+      payloadKinds.add("edm_mukellef");
+      resultSources.push(result);
+      rows.push(result);
+      continue;
+    }
     let source=result;
     if(turmobLeaf(result)){
       const raw=result.text.trim();
@@ -457,11 +470,12 @@ export function parseTurmobPreview(xml:string,taxId:string){
     const values=[...new Set([...outerValues,...innerValues])];
     return values.length===1?values[0]:"";
   };
-  const status={code:statusField("durumKodu"),description:statusField("durumKodAciklamasi"),state:statusField("durum")};
+  const status={code:statusField("durumKodu"),description:statusField("durumKodAciklamasi"),state:statuses.length?(statusOK?"Başarılı":flags.length===1&&["false","0"].includes(flags[0])?"Başarısız":"Belirsiz"):statusField("durum")};
+  const blocked=statusFailed||official&&taxpayers.length!==1;
   // Structural diagnostics only: no taxpayer field values or raw provider XML.
   const resultFields=[...new Set(resultSources.flatMap(r=>[r,...turmobDescendants(r,()=>true)].flatMap(n=>[n.name.split(":").pop()!,...Object.keys(n.attributes).filter(k=>!k.includes(":"))])))].filter(n=>/^[\p{L}_][\p{L}_-]{0,60}$/u.test(n)).slice(0,40);
-  const diagnostics={expectedField:expected,resultCount:rows.length,presentCount:identities.filter(id=>id.present).length,validLengthCount:identities.filter(id=>/^\d+$/.test(id.value)&&id.value.length===taxId.length).length,otherFieldCount:rows.filter(r=>turmobIdentity(r,other).present).length,matchCount:matches.length,resultFields,payloadKinds:[...payloadKinds],reason:unreadable?"unreadable_result":matches.length===1?"matched":matches.length>1?"multiple_matches":rows.length===0?"no_result":identities.some(id=>id.conflict)?"conflicting_identity":identities.every(id=>!id.present)?"missing_identity":identities.every(id=>!/^[0-9]+$/.test(id.value)||id.value.length!==taxId.length)?"invalid_identity_format":"different_identity"};
-  if(unreadable||matches.length!==1)return {identityMatched:false,status,diagnostics,record:null};
+  const diagnostics={expectedField:expected,resultCount:rows.length,presentCount:identities.filter(id=>id.present).length,validLengthCount:identities.filter(id=>/^\d+$/.test(id.value)&&id.value.length===taxId.length).length,otherFieldCount:rows.filter(r=>turmobIdentity(r,other).present).length,matchCount:matches.length,resultFields,payloadKinds:[...payloadKinds],reason:blocked?"provider_status":unreadable?"unreadable_result":matches.length===1?"matched":matches.length>1?"multiple_matches":rows.length===0?"no_result":identities.some(id=>id.conflict)?"conflicting_identity":identities.every(id=>!id.present)?"missing_identity":identities.every(id=>!/^[0-9]+$/.test(id.value)||id.value.length!==taxId.length)?"invalid_identity_format":"different_identity"};
+  if(blocked||unreadable||matches.length!==1)return {identityMatched:false,status,diagnostics,record:null};
   const r=matches[0];
   const field=(n:TurmobNode,...names:string[])=>turmobField(n,...names);
   // Use only address leaves; container and item names can differ only by case.
@@ -518,8 +532,8 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
     for(const [id,result] of liveTurmobResults)if(now>=result.expires)liveTurmobResults.delete(id);
     const cached=liveTurmobResults.get(taxId);
     if(cached)return res.status(cached.httpStatus).json({...cached.payload,cached:true});
-    if(busy||now-lastAttempt<5000||liveCooldown.has(taxId))return res.status(429).json({error:"Sorgu devam ediyor veya bu numara son 5 dakika içinde sorgulandı. Tekrar kontör harcamamak için mevcut sonucu kullanın."});
-    busy=true;lastAttempt=now;liveCooldown.set(taxId,now);
+    if(busy||now-lastTurmobAttempt<5000||liveCooldown.has(taxId))return res.status(429).json({error:"Sorgu devam ediyor veya bu numara son 5 dakika içinde sorgulandı. Tekrar kontör harcamamak için mevcut sonucu kullanın."});
+    busy=true;lastAttempt=lastTurmobAttempt=now;liveCooldown.set(taxId,now);
     let session:string|undefined,contract=fallbackContract("production"),operation:Operation="Login";
     try{
       contract=await resolveContract("production");
@@ -675,5 +689,3 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
     }
   });
 }
-
-
