@@ -14,7 +14,7 @@ import {
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import { apiFetch } from "../lib/api";
-import { printBusinessBarcode, savedBusinessPrinter, scanBusinessPrinters, type BusinessPrinter } from "../lib/niimbot";
+import { manualBusinessPrinter, printBusinessBarcode, savedBusinessPrinter, scanBusinessPrinters, type BusinessPrinter } from "../lib/niimbot";
 import { C } from "../ui/theme";
 import type { B2BProduct } from "../types";
 import { BackHeader, SectionTitle } from "./common";
@@ -71,6 +71,8 @@ export function ProductAddScreen({
   const [printerMessage, setPrinterMessage] = useState("");
   const [printerDone, setPrinterDone] = useState(false);
   const [printers, setPrinters] = useState<BusinessPrinter[]>([]);
+  const [showManualName, setShowManualName] = useState(false);
+  const [manualName, setManualName] = useState("");
   const [loadingProduct, setLoadingProduct] = useState(Boolean(productId));
   const [loadError, setLoadError] = useState("");
   const [variants, setVariants] = useState<unknown[]>([]);
@@ -221,7 +223,8 @@ export function ProductAddScreen({
       setPrinterDone(true);
       setPrinterMessage("Yazıcı baskı işlemini onayladı. Etiketi kontrol edin.");
     } catch (error) {
-      setPrinterMessage((error instanceof Error ? error.message : "Yazdırılamadı") + " Ürün kaydedildi. Yeniden yazdırmadan önce etiketi kontrol edin.");
+      const detail = (error instanceof Error ? error.message : "Yazdırılamadı").replace(/\s*\(at NiimbotPrinter\/[^)]*\)/g, "").replace(/^CONNECTION_FAILED:\s*/, "");
+      setPrinterMessage(detail + " Barkod kayıtlı; tekrar denemeden önce etiketi kontrol edin.");
     } finally {
       printing.current = false;
       setPrinterBusy(false);
@@ -236,8 +239,21 @@ export function ProductAddScreen({
     void printAssignedBarcode(persistedBarcode);
   }
 
+  function connectManualName() {
+    if (!savedBarcode || printerBusy) return;
+    try {
+      const selected = manualBusinessPrinter(manualName);
+      setShowManualName(false);
+      void printAssignedBarcode(savedBarcode, selected);
+    } catch (error) {
+      setPrinterMessage(error instanceof Error ? error.message : "Geçersiz cihaz adı");
+    }
+  }
+
   function closePrintModal() {
     if (printerBusy) return;
+    setShowManualName(false);
+    setManualName("");
     if (reprintOnly) {
       setSavedBarcode(null);
       setReprintOnly(false);
@@ -509,7 +525,7 @@ export function ProductAddScreen({
 
       <Modal visible={savedBarcode !== null} transparent animationType="fade" onRequestClose={closePrintModal}>
         <View style={s.printOverlay}>
-          <View style={s.printCard}>
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: "90%" }} contentContainerStyle={s.printCard}>
             <Text style={s.label}>{reprintOnly ? "Kayıtlı barkod" : "Barkod ürüne kaydedildi"}</Text>
             <Text style={s.printCode}>{savedBarcode}</Text>
             <Text style={s.assignHint}>{printerMessage}</Text>
@@ -517,14 +533,20 @@ export function ProductAddScreen({
             {!printerBusy && !printerDone ? (
               <>
                 <ScrollView style={{ maxHeight: 180 }}>
-                  {printers.map(printer => <TouchableOpacity key={printer.id} style={s.assignButton} onPress={() => { if (savedBarcode) void printAssignedBarcode(savedBarcode, printer); }}><Text style={s.assignText}>{printer.name}</Text>{printer.source === "bluetooth" ? <Text style={s.assignHint}>Bluetooth ile bulundu</Text> : null}</TouchableOpacity>)}
+                  {printers.map(printer => <TouchableOpacity key={printer.id} style={s.assignButton} onPress={() => { if (savedBarcode) void printAssignedBarcode(savedBarcode, printer); }}><Text style={s.assignText}>{printer.name}</Text>{printer.source === "bluetooth" ? <Text style={s.assignHint}>{printer.systemConnected ? "iPhone sistemine bağlı; seçerek Business bağlantısını kurun" : "Bluetooth ile bulundu"}</Text> : null}</TouchableOpacity>)}
                 </ScrollView>
                 <TouchableOpacity style={s.assignButton} onPress={() => { if (savedBarcode) void printAssignedBarcode(savedBarcode); }}><Text style={s.assignText}>Tekrar yazdır</Text></TouchableOpacity>
                 <TouchableOpacity style={s.assignButton} onPress={() => { if (savedBarcode) void printAssignedBarcode(savedBarcode, undefined, true); }}><Text style={s.assignText}>Yazıcı ara / değiştir</Text></TouchableOpacity>
+                <TouchableOpacity style={s.assignButton} onPress={() => setShowManualName(value => !value)}><Text style={s.assignText}>{showManualName ? "Elle bağlantıyı gizle" : "Cihaz adıyla bağlan"}</Text></TouchableOpacity>
+                {showManualName ? <>
+                  <Text style={s.assignHint}>NIIMBOT uygulamasındaki tam Bluetooth adını girin (D110_M ile başlayan ad).</Text>
+                  <TextInput style={s.manualPrinterInput} value={manualName} onChangeText={setManualName} placeholder="D110_M..." placeholderTextColor="#64748b" autoCapitalize="none" autoCorrect={false} maxLength={80} onSubmitEditing={connectManualName} />
+                  <TouchableOpacity style={s.assignButton} onPress={connectManualName}><Text style={s.assignText}>Bağlan ve yazdır</Text></TouchableOpacity>
+                </> : null}
               </>
             ) : null}
             <TouchableOpacity disabled={printerBusy} style={[s.assignButton, printerBusy && s.disabled]} onPress={closePrintModal}><Text style={s.assignText}>{printerDone ? "Tamam" : "Yazdırmadan kapat"}</Text></TouchableOpacity>
-          </View>
+          </ScrollView>
         </View>
       </Modal>
 
@@ -658,6 +680,7 @@ const s = StyleSheet.create({
   assignHint: { fontSize: 12, lineHeight: 18, color: C.muted, marginVertical: 5 },
   printOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", padding: 20 },
   printCard: { backgroundColor: "#FFFFFF", padding: 20, borderRadius: 16 },
+  manualPrinterInput: { color: "#071019", backgroundColor: "#F8FAFC", borderColor: "#CBD5E1", borderWidth: 1, padding: 12, borderRadius: 10, marginBottom: 10 },
   printCode: { fontSize: 26, fontWeight: "700", color: "#071019", letterSpacing: 2, marginVertical: 12 },
   barcodeRow: { flexDirection: "row", gap: 8, marginBottom: 14 },
   barcodeInput: { flex: 1 },
