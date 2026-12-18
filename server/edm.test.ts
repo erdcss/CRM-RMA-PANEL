@@ -7,7 +7,7 @@ import {cariBillingAddress,cariShippingAddress,resolveEdmCariRecipient,backfillB
 import {draftSchema,orderDraftSource,netUnitFromGross,paid,paidOrderSql,registerOfficialDraftRoutes} from "./edm-official-drafts";
 import express from "express";
 import type { AddressInfo } from "node:net";
-import { registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders, documentQuery, parseInvoiceDocument, turmobResponseFields, parseTurmobPreview } from "./edm";
+import { readOutgoingInvoice, registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders, documentQuery, parseInvoiceDocument, turmobResponseFields, parseTurmobPreview } from "./edm";
 
 const wsdl = `<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:soap12="http://schemas.xmlsoap.org/wsdl/soap12/" xmlns:tns="http://tempuri.org/">
 <wsdl:binding name="SOAP12" type="tns:EFaturaEDMPort"><soap12:binding transport="http://schemas.xmlsoap.org/soap/http"/><wsdl:operation name="Login"><soap12:operation soapAction="urn:wrong:Login"/></wsdl:operation></wsdl:binding>
@@ -447,4 +447,25 @@ test("Turmob supports namespaced and differently cased identity fields without m
   assert.equal(parseTurmobPreview(wrap("<row><VKN_TCKN>1234567890</VKN_TCKN><UNVAN>Test</UNVAN></row>"),"1234567890").identityMatched,true);
   assert.equal(parseTurmobPreview(wrap("<![CDATA[<row><VKN>1234567890</VKN><UNVAN>Inner XML</UNVAN></row>]]>"),"1234567890").record?.name,"Inner XML");
   assert.throws(()=>parseTurmobPreview(wrap("<row><VKN>1234567890</row>"),"1234567890"));
+});
+
+test("Outgoing lookup stays on the same UUID and stops on malformed or unrelated documents",async()=>{
+  const uuid="4a7d2053-fbe3-4e06-821e-b816da575e43";
+  const calls:string[]=[];
+  const read=async(fields:string)=>{
+    calls.push(fields);
+    assert.ok(fields.includes("<UUID>"+uuid+"</UUID>"));
+    return calls.length===4?'<GetInvoiceResponse><INVOICE UUID="'+uuid.toUpperCase()+'"></INVOICE></GetInvoiceResponse>':"<GetInvoiceResponse/>";
+  };
+  const found=await readOutgoingInvoice(read,uuid,"OUT-EARCHIVE",true,"XML",false,true);
+  assert.equal(found.scope,"OUT");
+  assert.equal(found.archived,false);
+  assert.equal(calls.length,4);
+  assert.equal(new Set(calls).size,4);
+  for(const doc of ['<INVOICE UUID="other"></INVOICE>','<INVOICE UUID="bad"/>']){
+    let n=0;
+    await assert.rejects(readOutgoingInvoice(async()=>{n++;return doc;},uuid,"OUT-EINVOICE",false,"XML",false,true));
+    assert.equal(n,1);
+  }
+  await assert.rejects(readOutgoingInvoice(async()=>"<GetInvoiceResponse/>",uuid,"OUT-EARCHIVE",false,"XML",false,true),{documentReason:"DOCUMENT_EMPTY"});
 });
