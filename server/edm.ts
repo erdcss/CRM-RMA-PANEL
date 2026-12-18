@@ -207,7 +207,7 @@ function contentKind(bytes:Buffer){
 export class EdmB2BPreflightError extends Error {}
 // Only sanitized provider diagnostics, never the SOAP payload or credentials.
 export class EdmB2BProviderError extends Error {
- constructor(message:string,readonly code:Diagnostic,readonly providerCode?:string,readonly reason?:string){super(message);}
+ constructor(message:string,readonly code:Diagnostic,readonly providerCode?:string,readonly reason?:string,readonly operation?:Operation){super(message);}
 }
 type OutgoingDirection="OUT"|"OUT-EINVOICE"|"OUT-EARCHIVE";
 export async function readOutgoingInvoice(
@@ -313,7 +313,7 @@ export async function fetchProductionEdmDocument(uuid:string,archive:boolean,for
     const bytes=parseInvoiceDocument(result,uuid,format);
     if(!/^[A-Z0-9]{16}$/i.test(number)||!status||!receiver||!sender||!profile)throw new EdmError("SOAP_FORMAT","GetInvoice",undefined,undefined,"HEADER_MISSING_"+[!number||! /^[A-Z0-9]{16}$/i.test(number)?"ID":"",!status?"STATUS":"",!receiver?"RECEIVER":"",!sender?"SENDER":"",!profile?"PROFILEID":""].filter(Boolean).join("_"));
     return {uuid:uuid.toLowerCase(),number,status,receiver,sender,profile,bytes,archived,scope};
-  }catch(e){const safe=diagnostic(e,operation,contract.source);throw new EdmB2BProviderError(safe.error,safe.code,e instanceof EdmError?e.providerCode:undefined,e instanceof EdmError?e.documentReason:undefined);}
+  }catch(e){const safe=diagnostic(e,operation,contract.source);throw new EdmB2BProviderError(safe.error,safe.code,e instanceof EdmError?e.providerCode:undefined,e instanceof EdmError?e.documentReason:undefined,operation);}
   finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","production");}catch{}}}
 }
 // GetInvoiceStatus is read-only and accepts the immutable UUID.
@@ -334,7 +334,7 @@ export async function fetchProductionEdmStatus(uuid:string){
     const status=decodeXml(value(rows[0][3],"STATUS")||"");
     if(!status||status.length>100||!/^[A-Z0-9 _-]+$/i.test(status))throw new EdmError("SOAP_FORMAT",operation,undefined,undefined,"STATUS_MISSING");
     return {number:/^[A-Z0-9]{16}$/i.test(number)?number:"",status};
-  }catch(e){const safe=diagnostic(e,operation,contract.source);throw new EdmB2BProviderError(safe.error,safe.code,e instanceof EdmError?e.providerCode:undefined,e instanceof EdmError?e.documentReason:undefined);}
+  }catch(e){const safe=diagnostic(e,operation,contract.source);throw new EdmB2BProviderError(safe.error,safe.code,e instanceof EdmError?e.providerCode:undefined,e instanceof EdmError?e.documentReason:undefined,operation);}
   finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","production");}catch{}}}
 }
 export function parseInvoiceDocument(xml:string,uuid:string,format:DocumentFormat){

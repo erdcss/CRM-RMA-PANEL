@@ -12,13 +12,13 @@ const money=(n:number)=>(n/100).toLocaleString("tr-TR",{style:"currency",currenc
 const field="w-full rounded-md border bg-background p-2 text-sm";
 async function request<T>(path:string,body?:unknown):Promise<T>{
   const r=await fetch(path,{credentials:"same-origin",cache:"no-store",...(body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})});
-  const data=await r.json();if(!r.ok)throw Error(data.error||"İşlem tamamlanamadı.");return data;
+  const data=await r.json();if(!r.ok)throw Object.assign(Error(data.error||"İşlem tamamlanamadı."),{canReview:data.canReview===true});return data;
 }
 const base="/api/admin/edm/b2b-orders";
 type MailboxResult={taxId:string;mode:string;registered:boolean;mailboxes:{title:string;alias:string}[]};
 const mailboxKey=(taxId:string)=>["edm-active-mailboxes",taxId];
 const getMailboxes=(taxId:string)=>request<MailboxResult>("/api/admin/edm/check-user",{taxId,expectedMode:"production"});
-function DirectSendForm({detail,onSaved}:{detail:Detail;onSaved:()=>void}){
+function DirectSendForm({detail,onSaved,recoveryUuid}:{detail:Detail;onSaved:()=>void;recoveryUuid?:string}){
   const qc=useQueryClient();
   const readiness=useQuery({queryKey:["edm-b2b-send-status"],queryFn:()=>request<{enabled:boolean;issuerConfigured:boolean;mode:string}>("/api/admin/edm/b2b-send-status"),retry:false});
   const [pdfPending,setPdfPending]=useState(false);
@@ -35,7 +35,7 @@ function DirectSendForm({detail,onSaved}:{detail:Detail;onSaved:()=>void}){
   const archive=profile==="EARSIVFATURA";
   const resolvedAlias=aliases.length===1?aliases[0].alias:alias;
   const mailboxReady=!!mailboxes.data&&(archive?mailboxes.data.registered===false&&aliases.length===0:["TEMELFATURA","TICARIFATURA"].includes(profile)&&aliases.some(m=>m.alias===resolvedAlias));
-  const send=useMutation({mutationFn:()=>request<{submitted:boolean;uuid:string;number:string}>(base+"/"+encodeURIComponent(detail.id)+"/send",{confirmed:true,buyerFirstName:first,buyerLastName:last,receiverAlias:resolvedAlias,profile,...(archive?{internet:{paymentDate,shippingDate,carrierName,carrierTaxId}}:{})}),onSuccess:async result=>{setPdfPending(true);setPdfError("");try{await request(base+"/"+encodeURIComponent(detail.id)+"/official-link",{uuid:result.uuid,archive:false,confirmed:true});onSaved();}catch{setPdfError("EDM gönderimi kabul edildi. PDF henüz doğrulanamadı; tekrar fatura kesmeyin.");}finally{setPdfPending(false);void qc.invalidateQueries({queryKey:["edm-b2b-order",detail.id]});void qc.invalidateQueries({queryKey:["edm-b2b-invoices"]});}},onError:()=>{void qc.invalidateQueries({queryKey:["edm-b2b-order",detail.id]});void qc.invalidateQueries({queryKey:["edm-b2b-invoices"]});}});
+  const send=useMutation({mutationFn:()=>request<{submitted:boolean;uuid:string;number:string}>(base+"/"+encodeURIComponent(detail.id)+"/send",{confirmed:true,...(recoveryUuid?{recovery:{uuid:recoveryUuid,portalChecked:true,orderNumber:detail.orderNumber}}:{}),buyerFirstName:first,buyerLastName:last,receiverAlias:resolvedAlias,profile,...(archive?{internet:{paymentDate,shippingDate,carrierName,carrierTaxId}}:{})}),onSuccess:async result=>{setPdfPending(true);setPdfError("");try{await request(base+"/"+encodeURIComponent(detail.id)+"/official-link",{uuid:result.uuid,archive:false,confirmed:true});onSaved();}catch{setPdfError("EDM gönderimi kabul edildi. PDF henüz doğrulanamadı; tekrar fatura kesmeyin.");}finally{setPdfPending(false);void qc.invalidateQueries({queryKey:["edm-b2b-order",detail.id]});void qc.invalidateQueries({queryKey:["edm-b2b-invoices"]});}},onError:()=>{void qc.invalidateQueries({queryKey:["edm-b2b-order",detail.id]});void qc.invalidateQueries({queryKey:["edm-b2b-invoices"]});}});
   const allowed=readiness.data?.enabled&&mailboxReady&&!detail.submission&&!detail.reasons.length&&(!person||!!first.trim()&&!!last.trim())&&(!archive||!!paymentDate&&!!shippingDate&&!!carrierName.trim()&&/^\d{10}$/.test(carrierTaxId));
   const fieldInput=(label:string,value:string,set:(v:string)=>void,type="text")=><label className="block text-xs font-medium">{label}<input type={type} className={field} disabled={send.isPending||!!detail.submission} value={value} onChange={e=>{set(e.target.value);}}/></label>;
   return <section className="space-y-3 rounded-xl border bg-card p-4">
@@ -53,7 +53,7 @@ function DirectSendForm({detail,onSaved}:{detail:Detail;onSaved:()=>void}){
     {!archive&&aliases.length>1&&<label className="block text-xs font-medium">Alıcının aktif posta kutusu<select className={field} disabled={send.isPending||!!detail.submission} value={alias} onChange={e=>setAlias(e.target.value)}><option value="">Posta kutusu seçin</option>{aliases.map(m=><option key={m.alias} value={m.alias}>{m.alias}</option>)}</select></label>}
     {!archive&&aliases.length===1&&<p className="text-xs text-muted-foreground">Alıcı posta kutusu otomatik doğrulandı.</p>}
     {archive&&<div className="grid gap-2 sm:grid-cols-2"><p className="sm:col-span-2 text-xs text-muted-foreground">Tarih alanları otomatik dolduruldu. Kayıtlı kart ödeme tarihi varsa kullanılır; diğer tarihler bugün olarak önerilir. Gerçek ödeme ve gönderim tarihleri farklıysa düzeltin. Taşıyıcının resmi unvanını ve VKN'sini kontrol edin.</p>{fieldInput("Ödeme tarihi",paymentDate,setPaymentDate,"date")}{fieldInput("Gönderim tarihi",shippingDate,setShippingDate,"date")}{fieldInput("Taşıyıcı firma unvanı",carrierName,setCarrierName)}{fieldInput("Taşıyıcı VKN",carrierTaxId,setCarrierTaxId)}</div>}
-    <Button type="button" disabled={!allowed||send.isPending||pdfPending} onClick={()=>send.mutate()}>{send.isPending?"EDM'ye gönderiliyor…":pdfPending?"Resmi PDF alınıyor…":"Faturayı oluştur ve gönder"}</Button>
+    <Button type="button" disabled={!allowed||send.isPending||pdfPending} onClick={()=>{if(!recoveryUuid||window.confirm("Bu işlem resmi fatura düzenleyip EDM’ye gönderecek. EDM’de bu siparişe ait fatura veya taslak bulunmadığını kontrol ettiniz mi? Aynı ETTN ile devam edilsin mi?"))send.mutate();}}>{send.isPending?"EDM'ye gönderiliyor…":pdfPending?"Resmi PDF alınıyor…":"Faturayı oluştur ve gönder"}</Button>
     <p className="text-xs text-muted-foreground">Bu işlem gerçek resmi fatura oluşturur. Gönderim tekrar edilmez.</p>
     </>}
     {pdfError&&<p role="status" className="text-sm text-amber-700">{pdfError}</p>}
@@ -64,6 +64,7 @@ function OfficialLinkForm({detail,onSaved}:{detail:Detail;onSaved:()=>void}){
   const [uuid,setUuid]=useState(detail.submission?.uuid||"");
   const [archive,setArchive]=useState(false);
   const [confirmed,setConfirmed]=useState(false);
+  const [review,setReview]=useState(false);
   const link=useMutation({mutationFn:()=>request<{linked:boolean;number:string}>(base+"/"+encodeURIComponent(detail.id)+"/official-link",{uuid:uuid.trim(),archive,confirmed}),onSuccess:onSaved});
   return <section className="space-y-3 rounded-xl border bg-card p-4">
     <h3 className="font-bold text-sm">04 · Resmi EDM belgesi ve PDF</h3>
@@ -71,8 +72,15 @@ function OfficialLinkForm({detail,onSaved}:{detail:Detail;onSaved:()=>void}){
     <label className="block text-xs font-medium">Resmi belge ETTN<input className={field} value={uuid} maxLength={36} disabled={link.isPending||!!detail.submission} onChange={e=>{setUuid(e.target.value);setConfirmed(false);}} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"/></label>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={archive} disabled={link.isPending} onChange={e=>{setArchive(e.target.checked);setConfirmed(false);}}/> Önce EDM arşivinde ara (her iki alan da kontrol edilir)</label>
     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={link.isPending} onChange={e=>setConfirmed(e.target.checked)}/> Bu siparişe ait resmi EDM belgesini bağlamayı onaylıyorum.</label>
-    <Button type="button" disabled={!confirmed||link.isPending||! /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(uuid.trim())} onClick={()=>link.mutate()}>{link.isPending?"EDM belgesi doğrulanıyor…":detail.submission?"EDM durumunu kontrol et ve PDF al":"Resmi faturayı bağla ve PDF kaydet"}</Button>
+    <Button type="button" disabled={!confirmed||link.isPending||! /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(uuid.trim())} onClick={()=>{setReview(false);link.mutate();}}>{link.isPending?"EDM belgesi doğrulanıyor…":detail.submission?"EDM durumunu kontrol et ve PDF al":"Resmi faturayı bağla ve PDF kaydet"}</Button>
     {link.isError&&<p role="alert" className="text-sm text-destructive">{link.error.message}</p>}
+    {detail.submission?.state==="unknown"&&link.isError&&("canReview" in link.error)&&link.error.canReview===true&&
+      <div className="space-y-3 rounded-lg border border-amber-400 p-3 text-sm">
+        <strong>Eski gönderimi kontrol et · {detail.orderNumber}</strong>
+        <p>EDM portalında giden faturaları, e-Arşiv belgelerini ve taslakları kontrol edin. Kayıt varsa veya emin değilseniz devam etmeyin.</p>
+        <label className="flex items-start gap-2"><input type="checkbox" checked={review} onChange={e=>setReview(e.target.checked)}/>EDM portalını kontrol ettim. Bu sipariş için belge veya taslak yok. Aynı ETTN ile gönderim formunu aç.</label>
+        {review&&<DirectSendForm detail={{...detail,submission:null}} recoveryUuid={detail.submission.uuid} onSaved={onSaved}/>}
+      </div>}
   </section>;
 }
 function DraftForm({detail,configured,onSaved}:{detail:Detail;configured:boolean;onSaved:()=>void}){
