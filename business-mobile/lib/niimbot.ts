@@ -2,10 +2,11 @@ import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import * as SecureStore from "expo-secure-store";
 
-export type BusinessPrinter = { id: string; name: string; model?: string; rssi?: number };
+export type BusinessPrinter = { id: string; name: string; model?: string; rssi?: number; source?: "bluetooth" };
 type NativePrinter = {
   isIntegrationAvailable(): Promise<boolean>;
   scanPrinters(): Promise<BusinessPrinter[]>;
+  scanBusinessPrinters?(): Promise<BusinessPrinter[]>;
   connectPrinter(id: string): Promise<void>;
   getConnectionStatus(): Promise<{ connected: boolean; printer?: BusinessPrinter }>;
   printBarcodeLabel(options: { value: string; widthMm: number; heightMm: number; copies: number; mode: "product" }): Promise<void>;
@@ -32,7 +33,7 @@ export async function savedBusinessPrinter(): Promise<BusinessPrinter | null> {
 
 export async function scanBusinessPrinters(): Promise<BusinessPrinter[]> {
   const native = await nativePrinter();
-  return native.scanPrinters();
+  return native.scanBusinessPrinters ? native.scanBusinessPrinters() : native.scanPrinters();
 }
 
 export async function printBusinessBarcode(value: string, printer?: BusinessPrinter): Promise<void> {
@@ -43,7 +44,12 @@ export async function printBusinessBarcode(value: string, printer?: BusinessPrin
   const selected = saved ?? (status.connected ? status.printer : undefined);
   if (!selected) throw new Error("Önce NIIMBOT yazıcınızı seçin.");
   if (!status.connected || status.printer?.id !== selected.id) {
-    await native.connectPrinter(selected.id);
+    try {
+      await native.connectPrinter(selected.id);
+    } catch (error) {
+      if (selected.source === "bluetooth") throw new Error("Yazıcı Bluetooth üzerinden bulundu fakat NIIMBOT bağlantısı kurulamadı. NIIMBOT uygulamasını kapatıp yazıcıyı yeniden açın ve tekrar arayın.");
+      throw error;
+    }
   }
   await SecureStore.setItemAsync(PRINTER_KEY, JSON.stringify(selected));
   await native.printBarcodeLabel({ value, widthMm: 40, heightMm: 12, copies: 1, mode: "product" });
