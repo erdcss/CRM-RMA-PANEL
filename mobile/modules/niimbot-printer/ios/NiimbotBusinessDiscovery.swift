@@ -9,6 +9,7 @@ final class NiimbotBusinessDiscovery: NSObject, CBCentralManagerDelegate {
   private var completion: ((Result<[[String: Any?]], Error>) -> Void)?
   private var timeout: DispatchWorkItem?
   private var session = UUID()
+  private var currentAttempt = 0
   private var discovered: [String: [String: Any?]] = [:]
 
   func scan(completion: @escaping (Result<[[String: Any?]], Error>) -> Void) {
@@ -58,13 +59,14 @@ final class NiimbotBusinessDiscovery: NSObject, CBCentralManagerDelegate {
       return
     }
     phase = .sdk
+    currentAttempt = attempt
     let currentSession = session
     schedule(after: 18) { [weak self] in
       self?.finish(.failure(NiimbotNativeError.connectionFailed("NIIMBOT taraması zaman aşımına uğradı. Yazıcıyı kapatıp açın ve tekrar arayın.")))
     }
     NiimbotPrintEngine.shared.scanPrinters { [weak self] result in
       DispatchQueue.main.async {
-        guard let self, self.session == currentSession, self.phase == .sdk else { return }
+        guard let self, self.session == currentSession, self.phase == .sdk, self.currentAttempt == attempt else { return }
         self.timeout?.cancel()
         switch result {
         case .failure(let error):
@@ -136,7 +138,7 @@ final class NiimbotBusinessDiscovery: NSObject, CBCentralManagerDelegate {
     phase = .idle
     timeout?.cancel()
     timeout = nil
-    manager?.stopScan()
+    if manager?.isScanning == true { manager?.stopScan() }
     manager?.delegate = nil
     manager = nil
     discovered.removeAll()
