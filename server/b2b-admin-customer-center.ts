@@ -1,3 +1,4 @@
+import {createHash,randomUUID} from "node:crypto";
 import {ensureMarketingSchema} from "./b2b-whatsapp-marketing";
 import type {Express,RequestHandler,Request} from "express";
 import {storage} from "./storage";
@@ -24,7 +25,56 @@ function fail(res:any,error:unknown){
 }
 const noStore=(res:any)=>res.setHeader("Cache-Control","private, no-store");
 
-export function registerB2BAdminCustomerCenter(app:Express,requireAdmin:RequestHandler, sessionUserId:(req:Request)=>number|undefined) {
+export function registerB2BAdminCustomerCenter(app:Express,requireAdmin:RequestHandler, sessionUserId:(req:Request)=>number|undefined,
+  sendMail:(message:{to:string;subject:string;text:string;html:string})=>Promise<void>,mailReady:()=>boolean) {
+  let remindersReady=false;
+  app.post("/api/admin/b2b-customers/:id/password-reminder",requireAdmin,async(req,res)=>{
+    noStore(res);
+    const id=validId(req.params.id);
+    if(!id||req.body?.confirmed!==true)return res.status(400).json({error:"Gönderim onayı gerekli."});
+    if(!pool||!mailReady())return res.status(503).json({error:"Veritabanı veya e-posta servisi hazır değil."});
+    try{
+      const u=await storage.getUser(id);
+      const to=u?.email?.trim()||"";
+      if(!u||!eligible(u)||u.applicationStatus!=="approved"||u.isActive!==1||u.mustChangePassword!==1||
+        !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to)||to!==req.body.email){
+        return res.json({status:"skipped"});
+      }
+      if(!remindersReady){
+        await pool.query(`CREATE TABLE IF NOT EXISTS b2b_password_reminders (
+          mailbox_hash text PRIMARY KEY, claimed_at timestamptz NOT NULL, claim_id text NOT NULL
+        )`);
+        remindersReady=true;
+      }
+      const key=createHash("sha256").update(to.toLowerCase()).digest("hex");
+      const claim=randomUUID();
+      // Recheck at reservation time. Concurrent admins share a single rolling cooldown.
+      const reserved=await pool.query(`INSERT INTO b2b_password_reminders(mailbox_hash,claimed_at,claim_id)
+        SELECT $1,now(),$2 FROM users WHERE id=$3 AND email=$4 AND role='b2b_customer'
+          AND application_status='approved' AND is_active=1 AND must_change_password=1
+        ON CONFLICT(mailbox_hash) DO UPDATE SET claimed_at=now(),claim_id=excluded.claim_id
+          WHERE b2b_password_reminders.claimed_at <= now()-interval '24 hours'
+        RETURNING claim_id`,[key,claim,id,u.email]);
+      if(!reserved.rowCount)return res.json({status:"skipped"});
+      const intro="Çalışkan B2B hesabınız onaylandı. İlk şifrenizi oluşturmak için daha önce e-posta ile gönderdiğimiz tek kullanımlık şifreyle giriş yapın.";
+      const help="Şifrenizi bulamıyorsanız giriş ekranında “Şifremi Unuttum” seçeneğini kullanabilirsiniz.";
+      const url="https://b2b.ecalisgan.com/uye-girisi";
+      try{
+        await sendMail({to,subject:"Çalışkan B2B hesabınız için ilk şifrenizi oluşturun",
+          text:["Merhaba,",intro,url,help,"Çalışkan B2B"].join("\n\n"),
+          html:`<div style="font:16px/1.6 Arial,sans-serif;color:#172033"><p>Merhaba,</p><p>${intro}</p>
+            <a href="${url}" style="display:inline-block;background:#1d4ed8;color:white;padding:10px 18px;border-radius:8px">Çalışkan B2B’ye giriş yap</a>
+            <p>${help}</p><p>Çalışkan B2B</p></div>`});
+      }catch{
+        await pool.query("DELETE FROM b2b_password_reminders WHERE mailbox_hash=$1 AND claim_id=$2",[key,claim]);
+        return res.json({status:"failed"});
+      }
+      return res.json({status:"sent"});
+    }catch{
+      return res.status(500).json({error:"Hatırlatma işlemi tamamlanamadı."});
+    }
+  });
+
   app.patch("/api/admin/b2b-customer-center/:id/phone",requireAdmin,async(req,res)=>{
     noStore(res);
     const id=validId(req.params.id),actor=Number(sessionUserId(req)||0);

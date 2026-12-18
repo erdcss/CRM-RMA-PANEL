@@ -53,6 +53,47 @@ export default function AdminB2BCustomers(){
       u.companyName,u.firstName,u.lastName,u.email,u.taxNumber,u.companyCategory
     ].some(x=>String(x||"").toLocaleLowerCase("tr-TR").includes(q))):filtered;
   },[data,rejected,query,quickFilter,showingRejected]);
+  const [sending,setSending]=useState(false);
+  const [report,setReport]=useState("");
+  const recipients=useMemo(()=>{
+    const seen=new Set<string>();
+    return list.flatMap(u=>{
+      const email=u.email?.trim()||"";
+      if(!u.mustChangePassword||!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)||seen.has(email.toLowerCase()))return [];
+      seen.add(email.toLowerCase());
+      return [{id:u.id,email}];
+    });
+  },[list]);
+  async function sendReminders(){
+    if(sending||quickFilter!=="pending-password"||!recipients.length)return;
+    if(!window.confirm(`Listede görünen ${list.length} hesaptan ${recipients.length} farklı adrese ayrı ayrı şifre hatırlatma e-postası gönderilsin mi?\n\nŞifreler değişmeyecek. Son 24 saatte hatırlatma gönderilen adresler atlanacak. Gönderim bitene kadar bu sayfada kalın.`))return;
+    setSending(true);
+    let sent=0,failed=0,skipped=list.length-recipients.length,processed=0;
+    const summary=()=>`Gönderilen ${sent} · Atlanan ${skipped} · Başarısız ${failed}`;
+    try{
+      for(const recipient of recipients){
+        setReport(`Gönderiliyor (${processed+1}/${recipients.length}) · ${summary()} · Sayfayı açık tutun.`);
+        const response=await fetch("/api/admin/b2b-customers/"+recipient.id+"/password-reminder",{
+          method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({confirmed:true,email:recipient.email})
+        });
+        if(!response.ok)throw Error();
+        const result=await response.json();
+        if(result.status==="sent")sent++;
+        else if(result.status==="skipped")skipped++;
+        else if(result.status==="failed")failed++;
+        else throw Error();
+        processed++;
+        if(processed<recipients.length)await new Promise(resolve=>setTimeout(resolve,600));
+      }
+      setReport("Gönderim tamamlandı. "+summary());
+    }catch{
+      setReport(`Gönderim durdu. ${summary()} · Sonucu alınamayan veya bekleyen ${recipients.length-processed}. Oturumu ve e-posta ayarlarını kontrol edin.`);
+    }finally{
+      setSending(false);
+      void refetch();
+    }
+  }
   const verified=data.filter(u=>u.taxVerified).length;
   const pendingPassword=data.filter(u=>u.mustChangePassword).length;
   const passwordSet=data.filter(u=>u.mustChangePassword===false).length;
@@ -109,12 +150,17 @@ export default function AdminB2BCustomers(){
               <button type="button" className="rounded px-1.5 py-1 text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 onClick={()=>setQuickFilter("all")}>Filtreyi temizle</button>
             </div>:null}</div>
+          {quickFilter==="pending-password"&&<Button type="button" onClick={sendReminders}
+            className="w-full sm:ml-auto sm:w-auto" disabled={sending||isLoading||isError||!recipients.length}>
+            <Mail className="mr-2 h-4 w-4"/>{sending?"Gönderiliyor…":`Toplu mail gönder (${recipients.length})`}
+          </Button>}
           <div className="relative w-full sm:w-80">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"/>
             <Input value={query} onChange={e=>setQuery(e.target.value)}
               className="pl-10" placeholder="Firma, yetkili, e-posta veya VKN ara…" aria-label="Müşteri ara"/>
           </div>
         </div>
+        {report&&<div role="status" className="border-b bg-muted/40 px-4 py-3 text-sm">{report}</div>}
         {(showingRejected?applicationsLoading:isLoading)?<div className="p-8 text-sm text-muted-foreground">{showingRejected?"Reddedilen hesaplar":"Müşteriler"} yükleniyor…</div>
           :(showingRejected?applicationsError:isError)?<div className="p-8 text-sm text-destructive">{showingRejected?"Reddedilen hesaplar":"Müşteriler"} yüklenemedi. Yenile ile yeniden deneyin.</div>
           :list.length===0?<div className="p-10 text-center">

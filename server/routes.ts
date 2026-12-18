@@ -3054,7 +3054,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  registerB2BAdminCustomerCenter(app, requireAdmin, sessionUserId);
+  registerB2BAdminCustomerCenter(app, requireAdmin, sessionUserId, dispatchB2BMail, () => b2bMailProvider() !== "none");
   registerB2BCustomerInsights(app, requireB2B, requireAdmin);
 
   app.get("/api/admin/b2b-applications", requireAdmin, async (_req, res) => {
