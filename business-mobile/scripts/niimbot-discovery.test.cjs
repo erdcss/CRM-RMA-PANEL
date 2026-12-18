@@ -24,13 +24,15 @@ function loadBridge() {
   const script = stripTypeScriptTypes(src, { mode: "transform" });
   const context = vm.createContext({
     Platform: { OS: "ios" },
+    setTimeout,
+    clearTimeout,
     requireOptionalNativeModule: () => native,
     SecureStore: {
       getItemAsync: async () => stored,
       setItemAsync: async (_key, value) => { stored = value; },
     },
   });
-  const bridge = vm.runInContext(script + "\n({scanBusinessPrinters, printBusinessBarcode, savedBusinessPrinter})", context);
+  const bridge = vm.runInContext(script + "\n({scanBusinessPrinters, printBusinessBarcode, savedBusinessPrinter, manualBusinessPrinter})", context);
   return { bridge, native, printer, calls, job: () => options };
 }
 
@@ -60,8 +62,21 @@ test("connection failures and missing acknowledgement do not report success", as
   const { bridge, native, printer } = loadBridge();
   await assert.rejects(() => bridge.printBusinessBarcode("123", printer), /9 haneli/);
   native.connectPrinter = async () => { throw Error("SDK connection failed"); };
-  await assert.rejects(() => bridge.printBusinessBarcode("123456789", printer), /Bluetooth üzerinden bulundu/);
+  await assert.rejects(() => bridge.printBusinessBarcode("123456789", printer), /NIIMBOT yazıcı bağlantısı kurulamadı/);
   native.connectPrinter = async () => {};
   native.printBarcodeLabel = async () => { throw Error("Missing acknowledgement"); };
   await assert.rejects(() => bridge.printBusinessBarcode("123456789", printer), /Missing acknowledgement/);
+});
+
+
+test("manual printer name is explicit and does not alter the barcode or invent a discovered device", async () => {
+  const { bridge, calls, job } = loadBridge();
+  const printer = bridge.manualBusinessPrinter(" D110_M-H822021655 ");
+  assert.equal(printer.id, "D110_M-H822021655");
+  assert.equal(printer.source, "manual");
+  assert.throws(() => bridge.manualBusinessPrinter("Other device"), /tam D110_M Bluetooth/);
+  await bridge.printBusinessBarcode("223643048", printer);
+  assert.deepEqual(calls, ["connect:D110_M-H822021655"]);
+  assert.equal(job().value, "223643048");
+  assert.equal(job().requiresConfirmedCompletion, true);
 });
