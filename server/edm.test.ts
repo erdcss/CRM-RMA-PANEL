@@ -375,8 +375,11 @@ test("UBL sale uses a stable ETTN, exact VAT and discount and requires internet 
   assert.ok(result.xml.includes("A &amp; B"));
   assert.ok(result.xml.includes("<cbc:ID>ABC2009123456789</cbc:ID>"));
   assert.ok(result.xml.includes("<cbc:UUID>"+input.uuid+"</cbc:UUID>"));
-  assert.ok(result.internetHeader.includes("<odemeSekli>EFT/HAVALE</odemeSekli>"));
-  assert.ok(result.internetHeader.includes("<vkn>1234567892</vkn>"));
+  assert.ok(result.internetHeader.startsWith('<INTERNETSALESDETAILS xmlns:edm="http://tempuri.org/"><edm:webAdresi>https://b2b.ecalisgan.com</edm:webAdresi>'));
+  assert.ok(result.internetHeader.includes("<edm:odemeSekli>EFT/HAVALE</edm:odemeSekli>"));
+  assert.ok(result.internetHeader.includes("<edm:odemeTarihi>2026-12-08</edm:odemeTarihi>"));
+  assert.ok(result.internetHeader.includes("<edm:gonderimTarihi>2026-12-16</edm:gonderimTarihi>"));
+  assert.ok(result.internetHeader.includes("<edm:vkn>1234567892</edm:vkn>"));
   const efatura=buildB2BInvoiceUbl({...input,profile:"TEMELFATURA"});
   assert.equal(efatura.internetHeader,"");
   assert.throws(()=>buildB2BInvoiceUbl({...input,profile:"TEMELFATURA",recipient:{...party,taxId:"12345678901"}}));

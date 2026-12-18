@@ -82,6 +82,11 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
   let linksReady:Promise<unknown>|undefined;
   const ensureLinks=()=>linksReady??=(ensure().then(()=>pool.query("CREATE TABLE IF NOT EXISTS edm_b2b_official_links (order_id TEXT PRIMARY KEY, draft_id UUID UNIQUE NOT NULL, uuid UUID UNIQUE NOT NULL, invoice_number TEXT NOT NULL, archive BOOLEAN NOT NULL, pdf BYTEA NOT NULL, linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW());")).catch(e=>{linksReady=undefined;throw e;}));
   let attemptsReady:Promise<unknown>|undefined;
+  // A specific LoadInvoice rejection occurred before SendInvoice. Still require
+  // operator confirmation and fresh status + document checks with the same UUID.
+  const reviewSql=(alias:""|"a."="")=>`(${alias}state='unknown' AND ${alias}invoice_number IS NULL AND (
+    (${alias}provider_status IS NULL AND ${alias}created_at < now()-interval '24 hours')
+    OR ${alias}provider_status LIKE '%(SOAP_FAULT / LoadInvoice / wsdl / HTTP 500 / EDM 11062)'))`;
   const ensureAttempts=()=>attemptsReady??=(ensureLinks().then(()=>pool.query("CREATE TABLE IF NOT EXISTS edm_b2b_send_attempts (order_id TEXT PRIMARY KEY, draft_id UUID UNIQUE NOT NULL, uuid UUID UNIQUE NOT NULL, state TEXT NOT NULL, invoice_number TEXT, provider_status TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());")).catch(e=>{attemptsReady=undefined;throw e;}));
   // Persist the immutable ETTN before any call. No automatic resend, even on timeout.
   let linking=false,sending=false;
@@ -187,17 +192,18 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     if(!orderIdPattern.test(id)||!input.success||!issuer)return res.status(400).json({error:"Belge ve gönderim bilgilerini kontrol edin."});
     if(sending||linking)return res.status(429).json({error:"Başka bir belge işlemi devam ediyor."});
     const recovery=input.data.recovery;
+    let previousStatus:string|null=null;
     sending=true;
     let prepared:ReturnType<typeof buildB2BInvoiceUbl>|undefined;
     let attemptId:string|undefined;
     try{
       await ensureAttempts();
       if(recovery){
-        const original=(await pool.query(`SELECT a.uuid,d.payload->>'profile' AS profile FROM edm_b2b_send_attempts a
+        const original=(await pool.query(`SELECT a.uuid,a.provider_status,d.payload->>'profile' AS profile FROM edm_b2b_send_attempts a
           JOIN edm_official_drafts d ON d.id=a.draft_id
-          WHERE a.order_id=$1 AND a.uuid=$2 AND a.state='unknown' AND a.invoice_number IS NULL AND a.provider_status IS NULL
-          AND a.created_at < now()-interval '24 hours'`,[id,recovery.uuid])).rows[0];
+          WHERE a.order_id=$1 AND a.uuid=$2 AND ${reviewSql("a.")}`,[id,recovery.uuid])).rows[0];
         if(!original||original.profile!==input.data.profile)return res.status(409).json({error:"Bu kayıt için kurtarma koşulları sağlanmadı."});
+        previousStatus=original.provider_status;
         if(!await missingAtEdm(recovery.uuid,original.profile))return res.status(409).json({error:"EDM kontrolü kesinleşmedi veya bir belge bulundu. Gönderim engellendi."});
       }
       const db=await pool.connect();
@@ -220,8 +226,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
         try{prepared=buildB2BInvoiceUbl({uuid,date,time,orderDate,orderNumber:row.order_number,issuer,recipient:{...p.recipient,firstName:input.data.buyerFirstName||undefined,lastName:input.data.buyerLastName||undefined},profile:selectedProfile,totals,paymentMethod:row.payment_method,internet:input.data.internet});}
         catch{await db.query("ROLLBACK");return res.status(422).json({error:"UBL hazırlığı tamamlanamadı. Satıcı, alıcı, tarih, ödeme ve taşıyıcı bilgilerini kontrol edin."});}
         const inserted=recovery?await db.query(`UPDATE edm_b2b_send_attempts SET state='attempting',provider_status='MANUAL_RECOVERY'
-          WHERE order_id=$1 AND draft_id=$2 AND uuid=$3 AND state='unknown' AND invoice_number IS NULL AND provider_status IS NULL
-          AND created_at < now()-interval '24 hours' RETURNING uuid`,[id,row.draft_id,uuid]):await db.query("INSERT INTO edm_b2b_send_attempts(order_id,draft_id,uuid,state) VALUES($1,$2,$3,'attempting') ON CONFLICT DO NOTHING RETURNING uuid",[id,row.draft_id,uuid]);
+          WHERE order_id=$1 AND draft_id=$2 AND uuid=$3 AND ${reviewSql()} RETURNING uuid`,[id,row.draft_id,uuid]):await db.query("INSERT INTO edm_b2b_send_attempts(order_id,draft_id,uuid,state) VALUES($1,$2,$3,'attempting') ON CONFLICT DO NOTHING RETURNING uuid",[id,row.draft_id,uuid]);
         if(!inserted.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Gönderim zaten başlatılmış."});}
         if(selectedProfile!==p.profile)await db.query("UPDATE edm_official_drafts SET payload=jsonb_set(payload,'{profile}',$2::jsonb) WHERE id=$1",[row.draft_id,JSON.stringify(selectedProfile)]);
         await db.query("COMMIT");attemptId=uuid;
@@ -232,7 +237,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
       return res.status(202).json({submitted:true,uuid:result.uuid,number:result.number,status:result.status,final:false});
     }catch(error){
       if(recovery&&attemptId&&error instanceof EdmB2BPreflightError){
-        await pool.query("UPDATE edm_b2b_send_attempts SET state='unknown',provider_status=NULL WHERE uuid=$1 AND state='attempting' AND provider_status='MANUAL_RECOVERY'",[attemptId]).catch(()=>{});
+        await pool.query("UPDATE edm_b2b_send_attempts SET state='unknown',provider_status=$2 WHERE uuid=$1 AND state='attempting' AND provider_status='MANUAL_RECOVERY'",[attemptId,previousStatus]).catch(()=>{});
         return res.status(422).json({error:error.message});
       }
       if(attemptId&&error instanceof EdmB2BPreflightError){
@@ -251,7 +256,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     linking=true;
     try{
       await ensureAttempts();
-      const attempt=(await pool.query("SELECT uuid::text,(state='unknown' AND invoice_number IS NULL AND provider_status IS NULL AND created_at < now()-interval '24 hours') AS legacy FROM edm_b2b_send_attempts WHERE order_id=$1",[id])).rows[0];
+      const attempt=(await pool.query(`SELECT uuid::text,${reviewSql()} AS legacy FROM edm_b2b_send_attempts WHERE order_id=$1`,[id])).rows[0];
       if(attempt&&attempt.uuid.toLowerCase()!==uuid.toLowerCase())return res.status(409).json({error:"Bu sipariş için kayıtlı gönderim ETTN kullanın."});
       const row=(await pool.query("SELECT o.id::text,o.order_number,o.status,o.payment_status,o.total_amount,d.id AS draft_id,d.payload,d.total_minor "+sourceSql+draftJoin+" WHERE o.id::text=$1 AND d.id IS NOT NULL AND "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")",[id])).rows[0];
       if(!row)return res.status(409).json({error:"Ödenmiş ve taslağı olan, başka faturası bulunmayan sipariş gerekli."});

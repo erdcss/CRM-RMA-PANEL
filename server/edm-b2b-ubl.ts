@@ -52,7 +52,14 @@ export function buildB2BInvoiceUbl(input:{uuid:string;date:string;time:string;or
    const web="https://b2b.ecalisgan.com";
    internetNote=tag("Note","Bu satış internet üzerinden yapılmıştır.")+tag("Note","Web: "+web+" | Ödeme: "+payment+" / "+internet.paymentDate+" | Gönderim: "+internet.shippingDate+" | Taşıyıcı: "+internet.carrierName+" / "+internet.carrierTaxId);
    internetReferences=agg("AdditionalDocumentReference",tag("ID","ELEKTRONIK")+tag("IssueDate",date)+tag("DocumentTypeCode","SendingType")+tag("DocumentType","ELEKTRONIK"));
-   internetHeader="<INTERNETSALESDETAILS><webAdresi>"+web+"</webAdresi><odemeSekli>"+payment+"</odemeSekli><odemeTarihi>"+internet.paymentDate+"T00:00:00</odemeTarihi><gonderiBilgileri><gonderimTarihi>"+internet.shippingDate+"T00:00:00</gonderimTarihi><gonderiTasiyan><tuzelKisi><vkn>"+internet.carrierTaxId+"</vkn><unvan>"+esc(internet.carrierName)+"</unvan></tuzelKisi></gonderiTasiyan></gonderiBilgileri></INTERNETSALESDETAILS>";
+   // The WSDL leaves INTERNETSALESDETAILS unqualified but qualifies its descendants.
+   internetHeader='<INTERNETSALESDETAILS xmlns:edm="http://tempuri.org/">'+
+     '<edm:webAdresi>'+esc(web)+'</edm:webAdresi><edm:odemeSekli>'+payment+'</edm:odemeSekli>'+
+     '<edm:odemeTarihi>'+internet.paymentDate+'</edm:odemeTarihi>'+
+     '<edm:gonderiBilgileri><edm:gonderimTarihi>'+internet.shippingDate+'</edm:gonderimTarihi>'+
+     '<edm:gonderiTasiyan><edm:tuzelKisi><edm:vkn>'+internet.carrierTaxId+'</edm:vkn>'+
+     '<edm:unvan>'+esc(internet.carrierName)+'</edm:unvan></edm:tuzelKisi></edm:gonderiTasiyan>'+
+     '</edm:gonderiBilgileri></INTERNETSALESDETAILS>';
  }
  const signature=agg("Signature",'<cbc:ID schemeID="'+(issuer.party.taxId.length===10?"VKN":"TCKN")+'">'+issuer.party.taxId+"</cbc:ID>"+agg("SignatoryParty",identification(issuer.party)+agg("PartyName",tag("Name",issuer.party.name))+address(issuer.party))+agg("DigitalSignatureAttachment",agg("ExternalReference",tag("URI","#Signature_"+uuid))));
  // EDM performs signing and assigns the actual serial; no fake signature or official number is produced locally.

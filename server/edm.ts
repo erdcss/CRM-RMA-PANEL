@@ -139,7 +139,7 @@ function diagnostic(error: unknown, operation: Operation, source: Contract["sour
   if(e.status!==undefined)parts.push("HTTP "+e.status);
   if(e.providerCode!==undefined)parts.push("EDM "+e.providerCode);
   if(e.documentReason)parts.push(e.documentReason);
-  const explanations:Record<string,string>={"11014":"EDM tarih aralığı veya belge kimliği kriterini kabul etmedi.","11015":"EDM belge yönünü kabul etmedi.","11011":"EDM kullanıcı yetkilerini alamadı.","11012":"EDM kullanıcı yetkisi bulunamadı.","11041":"EDM başlangıç tarihini alamadı.","11042":"EDM bitiş tarihini alamadı."};
+  const explanations:Record<string,string>={"11062":"EDM internet satışındaki mağaza adresini okuyamadı.","11014":"EDM tarih aralığı veya belge kimliği kriterini kabul etmedi.","11015":"EDM belge yönünü kabul etmedi.","11011":"EDM kullanıcı yetkilerini alamadı.","11012":"EDM kullanıcı yetkisi bulunamadı.","11041":"EDM başlangıç tarihini alamadı.","11042":"EDM bitiş tarihini alamadı."};
   return {error: (e.providerCode&&explanations[e.providerCode]||messages[e.code])+" ("+parts.join(" / ")+")",code:e.code,operation:e.operation,contractSource:source};
 }
 const invoiceLimit=100;
