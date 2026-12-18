@@ -39,6 +39,7 @@ typedef void (^NiimbotStringCallback)(NSString * _Nullable value);
            completion:(NiimbotBoolCallback)completion;
 + (void)getPrintingCountInfo:(NiimbotDictionaryCallback)completion;
 + (void)endPrint:(NiimbotBoolCallback)completion;
++ (void)cancelJob:(NiimbotBoolCallback)completion;
 + (void)getPrintingErrorInfo:(NiimbotStringCallback)completion;
 + (nullable NSError *)configureImageProcessingAtPath:(NSString *)fontFamilyPath;
 
