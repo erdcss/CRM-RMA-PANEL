@@ -1,8 +1,8 @@
-request=business-niimbot-testflight-20261216-04
-source=apple-validation-fix-90683
+request=business-niimbot-testflight-20261218-01
+source=bluetooth-discovery-print-ack-reprint-fix
 workflow=caliskan-business-ios-testflight
 bundle=com.caliskangroup.business
 profile=caliskan_business_appstore_2027
-requestedSource=18bd27eaac074792f30c4b7800ba27e11ef18ea1
+requestedSource=1e690650cd8302c09a2763da5c1bb1d832999567
 requireNiimbot=true
-minimumBuild=39
+minimumBuild=40
