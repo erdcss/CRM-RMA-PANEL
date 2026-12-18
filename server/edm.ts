@@ -1,5 +1,7 @@
 import type { Express, RequestHandler } from "express";
 import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
 
 // Explicit production opt-in, separate credentials; never fall back to the shared test account.
 const mode=()=>process.env.EDM_MODE==="production"?"production" as const:"test" as const;
@@ -111,7 +113,7 @@ async function call(contract: Contract, op: Operation, session: string, fields =
   if (response.status===415 || (/Fault\b/i.test(result) && /ActionNotSupported|ContractFilter|SOAPAction|action.{0,80}not supported/i.test(result))) throw new EdmError("SOAP_ACTION",op,response.status,providerCode);
   if (/<(?:[\w.-]+:)?Fault\b/i.test(result)) throw new EdmError("SOAP_FAULT",op,response.status,providerCode);
   if (!response.ok) throw new EdmError("HTTP_ERROR",op,response.status,providerCode);
-  if (!new RegExp("<(?:[\\w.-]+:)?" + op + "Response(?:\\s|/?>)").test(result)) throw new EdmError("SOAP_FORMAT",op,response.status);
+  if (!new RegExp("<(?:[\\w.-]+:)?" + op + "Response(?:\\s|/?>)").test(result)) throw new EdmError("SOAP_FORMAT",op,response.status,undefined,op==="GetTurmob"?"TURMOB_RESPONSE_WRAPPER":undefined);
   const code = value(result, "RETURN_CODE");
   if (code !== undefined && code !== "0") throw new EdmError("EDM_REJECTED",op,response.status,providerCode);
   return result;
@@ -336,49 +338,62 @@ export function parseInvoiceDocument(xml:string,uuid:string,format:DocumentForma
   return bytes;
 }
 // Expose only structural field names, never actual taxpayer values or raw SOAP.
-export function turmobResponseFields(xml:string){
-  if(xml.length>1000000||/<!DOCTYPE|<!ENTITY/i.test(xml))throw new EdmError("SOAP_FORMAT","GetTurmob");
-  const response=xml.match(/<((?:[\w.-]+:)?)GetTurmobResponse(?:\s[^>]*)?>([\s\S]*?)<\/\1GetTurmobResponse\s*>/);
-  if(!response)throw new EdmError("SOAP_FORMAT","GetTurmob");
-  const fields=new Set<string>();
-  for(const m of response[2].matchAll(/<(?:[\w.-]+:)?([A-Za-z_][A-Za-z0-9_.-]{0,80})(?:\s[^<>]*)?\/?>/g)){
-    if(!/^(?:SESSION_ID|REQUEST_HEADER|RESPONSE_HEADER|RETURN_CODE|CLIENT_TXN_ID)$/i.test(m[1]))fields.add(m[1]);
-    if(fields.size>200)throw new EdmError("SOAP_FORMAT","GetTurmob");
-  }
-  return [...fields];
-}
-// Parse the result tree instead of matching XML with case-sensitive regular
-// expressions. Only a uniquely matched returned identity may release data.
-type TurmobNode={name:string;children:TurmobNode[];text:string};
+// Use a standard SAX parser, with bounded size/depth and no DTD or external
+// entities. Keep raw provider data in request memory only.
+type TurmobNode={name:string;children:TurmobNode[];text:string;attributes:Record<string,string>};
+type TurmobSax={onopentag?:(tag:{name:string;attributes:Record<string,string>})=>void;onclosetag?:()=>void;ontext?:(value:string)=>void;oncdata?:(value:string)=>void;onerror?:(error:Error)=>void;ondoctype?:()=>void;write:(xml:string)=>TurmobSax;close:()=>TurmobSax};
 const turmobKey=(name:string)=>name.split(":").pop()!.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/ı/g,"i").replace(/[-_]/g,"");
-const turmobVkn=new Set(["vkn","vergino","vergikimlikno","vergikimliknumarasi"]);
-const turmobTckn=new Set(["tckn","tcno","tckimlikno","tckimliknumarasi"]);
-const turmobCombined=new Set(["vkntckn","tcknvkn","vkntcknno","vergiveyatckimlikno"]);
+const turmobVkn=new Set(["vkn","vergino","verginumarasi","vergikimlikno","vergikimliknumarasi"]);
+const turmobTckn=new Set(["tckn","tcno","tcnumarasi","tckimlikno","tckimliknumarasi"]);
+const turmobCombined=new Set(["vkntckn","tcknvkn","vkntcknno","vergiveyatckimlikno","vergitcno","vkntc"]);
+const turmobNode=(name:string):TurmobNode=>({name,children:[],text:"",attributes:{}});
+function turmobFormat(reason:string):EdmError{return new EdmError("SOAP_FORMAT","GetTurmob",undefined,undefined,reason);}
 function turmobTree(xml:string):TurmobNode{
-  if(xml.length>1000000||/<!DOCTYPE|<!ENTITY/i.test(xml))throw new EdmError("SOAP_FORMAT","GetTurmob");
-  const root:TurmobNode={name:"",children:[],text:""};
-  const stack:TurmobNode[]=[root];let offset=0,count=0;
-  const tokens=/<\!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<\/(\s*[A-Za-z_][\w.:-]*)\s*>|<([A-Za-z_][\w.:-]*)(?:\s+(?:[^<>"']|"[^"]*"|'[^']*')*)?\s*(\/?)>|([^<]+)/gy;
-  while(offset<xml.length){
-    tokens.lastIndex=offset;
-    const match=tokens.exec(xml);
-    if(!match)throw new EdmError("SOAP_FORMAT","GetTurmob");
-    offset=tokens.lastIndex;
-    const node=stack[stack.length-1];
-    if(match[1]!==undefined)node.text+=match[1];
-    else if(match[2]){
-      if(stack.length===1||node.name!==match[2].trim())throw new EdmError("SOAP_FORMAT","GetTurmob");
-      stack.pop();
-    }else if(match[3]){
-      const child:TurmobNode={name:match[3],children:[],text:""};
-      node.children.push(child);
-      // Attribute matching may include the slash; inspect the complete token.
-      if(!match[0].endsWith("/>"))stack.push(child);
-      if(++count>8000||stack.length>50)throw new EdmError("SOAP_FORMAT","GetTurmob");
-    }else if(match[5]!==undefined)node.text+=decodeXml(match[5],1000000);
-  }
-  if(stack.length!==1)throw new EdmError("SOAP_FORMAT","GetTurmob");
+  if(xml.length>1000000)throw turmobFormat("TURMOB_XML_SIZE");
+  if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw turmobFormat("TURMOB_XML_DTD");
+  const root=turmobNode("");
+  const stack=[root];let count=0;
+  // The existing production mock check imports transformed code from a data URL.
+  const requireSax=createRequire(import.meta.url.startsWith("data:")?resolve(process.cwd(),"package.json"):import.meta.url);
+  const {parser}=requireSax("sax") as {parser:(strict:boolean,options:Record<string,boolean>)=>TurmobSax};
+  const p=parser(true,{xmlns:false,strictEntities:true,trim:false,normalize:false});
+  p.onopentag=tag=>{
+    if(++count>8000||stack.length>50)throw turmobFormat("TURMOB_XML_LIMIT");
+    const child=turmobNode(tag.name);
+    child.attributes=tag.attributes;
+    stack[stack.length-1].children.push(child);stack.push(child);
+  };
+  p.onclosetag=()=>{if(stack.length<=1)throw turmobFormat("TURMOB_XML_INVALID");stack.pop();};
+  p.ontext=p.oncdata=text=>{stack[stack.length-1].text+=text;};
+  p.ondoctype=()=>{throw turmobFormat("TURMOB_XML_DTD");};
+  p.onerror=()=>{throw turmobFormat("TURMOB_XML_INVALID");};
+  try{p.write(xml).close();}catch(e){if(e instanceof EdmError)throw e;throw turmobFormat("TURMOB_XML_INVALID");}
+  if(stack.length!==1||root.children.length!==1)throw turmobFormat("TURMOB_XML_INVALID");
   return root;
+}
+function turmobResponseNode(xml:string){
+  const root=turmobTree(xml),outer=root.children[0];
+  const candidates=turmobKey(outer.name)==="getturmobresponse"?[outer]:
+    turmobKey(outer.name)==="envelope"?outer.children.filter(n=>turmobKey(n.name)==="body").flatMap(n=>n.children.filter(c=>turmobKey(c.name)==="getturmobresponse")):[];
+  if(candidates.length!==1)throw turmobFormat("TURMOB_RESPONSE_MISSING");
+  return candidates[0];
+}
+export function turmobResponseFields(xml:string){
+  const root=turmobResponseNode(xml);
+  return [...new Set(turmobDescendants(root,()=>true).map(n=>n.name.split(":").pop()!))]
+    .filter(n=>/^[\p{L}_][\p{L}_.-]{0,80}$/u.test(n)&&!/^(?:SESSION_ID|REQUEST_HEADER|RESPONSE_HEADER|RETURN_CODE|CLIENT_TXN_ID)$/i.test(n)).slice(0,200);
+}
+function turmobJson(text:string):TurmobNode{
+  let count=0;
+  const convert=(name:string,value:unknown,depth:number):TurmobNode=>{
+    if(++count>8000||depth>50)throw turmobFormat("TURMOB_JSON_LIMIT");
+    const n=turmobNode(name);
+    if(Array.isArray(value))n.children=value.map(item=>convert("item",item,depth+1));
+    else if(value&&typeof value==="object")n.children=Object.entries(value).filter(([k])=>/^[\p{L}_][\p{L}_.-]{0,80}$/u.test(k)).map(([k,v])=>convert(k,v,depth+1));
+    else if(typeof value==="string"||typeof value==="number"&&Number.isSafeInteger(value))n.text=String(value);
+    return n;
+  };
+  return convert("payload",JSON.parse(text),0);
 }
 function turmobDescendants(node:TurmobNode,match:(n:TurmobNode)=>boolean):TurmobNode[]{
   return node.children.flatMap(n=>[...(match(n)?[n]:[]),...turmobDescendants(n,match)]);
@@ -391,27 +406,34 @@ function turmobField(node:TurmobNode,...names:string[]){
   return values.length===1?values[0]:"";
 }
 function turmobIdentity(node:TurmobNode,keys:Set<string>){
-  const values=[...new Set(node.children.filter(n=>keys.has(turmobKey(n.name))).map(turmobText).filter(Boolean))];
+  const values=[...new Set([...node.children.filter(n=>keys.has(turmobKey(n.name))).map(turmobText),...Object.entries(node.attributes).filter(([name])=>!name.includes(":")&&keys.has(turmobKey(name))).map(([,value])=>value.trim())].filter(Boolean))];
   // Conflicting aliases cannot be interpreted as a verified ID.
   return {value:values.length===1?values[0]:"",conflict:values.length>1,present:values.length>0};
 }
 export function parseTurmobPreview(xml:string,taxId:string){
-  turmobResponseFields(xml);
-  const root=turmobTree(xml);
-  const responses=turmobDescendants(root,n=>turmobKey(n.name)==="getturmobresponse");
-  if(responses.length!==1)throw new EdmError("SOAP_FORMAT","GetTurmob");
-  const response=responses[0];
-  const results=turmobDescendants(response,n=>turmobKey(n.name)==="sonuc");
-  const isIdentityField=(n:TurmobNode)=>turmobVkn.has(turmobKey(n.name))||turmobTckn.has(turmobKey(n.name))||turmobCombined.has(turmobKey(n.name));
+  const response=turmobResponseNode(xml);
+  const isIdentityField=(name:string)=>[turmobVkn,turmobTckn,turmobCombined].some(keys=>keys.has(turmobKey(name)));
+  let results=turmobDescendants(response,n=>turmobKey(n.name)==="sonuc");
+  if(!results.length)results=turmobDescendants(response,n=>["mukellef","getturmobresult"].includes(turmobKey(n.name))&&(n.children.some(c=>isIdentityField(c.name))||turmobDescendants(n,c=>isIdentityField(c.name)).length>0||turmobLeaf(n)&&!!n.text.trim()));
   const rows:TurmobNode[]=[];
+  const resultSources:TurmobNode[]=[];
+  let unreadable=false;
+  const payloadKinds=new Set<string>();
   for(const result of results){
-    // Some SOAP responses wrap result rows (or serialize an inner XML document).
-    // Never pair an identity in one row with the name or address in another row.
     let source=result;
-    if(turmobLeaf(result)&&result.text.trimStart().startsWith("<")){
-      source=turmobTree(result.text.trim());
-    }
-    const hasIdentity=(n:TurmobNode)=>n.children.some(isIdentityField);
+    if(turmobLeaf(result)){
+      const raw=result.text.trim();
+      if(!raw&&!Object.keys(result.attributes).some(isIdentityField)){payloadKinds.add("empty");continue;}
+      if(raw.startsWith("<")||raw.startsWith("{")||raw.startsWith("[")){
+        try{
+          source=raw.startsWith("<")?turmobTree(raw):turmobJson(raw);
+          payloadKinds.add(raw.startsWith("<")?"embedded_xml":"json");
+        }catch{unreadable=true;payloadKinds.add("unreadable");continue;}
+      }else if(raw){unreadable=true;payloadKinds.add("unrecognized_text");continue;}
+      else payloadKinds.add("xml");
+    }else payloadKinds.add("xml");
+    resultSources.push(source);
+    const hasIdentity=(n:TurmobNode)=>n.children.some(c=>isIdentityField(c.name))||Object.keys(n.attributes).some(name=>!name.includes(":")&&isIdentityField(name));
     const candidates=[...(hasIdentity(source)?[source]:[]),...turmobDescendants(source,hasIdentity)];
     if(candidates.length){
       for(const row of candidates)if(!rows.includes(row))rows.push(row);
@@ -430,24 +452,26 @@ export function parseTurmobPreview(xml:string,taxId:string){
   const matches=rows.filter((_,i)=>!identities[i].conflict&&identities[i].value===taxId&&/^\d{10,11}$/.test(taxId));
   const statusField=(name:string)=>{
     // Status normally sits under MUKELLEF, not the taxpayer row.
-    const values=[...new Set(turmobDescendants(response,n=>turmobKey(n.name)===turmobKey(name)).map(turmobText).filter(Boolean))];
+    const outerValues=turmobDescendants(response,n=>turmobKey(n.name)===turmobKey(name)).map(turmobText).filter(Boolean);
+    const innerValues=outerValues.length?[]:resultSources.flatMap(r=>turmobDescendants(r,n=>turmobKey(n.name)===turmobKey(name)).map(turmobText)).filter(Boolean);
+    const values=[...new Set([...outerValues,...innerValues])];
     return values.length===1?values[0]:"";
   };
   const status={code:statusField("durumKodu"),description:statusField("durumKodAciklamasi"),state:statusField("durum")};
   // Structural diagnostics only: no taxpayer field values or raw provider XML.
-  const resultFields=[...new Set(results.flatMap(r=>turmobDescendants(r,()=>true).map(n=>n.name.split(":").pop()!)))].filter(n=>/^[A-Za-z_][A-Za-z_-]{0,60}$/.test(n)).slice(0,40);
-  const diagnostics={expectedField:expected,resultCount:rows.length,presentCount:identities.filter(id=>id.present).length,validLengthCount:identities.filter(id=>/^\d+$/.test(id.value)&&id.value.length===taxId.length).length,otherFieldCount:rows.filter(r=>turmobIdentity(r,other).present).length,matchCount:matches.length,resultFields,reason:matches.length===1?"matched":matches.length>1?"multiple_matches":rows.length===0?"no_result":identities.some(id=>id.conflict)?"conflicting_identity":identities.every(id=>!id.present)?"missing_identity":identities.every(id=>!/^[0-9]+$/.test(id.value)||id.value.length!==taxId.length)?"invalid_identity_format":"different_identity"};
-  if(matches.length!==1)return {identityMatched:false,status,diagnostics,record:null};
+  const resultFields=[...new Set(resultSources.flatMap(r=>[r,...turmobDescendants(r,()=>true)].flatMap(n=>[n.name.split(":").pop()!,...Object.keys(n.attributes).filter(k=>!k.includes(":"))])))].filter(n=>/^[\p{L}_][\p{L}_-]{0,60}$/u.test(n)).slice(0,40);
+  const diagnostics={expectedField:expected,resultCount:rows.length,presentCount:identities.filter(id=>id.present).length,validLengthCount:identities.filter(id=>/^\d+$/.test(id.value)&&id.value.length===taxId.length).length,otherFieldCount:rows.filter(r=>turmobIdentity(r,other).present).length,matchCount:matches.length,resultFields,payloadKinds:[...payloadKinds],reason:unreadable?"unreadable_result":matches.length===1?"matched":matches.length>1?"multiple_matches":rows.length===0?"no_result":identities.some(id=>id.conflict)?"conflicting_identity":identities.every(id=>!id.present)?"missing_identity":identities.every(id=>!/^[0-9]+$/.test(id.value)||id.value.length!==taxId.length)?"invalid_identity_format":"different_identity"};
+  if(unreadable||matches.length!==1)return {identityMatched:false,status,diagnostics,record:null};
   const r=matches[0];
   const field=(n:TurmobNode,...names:string[])=>turmobField(n,...names);
   // Use only address leaves; container and item names can differ only by case.
   const addressKeys=new Set(["adresbilgileri","adresbilgisi","adres"]);
-  const addresses=turmobDescendants(r,n=>addressKeys.has(turmobKey(n.name))&&n.children.some(c=>["iladi","il","ilceadi","ilce","caddesokak","mahalle","mahallesemt","acikadres"].includes(turmobKey(c.name)))).map(a=>({
+  const addresses=turmobDescendants(r,n=>(addressKeys.has(turmobKey(n.name))||turmobKey(n.name)==="item")&&n.children.some(c=>["iladi","il","ilceadi","ilce","caddesokak","mahalle","mahallesemt","acikadres"].includes(turmobKey(c.name)))).map(a=>({
     type:field(a,"adresTipiAciklamasi")||field(a,"adresTipi"),
     city:field(a,"ilAdi","il"),district:field(a,"ilceAdi","ilce"),
     address:(field(a,"acikAdres","adres")||[field(a,"mahalleSemt","mahalle"),field(a,"koy"),field(a,"caddeSokak"),field(a,"disKapiNo")&&"No: "+field(a,"disKapiNo"),field(a,"icKapiNo")&&"İç kapı: "+field(a,"icKapiNo"),field(a,"beldeBucak")].filter(Boolean).join(" ")).slice(0,500)
   })).filter(a=>a.city||a.district||a.address).slice(0,20);
-  return {identityMatched:true,status,diagnostics,record:{name:field(r,"unvan","firmaUnvani","ticaretUnvani")||field(r,"kimlikUnvani")||[field(r,"ad"),field(r,"soyad")].filter(Boolean).join(" "),taxOffice:field(r,"vergiDairesiAdi","vergiDairesi"),taxOfficeCode:field(r,"vergiDairesiKodu"),activity:field(r,"faalTerkDurumu"),addresses}};
+  return {identityMatched:true,status,diagnostics,record:{name:field(r,"unvan","firmaUnvani","ticaretUnvani","mukellefUnvani")||field(r,"kimlikUnvani")||[field(r,"ad"),field(r,"soyad")].filter(Boolean).join(" "),taxOffice:field(r,"vergiDairesiAdi","vergiDairesi"),taxOfficeCode:field(r,"vergiDairesiKodu"),activity:field(r,"faalTerkDurumu"),addresses}};
 }
 export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
   let busy = false;
@@ -459,6 +483,7 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
   // Independent test session: never switch the running production environment.
   let lastTurmobAttempt=0;
   const liveCooldown=new Map<string,number>();
+  const liveTurmobResults=new Map<string,{expires:number;httpStatus:number;payload:Record<string,unknown>}>();
   app.post("/api/admin/edm/turmob/test",requireAdmin,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
     if(req.body?.expectedMode!=="test"||req.body?.confirmed!==true)return res.status(400).json({error:"Yalnızca test ortamı ve açık sorgu onayı kabul edilir."});
@@ -478,7 +503,7 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
       const result=await call(contract,"GetTurmob",session,'<VKN xmlns="">'+taxId+'</VKN>',"test");
       const fields=turmobResponseFields(result);
       return res.json({mode:"test",requestAccepted:true,fields,preview:parseTurmobPreview(result,taxId),checkedAt:new Date().toISOString(),verified:false});
-    }catch(error){const details=diagnostic(error,operation,contract.source);console.warn("[EDM Turmob test]",details.code,details.operation);return res.status(502).json(details);}
+    }catch(error){const details=diagnostic(error,operation,contract.source);console.warn("[EDM Turmob test]",details.code,details.operation,error instanceof EdmError?error.documentReason||"":"");return res.status(502).json(details);}
     finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","test");}catch{}}busy=false;}
   });
   app.post("/api/admin/edm/turmob/lookup",requireAdmin,async(req,res)=>{
@@ -490,6 +515,9 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
     if(!username||!password)return res.status(409).json({error:"Canlı EDM hesabı tanımlı değil."});
     const now=Date.now();
     for(const [id,time] of liveCooldown)if(now-time>=300000)liveCooldown.delete(id);
+    for(const [id,result] of liveTurmobResults)if(now>=result.expires)liveTurmobResults.delete(id);
+    const cached=liveTurmobResults.get(taxId);
+    if(cached)return res.status(cached.httpStatus).json({...cached.payload,cached:true});
     if(busy||now-lastAttempt<5000||liveCooldown.has(taxId))return res.status(429).json({error:"Sorgu devam ediyor veya bu numara son 5 dakika içinde sorgulandı. Tekrar kontör harcamamak için mevcut sonucu kullanın."});
     busy=true;lastAttempt=now;liveCooldown.set(taxId,now);
     let session:string|undefined,contract=fallbackContract("production"),operation:Operation="Login";
@@ -501,8 +529,16 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
       operation="GetTurmob";
       // No automatic retries after a paid request, including ambiguous timeouts.
       const result=await call(contract,"GetTurmob",session,'<VKN xmlns="">'+taxId+'</VKN>',"production");
-      return res.json({mode:"production",taxId,preview:parseTurmobPreview(result,taxId),checkedAt:new Date().toISOString(),verified:false});
-    }catch(error){const details=diagnostic(error,operation,contract.source);console.warn("[EDM Turmob lookup]",details.code,details.operation);return res.status(502).json(details);}
+      const payload={mode:"production",taxId,preview:parseTurmobPreview(result,taxId),checkedAt:new Date().toISOString(),verified:false};
+      liveTurmobResults.set(taxId,{expires:Date.now()+300000,httpStatus:200,payload});
+      return res.json(payload);
+    }catch(error){
+      const details=diagnostic(error,operation,contract.source);
+      console.warn("[EDM Turmob lookup]",details.code,details.operation,error instanceof EdmError?error.documentReason||"":"");
+      if(operation==="GetTurmob")liveTurmobResults.set(taxId,{expires:Date.now()+300000,httpStatus:502,payload:details});
+      else liveCooldown.delete(taxId);
+      return res.status(502).json(details);
+    }
     finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","production");}catch{}}busy=false;}
   });
   app.post("/api/admin/edm/check-user",requireAdmin,async(req,res)=>{
@@ -639,4 +675,5 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
     }
   });
 }
+
 
