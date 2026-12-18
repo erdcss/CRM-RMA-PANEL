@@ -1,3 +1,4 @@
+import {validCarrierVkn} from "../shared/edm-carrier-vkn";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {calculateB2BInvoice} from "../shared/edm-b2b-billing";
@@ -7,7 +8,7 @@ import {cariBillingAddress,cariShippingAddress,resolveEdmCariRecipient,backfillB
 import {draftSchema,orderDraftSource,netUnitFromGross,paid,paidOrderSql,registerOfficialDraftRoutes} from "./edm-official-drafts";
 import express from "express";
 import type { AddressInfo } from "node:net";
-import { readOutgoingInvoice, registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders, documentQuery, parseInvoiceDocument, turmobResponseFields, parseTurmobPreview } from "./edm";
+import { loadWarningFields, readOutgoingInvoice, registerEdmRoutes, readSoap11Actions, invoiceSearch, parseInvoiceHeaders, documentQuery, parseInvoiceDocument, turmobResponseFields, parseTurmobPreview } from "./edm";
 
 const wsdl = `<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:soap12="http://schemas.xmlsoap.org/wsdl/soap12/" xmlns:tns="http://tempuri.org/">
 <wsdl:binding name="SOAP12" type="tns:EFaturaEDMPort"><soap12:binding transport="http://schemas.xmlsoap.org/soap/http"/><wsdl:operation name="Login"><soap12:operation soapAction="urn:wrong:Login"/></wsdl:operation></wsdl:binding>
@@ -368,7 +369,7 @@ test("UBL sale uses a stable ETTN, exact VAT and discount and requires internet 
   const party={name:"Synthetic company",taxId:"1234567890",taxOffice:"Test",city:"İstanbul",district:"Fatih",address:"Test adresi"};
   const input={uuid:"4a7d2053-fbe3-4e06-821e-b816da575e45",date:"2026-12-16",time:"13:30:00",orderDate:"2026-12-08",orderNumber:"CLK-TEST",issuer:{party,alias:"urn:mail:test@example.invalid"},recipient:{...party,taxId:"1234567891"},profile:"EARSIVFATURA",totals,paymentMethod:"bank_transfer"};
   assert.throws(()=>buildB2BInvoiceUbl(input));
-  const result=buildB2BInvoiceUbl({...input,internet:{paymentDate:"2026-12-08",shippingDate:"2026-12-16",carrierName:"Test taşıyıcı",carrierTaxId:"1234567892"}});
+  const result=buildB2BInvoiceUbl({...input,internet:{paymentDate:"2026-12-08",shippingDate:"2026-12-16",carrierName:"Test taşıyıcı",carrierTaxId:"1234567890"}});
   assert.ok(result.xml.includes('<cbc:PayableAmount currencyID="TRY">6537.60</cbc:PayableAmount>'));
   assert.ok(result.xml.includes('<cbc:TaxExclusiveAmount currencyID="TRY">5448.00</cbc:TaxExclusiveAmount>'));
   assert.ok(result.xml.includes('<cbc:AllowanceTotalAmount currencyID="TRY">227.00</cbc:AllowanceTotalAmount>'));
@@ -379,7 +380,7 @@ test("UBL sale uses a stable ETTN, exact VAT and discount and requires internet 
   assert.ok(result.internetHeader.includes("<edm:odemeSekli>EFT/HAVALE</edm:odemeSekli>"));
   assert.ok(result.internetHeader.includes("<edm:odemeTarihi>2026-12-08</edm:odemeTarihi>"));
   assert.ok(result.internetHeader.includes("<edm:gonderimTarihi>2026-12-16</edm:gonderimTarihi>"));
-  assert.ok(result.internetHeader.includes("<edm:vkn>1234567892</edm:vkn>"));
+  assert.ok(result.internetHeader.includes("<edm:vkn>1234567890</edm:vkn>"));
   const efatura=buildB2BInvoiceUbl({...input,profile:"TEMELFATURA"});
   assert.equal(efatura.internetHeader,"");
   assert.throws(()=>buildB2BInvoiceUbl({...input,profile:"TEMELFATURA",recipient:{...party,taxId:"12345678901"}}));
@@ -471,4 +472,12 @@ test("Outgoing lookup stays on the same UUID and stops on malformed or unrelated
     assert.equal(n,1);
   }
   await assert.rejects(readOutgoingInvoice(async()=>"<GetInvoiceResponse/>",uuid,"OUT-EARCHIVE",false,"XML",false,true),{documentReason:"DOCUMENT_EMPTY"});
+});
+
+test("Check carrier identifiers and allowlist EDM warnings without personal values",()=>{
+  assert.equal(validCarrierVkn("1111111111"),false);
+  assert.equal(validCarrierVkn("1234567892"),false);
+  assert.equal(validCarrierVkn("0123456789"),true);
+  assert.equal(loadWarningFields("<ERROR_SHORT_DES>11047: VKN 1234567890 x@example.com</ERROR_SHORT_DES>"),"kimlik numarası");
+  assert.equal(loadWarningFields("<faultstring>11047: private</faultstring>"),"");
 });

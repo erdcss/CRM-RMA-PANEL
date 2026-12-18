@@ -82,11 +82,12 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
   let linksReady:Promise<unknown>|undefined;
   const ensureLinks=()=>linksReady??=(ensure().then(()=>pool.query("CREATE TABLE IF NOT EXISTS edm_b2b_official_links (order_id TEXT PRIMARY KEY, draft_id UUID UNIQUE NOT NULL, uuid UUID UNIQUE NOT NULL, invoice_number TEXT NOT NULL, archive BOOLEAN NOT NULL, pdf BYTEA NOT NULL, linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW());")).catch(e=>{linksReady=undefined;throw e;}));
   let attemptsReady:Promise<unknown>|undefined;
-  // A specific LoadInvoice rejection occurred before SendInvoice. Still require
+  // A recorded LoadInvoice fault occurred before SendInvoice. Still require
   // operator confirmation and fresh status + document checks with the same UUID.
   const reviewSql=(alias:""|"a."="")=>`(${alias}state='unknown' AND ${alias}invoice_number IS NULL AND (
     (${alias}provider_status IS NULL AND ${alias}created_at < now()-interval '24 hours')
-    OR ${alias}provider_status LIKE '%(SOAP_FAULT / LoadInvoice / wsdl / HTTP 500 / EDM 11062)'))`;
+    OR ${alias}provider_status LIKE '%(SOAP_FAULT / LoadInvoice / wsdl / HTTP 500 / EDM 11062)' 
+    OR ${alias}provider_status = 'EDM SOAP isteğini reddetti. Sorgu kriterleri veya web servis yetkisi kontrol edilmeli. (SOAP_FAULT / LoadInvoice / wsdl / HTTP 500 / EDM 11047)'))`;
   const ensureAttempts=()=>attemptsReady??=(ensureLinks().then(()=>pool.query("CREATE TABLE IF NOT EXISTS edm_b2b_send_attempts (order_id TEXT PRIMARY KEY, draft_id UUID UNIQUE NOT NULL, uuid UUID UNIQUE NOT NULL, state TEXT NOT NULL, invoice_number TEXT, provider_status TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());")).catch(e=>{attemptsReady=undefined;throw e;}));
   // Persist the immutable ETTN before any call. No automatic resend, even on timeout.
   let linking=false,sending=false;
@@ -189,6 +190,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     res.set("Cache-Control","private, no-store");
     if(!b2bSendEnabled())return res.status(409).json({error:"Canlı fatura gönderimi etkin değil. Satıcı tanımı ve EDM gönderim testi doğrulanmalı."});
     const id=String(req.params.id),input=sendInputSchema.extend({recovery:z.object({uuid:z.string().uuid(),portalChecked:z.literal(true),orderNumber:z.string().min(1)}).optional(),profile:z.enum(["TEMELFATURA","TICARIFATURA","EARSIVFATURA"]).optional()}).safeParse(req.body),issuer=configuredIssuer();
+    if(!input.success&&input.error.issues.some(issue=>issue.path.join(".")==="internet.carrierTaxId"))return res.status(422).json({error:"Taşıyıcı VKN geçersiz. Taşıma belgesindeki gerçek 10 haneli VKN’yi girin."});
     if(!orderIdPattern.test(id)||!input.success||!issuer)return res.status(400).json({error:"Belge ve gönderim bilgilerini kontrol edin."});
     if(sending||linking)return res.status(429).json({error:"Başka bir belge işlemi devam ediyor."});
     const recovery=input.data.recovery;

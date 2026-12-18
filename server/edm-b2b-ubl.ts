@@ -1,3 +1,4 @@
+import {validCarrierVkn} from "../shared/edm-carrier-vkn";
 import {z} from "zod";
 import type {calculateB2BInvoice} from "../shared/edm-b2b-billing";
 import {officialUuidValid} from "./edm-official-link";
@@ -7,7 +8,7 @@ const partySchema=z.object({name:text(200),taxId:z.string().regex(/^\d{10,11}$/)
 const aliasSchema=text(250).refine(v=>!/[<>\r\n]/.test(v));
 export const issuerSchema=z.object({party:partySchema,alias:aliasSchema});
 const dateSchema=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(s=>Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s);
-export const sendInputSchema=z.object({confirmed:z.literal(true),buyerFirstName:z.string().trim().max(100).optional(),buyerLastName:z.string().trim().max(100).optional(),receiverAlias:z.string().trim().max(250).optional(),internet:z.object({paymentDate:dateSchema,shippingDate:dateSchema,carrierName:text(200),carrierTaxId:z.string().regex(/^\d{10}$/)}).optional()});
+export const sendInputSchema=z.object({confirmed:z.literal(true),buyerFirstName:z.string().trim().max(100).optional(),buyerLastName:z.string().trim().max(100).optional(),receiverAlias:z.string().trim().max(250).optional(),internet:z.object({paymentDate:dateSchema,shippingDate:dateSchema,carrierName:text(200),carrierTaxId:z.string().refine(validCarrierVkn)}).optional()});
 export function configuredIssuer(){
  try{const parsed=issuerSchema.safeParse(JSON.parse(process.env.EDM_B2B_ISSUER_JSON||"null"));return parsed.success?parsed.data:null;}catch{return null;}
 }

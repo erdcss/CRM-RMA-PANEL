@@ -111,7 +111,7 @@ async function call(contract: Contract, op: Operation, session: string, fields =
   const providerCode=knownCode||explicitCode||(op==="GetInvoice"&&noInvoice?"11017":undefined);
   if (response.status===401 || response.status===403) throw new EdmError("HTTP_AUTH",op,response.status,providerCode);
   if (response.status===415 || (/Fault\b/i.test(result) && /ActionNotSupported|ContractFilter|SOAPAction|action.{0,80}not supported/i.test(result))) throw new EdmError("SOAP_ACTION",op,response.status,providerCode);
-  if (/<(?:[\w.-]+:)?Fault\b/i.test(result)) throw new EdmError("SOAP_FAULT",op,response.status,providerCode);
+  if (/<(?:[\w.-]+:)?Fault\b/i.test(result)) throw new EdmError("SOAP_FAULT",op,response.status,providerCode,op==="LoadInvoice"&&providerCode==="11047"?loadWarningFields(result):undefined);
   if (!response.ok) throw new EdmError("HTTP_ERROR",op,response.status,providerCode);
   if (!new RegExp("<(?:[\\w.-]+:)?" + op + "Response(?:\\s|/?>)").test(result)) throw new EdmError("SOAP_FORMAT",op,response.status,undefined,op==="GetTurmob"?"TURMOB_RESPONSE_WRAPPER":undefined);
   const code = value(result, "RETURN_CODE");
@@ -132,14 +132,32 @@ const messages: Record<Diagnostic,string> = {
   NO_SESSION:"EDM geçerli oturum kimliği döndürmedi.",
   UNKNOWN:"EDM bağlantısı doğrulanamadı."
 };
+// Map only known validation concepts. Never return provider text, XML or customer identifiers.
+export function loadWarningFields(xml:string){
+  const detail=["ERROR_SHORT_DES","ERROR_LONG_DES","faultstring","ERROR_DESCRIPTION"]
+    .map(k=>decodeXml((value(xml,k)||"").slice(0,5000),5000)).join(" ");
+  const tags:[RegExp,string][]=[
+    [/gonderiTasiyan|taşıyıcı|tasiyici|tuzelKisi/i,"taşıyıcı"],
+    [/\bvkn\b|\btckn\b|PartyIdentification|Vergi Kimlik/i,"kimlik numarası"],
+    [/webAdresi|web adres/i,"satış sitesi"],[/odemeSekli|odemeTarihi|ödeme/i,"ödeme"],
+    [/gonderimTarihi|gönderim tarihi/i,"gönderim tarihi"],
+    [/XSLT|stylesheet/i,"fatura görsel şablonu"],[/unitCode|InvoicedQuantity/i,"miktar veya birim"],
+    [/TaxTotal|TaxSubtotal|TaxCategory|KDV/i,"vergi hesapları"],[/PayableAmount|LegalMonetaryTotal|LineExtensionAmount|AllowanceCharge/i,"tutar veya iskonto"],
+    [/ProfileID|InvoiceTypeCode/i,"fatura senaryosu"],[/IssueDate|IssueTime/i,"fatura tarihi"],
+    [/schemeID/i,"kimlik türü"],[/Signature/i,"imza"],[/schematron|şematron|şema kontrol|XSD/i,"XML şeması"],
+    [/mükerrer|daha önce yüklen|zaten kayıtlı/i,"mevcut belge"],
+    [/seri numara|fatura seri/i,"fatura serisi"],[/yetki/i,"servis yetkisi"]
+  ];
+  return tags.filter(([pattern])=>pattern.test(detail)).map(([,label])=>label).join(", ");
+}
 function diagnostic(error: unknown, operation: Operation, source: Contract["source"]) {
   const e = error instanceof EdmError ? error : new EdmError("UNKNOWN",operation);
   // Never send or log provider response bodies, fault strings, credentials or session IDs.
   const parts: string[] = [e.code, e.operation, source];
   if(e.status!==undefined)parts.push("HTTP "+e.status);
   if(e.providerCode!==undefined)parts.push("EDM "+e.providerCode);
-  if(e.documentReason)parts.push(e.documentReason);
-  const explanations:Record<string,string>={"11062":"EDM internet satışındaki mağaza adresini okuyamadı.","11014":"EDM tarih aralığı veya belge kimliği kriterini kabul etmedi.","11015":"EDM belge yönünü kabul etmedi.","11011":"EDM kullanıcı yetkilerini alamadı.","11012":"EDM kullanıcı yetkisi bulunamadı.","11041":"EDM başlangıç tarihini alamadı.","11042":"EDM bitiş tarihini alamadı."};
+  if(e.documentReason&&e.providerCode!=="11047")parts.push(e.documentReason);
+  const explanations:Record<string,string>={"11047":"EDM belgeyi yükleyemedi."+(e.documentReason?" Uyarı alanları — "+e.documentReason+".":" Ayrıntılı uyarı alınamadı."),"11062":"EDM internet satışındaki mağaza adresini okuyamadı.","11014":"EDM tarih aralığı veya belge kimliği kriterini kabul etmedi.","11015":"EDM belge yönünü kabul etmedi.","11011":"EDM kullanıcı yetkilerini alamadı.","11012":"EDM kullanıcı yetkisi bulunamadı.","11041":"EDM başlangıç tarihini alamadı.","11042":"EDM bitiş tarihini alamadı."};
   return {error: (e.providerCode&&explanations[e.providerCode]||messages[e.code])+" ("+parts.join(" / ")+")",code:e.code,operation:e.operation,contractSource:source};
 }
 const invoiceLimit=100;
