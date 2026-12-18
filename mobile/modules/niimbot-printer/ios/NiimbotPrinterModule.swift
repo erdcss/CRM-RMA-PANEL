@@ -2,6 +2,7 @@ import ExpoModulesCore
 
 public class NiimbotPrinterModule: Module {
   private let engine = NiimbotPrintEngine.shared
+  private let businessDiscovery = NiimbotBusinessDiscovery()
 
   public func definition() -> ModuleDefinition {
     Name("NiimbotPrinter")
@@ -12,6 +13,17 @@ public class NiimbotPrinterModule: Module {
 
     AsyncFunction("scanPrinters") { (promise: Promise) in
       self.engine.scanPrinters { result in
+        switch result {
+        case .success(let printers):
+          promise.resolve(printers)
+        case .failure(let error):
+          promise.reject(self.asException(error))
+        }
+      }
+    }
+
+    AsyncFunction("scanBusinessPrinters") { (promise: Promise) in
+      self.businessDiscovery.scan { result in
         switch result {
         case .success(let printers):
           promise.resolve(printers)
