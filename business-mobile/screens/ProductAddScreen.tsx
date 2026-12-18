@@ -65,6 +65,8 @@ export function ProductAddScreen({
   const saving = useRef(false);
   const printing = useRef(false);
   const [savedBarcode, setSavedBarcode] = useState<string | null>(null);
+  const [persistedBarcode, setPersistedBarcode] = useState("");
+  const [reprintOnly, setReprintOnly] = useState(false);
   const [printerBusy, setPrinterBusy] = useState(false);
   const [printerMessage, setPrinterMessage] = useState("");
   const [printerDone, setPrinterDone] = useState(false);
@@ -80,6 +82,7 @@ export function ProductAddScreen({
     if (!productId) return;
     let active = true;
     setLoadingProduct(true);
+    setPersistedBarcode("");
     setLoadError("");
     apiFetch<B2BProduct>("/api/admin/b2b-products/" + encodeURIComponent(productId))
       .then((product) => {
@@ -99,6 +102,7 @@ export function ProductAddScreen({
           try { existingVariants = JSON.parse(existingVariants); } catch { existingVariants = []; }
         }
         setVariants(Array.isArray(existingVariants) ? existingVariants : []);
+        setPersistedBarcode(String(product.barcode || ""));
         setForm({
           sku: product.sku || "",
           name: product.name || "",
@@ -206,6 +210,7 @@ export function ProductAddScreen({
     try {
       const printer = selected ?? await savedBusinessPrinter();
       if (discover || !printer) {
+        setPrinterMessage("Bluetooth ve NIIMBOT yazıcılar taranıyor…");
         const found = await scanBusinessPrinters();
         setPrinters(found);
         setPrinterMessage(found.length ? "Etiketi yazdırmak için yazıcınızı seçin." : "Yakında yazıcı bulunamadı. Yazıcıyı açıp tekrar arayın.");
@@ -214,12 +219,31 @@ export function ProductAddScreen({
       setPrinterMessage("Etiket yazıcıya gönderiliyor…");
       await printBusinessBarcode(value, printer);
       setPrinterDone(true);
-      setPrinterMessage("Barkod etiketi yazıcıya gönderildi.");
+      setPrinterMessage("Yazıcı baskı işlemini onayladı. Etiketi kontrol edin.");
     } catch (error) {
       setPrinterMessage((error instanceof Error ? error.message : "Yazdırılamadı") + " Ürün kaydedildi. Yeniden yazdırmadan önce etiketi kontrol edin.");
     } finally {
       printing.current = false;
       setPrinterBusy(false);
+    }
+  }
+
+  function reprintBarcode() {
+    if (busy || printing.current || savedBarcode || !/^[0-9]{9}$/.test(persistedBarcode) || form.barcode !== persistedBarcode) return;
+    setReprintOnly(true);
+    setSavedBarcode(persistedBarcode);
+    setPrinterDone(false);
+    void printAssignedBarcode(persistedBarcode);
+  }
+
+  function closePrintModal() {
+    if (printerBusy) return;
+    if (reprintOnly) {
+      setSavedBarcode(null);
+      setReprintOnly(false);
+      setPrinters([]);
+    } else {
+      onCreated();
     }
   }
 
@@ -294,6 +318,8 @@ export function ProductAddScreen({
           return;
         }
         set("barcode", code);
+        setPersistedBarcode(code);
+        setReprintOnly(false);
         setSavedBarcode(code);
         setPrinterDone(false);
         void printAssignedBarcode(code);
@@ -366,6 +392,13 @@ export function ProductAddScreen({
             <Text style={s.assignText}>Ürüne barkod ata</Text>
             <Text style={s.assignHint}>Kaydet ve NIIMBOT ile otomatik yazdır</Text>
           </TouchableOpacity>
+
+          {productId && /^[0-9]{9}$/.test(persistedBarcode) && persistedBarcode === form.barcode ? (
+            <TouchableOpacity style={[s.assignButton, busy && s.disabled]} disabled={busy || !!savedBarcode} accessibilityRole="button" onPress={reprintBarcode}>
+              <Text style={s.assignText}>Kayıtlı barkodu yazdır</Text>
+              <Text style={s.assignHint}>Barkod numarasını değiştirmeden tekrar yazdır</Text>
+            </TouchableOpacity>
+          ) : null}
 
           <Field label="Marka" value={form.brand} onChangeText={(value) => set("brand", value)} />
           <Field label="Kategori" value={form.category} onChangeText={(value) => set("category", value)} />
@@ -474,23 +507,23 @@ export function ProductAddScreen({
         </TouchableOpacity>
       </ScrollView>
 
-      <Modal visible={savedBarcode !== null} transparent animationType="fade" onRequestClose={() => { if (!printerBusy) onCreated(); }}>
+      <Modal visible={savedBarcode !== null} transparent animationType="fade" onRequestClose={closePrintModal}>
         <View style={s.printOverlay}>
           <View style={s.printCard}>
-            <Text style={s.label}>Barkod ürüne kaydedildi</Text>
+            <Text style={s.label}>{reprintOnly ? "Kayıtlı barkod" : "Barkod ürüne kaydedildi"}</Text>
             <Text style={s.printCode}>{savedBarcode}</Text>
             <Text style={s.assignHint}>{printerMessage}</Text>
             {printerBusy ? <ActivityIndicator color={C.blue} /> : null}
             {!printerBusy && !printerDone ? (
               <>
                 <ScrollView style={{ maxHeight: 180 }}>
-                  {printers.map(printer => <TouchableOpacity key={printer.id} style={s.assignButton} onPress={() => { if (savedBarcode) void printAssignedBarcode(savedBarcode, printer); }}><Text style={s.assignText}>{printer.name}</Text></TouchableOpacity>)}
+                  {printers.map(printer => <TouchableOpacity key={printer.id} style={s.assignButton} onPress={() => { if (savedBarcode) void printAssignedBarcode(savedBarcode, printer); }}><Text style={s.assignText}>{printer.name}</Text>{printer.source === "bluetooth" ? <Text style={s.assignHint}>Bluetooth ile bulundu</Text> : null}</TouchableOpacity>)}
                 </ScrollView>
                 <TouchableOpacity style={s.assignButton} onPress={() => { if (savedBarcode) void printAssignedBarcode(savedBarcode); }}><Text style={s.assignText}>Tekrar yazdır</Text></TouchableOpacity>
                 <TouchableOpacity style={s.assignButton} onPress={() => { if (savedBarcode) void printAssignedBarcode(savedBarcode, undefined, true); }}><Text style={s.assignText}>Yazıcı ara / değiştir</Text></TouchableOpacity>
               </>
             ) : null}
-            <TouchableOpacity disabled={printerBusy} style={[s.assignButton, printerBusy && s.disabled]} onPress={onCreated}><Text style={s.assignText}>{printerDone ? "Tamam" : "Yazdırmadan kapat"}</Text></TouchableOpacity>
+            <TouchableOpacity disabled={printerBusy} style={[s.assignButton, printerBusy && s.disabled]} onPress={closePrintModal}><Text style={s.assignText}>{printerDone ? "Tamam" : "Yazdırmadan kapat"}</Text></TouchableOpacity>
           </View>
         </View>
       </Modal>

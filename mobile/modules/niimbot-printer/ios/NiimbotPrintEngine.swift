@@ -68,12 +68,16 @@ private struct D110LabelLayout {
 private final class PrintSession {
   let id = UUID()
   let expectedCopies: Int
+  let requiresConfirmedCompletion: Bool
+  private var endRequested = false
+  private var rejecting = false
   var completion: ((Result<Void, Error>) -> Void)?
   private(set) var finished = false
   private var timeoutWorkItem: DispatchWorkItem?
 
-  init(expectedCopies: Int, completion: @escaping (Result<Void, Error>) -> Void) {
+  init(expectedCopies: Int, requiresConfirmedCompletion: Bool, completion: @escaping (Result<Void, Error>) -> Void) {
     self.expectedCopies = expectedCopies
+    self.requiresConfirmedCompletion = requiresConfirmedCompletion
     self.completion = completion
   }
 
@@ -87,15 +91,42 @@ private final class PrintSession {
     completion = nil
   }
 
+  // Commit acknowledgement and count callbacks can both arrive for the same job.
+  func completeJob(on engine: NiimbotPrintEngine) {
+    guard !finished, !endRequested else { return }
+    endRequested = true
+    NiimbotJCAPIBridge.endPrint { [weak self, weak engine] success in
+      DispatchQueue.main.async {
+        guard let self, let engine, !self.finished else { return }
+        if success {
+          self.finish(.success(()), on: engine)
+        } else {
+          self.finish(.failure(NiimbotNativeError.printFailed("Yazıcı baskının tamamlandığını onaylamadı.")), on: engine)
+        }
+      }
+    }
+  }
+
+  func rejectJob(_ error: Error, on engine: NiimbotPrintEngine) {
+    guard !finished, !rejecting else { return }
+    rejecting = true
+    if requiresConfirmedCompletion { NiimbotJCAPIBridge.cancelJob { _ in } }
+    finish(.failure(error), on: engine)
+  }
+
   func scheduleFallbackTimeout(on engine: NiimbotPrintEngine) {
     let work = DispatchWorkItem { [weak self, weak engine] in
       guard let self, let engine, !self.finished else { return }
-      NiimbotJCAPIBridge.endPrint { _ in
-        self.finish(.success(()), on: engine)
+      if self.requiresConfirmedCompletion {
+        self.rejectJob(NiimbotNativeError.printFailed("Yazıcıdan baskı onayı alınamadı. Etiket çıkıp çıkmadığını kontrol edin."), on: engine)
+      } else {
+        NiimbotJCAPIBridge.endPrint { _ in
+          self.finish(.success(()), on: engine)
+        }
       }
     }
     timeoutWorkItem = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: work)
+    DispatchQueue.main.asyncAfter(deadline: .now() + (requiresConfirmedCompletion ? 35 : 12), execute: work)
   }
 }
 
@@ -189,6 +220,7 @@ final class NiimbotPrintEngine {
     widthMm: Double,
     heightMm: Double,
     copies: Int,
+    requiresConfirmedCompletion: Bool = false,
     completion: @escaping (Result<Void, Error>) -> Void
   ) {
     let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -242,72 +274,83 @@ final class NiimbotPrintEngine {
         return
       }
 
-      let session = PrintSession(expectedCopies: totalCopies, completion: completion)
+      let session = PrintSession(expectedCopies: totalCopies, requiresConfirmedCompletion: requiresConfirmedCompletion, completion: completion)
       self.activeSession = session
 
       self.runOnMain {
+        // Business must time out safely even if startJob never invokes a callback.
+        if session.requiresConfirmedCompletion { session.scheduleFallbackTimeout(on: self) }
         self.registerPrintMonitoring(session: session)
 
         NiimbotJCAPIBridge.setTotalQuantityOfPrints(totalCopies)
         NiimbotJCAPIBridge.startJob(withDensity: 2, paperStyle: 1, completion: { [weak self] started in
           guard let self else { return }
-          guard started else {
-            session.finish(.failure(NiimbotNativeError.printFailed("Yazdırma işi başlatılamadı.")), on: self)
-            return
-          }
-
-          NiimbotJCAPIBridge.initDrawingBoard(
-            withWidth: D110LabelLayout.boardWidth,
-            height: D110LabelLayout.boardHeight,
-            horizontalShift: 0,
-            verticalShift: 0,
-            rotate: Int32(D110LabelLayout.boardRotate)
-          )
-
-          let metrics: (marginX: Float, marginY: Float, contentWidth: Float, fontSize: Float, textHeight: Float, blockHeight: Float, textPosition: Int)
-          let barcodeText = cleaned
-          let codeType: Int
-
-          switch mode {
-          case .product:
-            let product = D110LabelLayout.productMetrics()
-            metrics = (product.marginX, product.marginY, product.contentWidth, product.fontSize, product.textHeight, product.blockHeight, D110LabelLayout.textPositionBelow)
-            codeType = D110LabelLayout.productCodeType
-          case .package:
-            let product = D110LabelLayout.productMetrics()
-            metrics = (product.marginX, product.marginY, product.contentWidth, product.fontSize, product.textHeight, product.blockHeight, D110LabelLayout.textPositionBelow)
-            codeType = D110LabelLayout.productCodeType
-          }
-
-          let drawn = NiimbotJCAPIBridge.drawBarcode(
-            at: metrics.marginX,
-            y: metrics.marginY,
-            width: metrics.contentWidth,
-            height: metrics.blockHeight,
-            text: barcodeText,
-            fontSize: metrics.fontSize,
-            rotate: Int32(0),
-            codeType: Int32(codeType),
-            textHeight: metrics.textHeight,
-            textPosition: Int32(metrics.textPosition)
-          )
-
-          guard drawn else {
-            session.finish(.failure(NiimbotNativeError.printFailed("Code 128 etiketi oluşturulamadı.")), on: self)
-            return
-          }
-
-          guard let json = NiimbotJCAPIBridge.generateLabelJson(), !json.isEmpty else {
-            session.finish(.failure(NiimbotNativeError.printFailed("Etiket verisi oluşturulamadı.")), on: self)
-            return
-          }
-
-          session.scheduleFallbackTimeout(on: self)
-
-          NiimbotJCAPIBridge.sendLabelJson(json, withCopyCount: Int32(totalCopies)) { [weak self] success in
-            guard let self else { return }
-            if !success {
-              session.finish(.failure(NiimbotNativeError.printFailed("Barkod yazdırılamadı. Yazıcı bağlantısını kontrol edin.")), on: self)
+          self.runOnMain {
+            guard self.activeSession?.id == session.id, !session.finished else { return }
+            guard started else {
+              session.rejectJob(NiimbotNativeError.printFailed("Yazdırma işi başlatılamadı."), on: self)
+              return
+            }
+  
+            NiimbotJCAPIBridge.initDrawingBoard(
+              withWidth: D110LabelLayout.boardWidth,
+              height: D110LabelLayout.boardHeight,
+              horizontalShift: 0,
+              verticalShift: 0,
+              rotate: Int32(D110LabelLayout.boardRotate)
+            )
+  
+            let metrics: (marginX: Float, marginY: Float, contentWidth: Float, fontSize: Float, textHeight: Float, blockHeight: Float, textPosition: Int)
+            let barcodeText = cleaned
+            let codeType: Int
+  
+            switch mode {
+            case .product:
+              let product = D110LabelLayout.productMetrics()
+              metrics = (product.marginX, product.marginY, product.contentWidth, product.fontSize, product.textHeight, product.blockHeight, D110LabelLayout.textPositionBelow)
+              codeType = D110LabelLayout.productCodeType
+            case .package:
+              let product = D110LabelLayout.productMetrics()
+              metrics = (product.marginX, product.marginY, product.contentWidth, product.fontSize, product.textHeight, product.blockHeight, D110LabelLayout.textPositionBelow)
+              codeType = D110LabelLayout.productCodeType
+            }
+  
+            let drawn = NiimbotJCAPIBridge.drawBarcode(
+              at: metrics.marginX,
+              y: metrics.marginY,
+              width: metrics.contentWidth,
+              height: metrics.blockHeight,
+              text: barcodeText,
+              fontSize: metrics.fontSize,
+              rotate: Int32(0),
+              codeType: Int32(codeType),
+              textHeight: metrics.textHeight,
+              textPosition: Int32(metrics.textPosition)
+            )
+  
+            guard drawn else {
+              session.rejectJob(NiimbotNativeError.printFailed("Code 128 etiketi oluşturulamadı."), on: self)
+              return
+            }
+  
+            guard let json = NiimbotJCAPIBridge.generateLabelJson(), !json.isEmpty else {
+              session.rejectJob(NiimbotNativeError.printFailed("Etiket verisi oluşturulamadı."), on: self)
+              return
+            }
+  
+            if !session.requiresConfirmedCompletion { session.scheduleFallbackTimeout(on: self) }
+  
+            NiimbotJCAPIBridge.sendLabelJson(json, withCopyCount: Int32(totalCopies)) { [weak self] success in
+              DispatchQueue.main.async {
+                guard let self, self.activeSession?.id == session.id, !session.finished else { return }
+                if !success {
+                  session.rejectJob(NiimbotNativeError.printFailed("Barkod yazdırılamadı. Yazıcı bağlantısını kontrol edin."), on: self)
+                } else if session.requiresConfirmedCompletion {
+                  // D110 label printers may not report price-tag print counts.
+                  // JCAPI commit result is the completion callback for the submitted task.
+                  session.completeJob(on: self)
+                }
+              }
             }
           }
         })
@@ -318,8 +361,8 @@ final class NiimbotPrintEngine {
   fileprivate func clearActiveSessionIfMatches(_ session: PrintSession) {
     if activeSession?.id == session.id {
       activeSession = nil
+      printBusy = false
     }
-    printBusy = false
   }
 
   private func validatePackageBarcode(_ value: String) -> Bool {
@@ -328,7 +371,7 @@ final class NiimbotPrintEngine {
 
   private func registerPrintMonitoring(session: PrintSession) {
     NiimbotJCAPIBridge.getPrintingCountInfo { [weak self] info in
-      guard let self, self.activeSession?.id == session.id, !session.finished else { return }
+      guard let self, !session.requiresConfirmedCompletion, self.activeSession?.id == session.id, !session.finished else { return }
       guard
         let dict = info as? [String: Any],
         let totalCountRaw = dict["totalCount"],
@@ -339,19 +382,19 @@ final class NiimbotPrintEngine {
         return
       }
 
-      NiimbotJCAPIBridge.endPrint { success in
-        if success {
-          session.finish(.success(()), on: self)
-        } else {
-          session.finish(.failure(NiimbotNativeError.printFailed("Yazdırma tamamlanamadı.")), on: self)
-        }
+      DispatchQueue.main.async {
+        guard self.activeSession?.id == session.id, !session.finished else { return }
+        session.completeJob(on: self)
       }
     }
 
     NiimbotJCAPIBridge.getPrintingErrorInfo { [weak self] code in
       guard let self, self.activeSession?.id == session.id, !session.finished else { return }
       guard let mapped = NiimbotNativeError.mapPrintingErrorCode(code) else { return }
-      session.finish(.failure(mapped), on: self)
+      DispatchQueue.main.async {
+        guard self.activeSession?.id == session.id, !session.finished else { return }
+        session.rejectJob(mapped, on: self)
+      }
     }
   }
 

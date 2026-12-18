@@ -2,6 +2,7 @@ import ExpoModulesCore
 
 public class NiimbotPrinterModule: Module {
   private let engine = NiimbotPrintEngine.shared
+  private let businessDiscovery = NiimbotBusinessDiscovery()
 
   public func definition() -> ModuleDefinition {
     Name("NiimbotPrinter")
@@ -12,6 +13,17 @@ public class NiimbotPrinterModule: Module {
 
     AsyncFunction("scanPrinters") { (promise: Promise) in
       self.engine.scanPrinters { result in
+        switch result {
+        case .success(let printers):
+          promise.resolve(printers)
+        case .failure(let error):
+          promise.reject(self.asException(error))
+        }
+      }
+    }
+
+    AsyncFunction("scanBusinessPrinters") { (promise: Promise) in
+      self.businessDiscovery.scan { result in
         switch result {
         case .success(let printers):
           promise.resolve(printers)
@@ -49,6 +61,7 @@ public class NiimbotPrinterModule: Module {
       let widthMm = (options["widthMm"] as? NSNumber)?.doubleValue ?? 40
       let heightMm = (options["heightMm"] as? NSNumber)?.doubleValue ?? 12
       let copies = (options["copies"] as? NSNumber)?.intValue ?? 1
+      let requiresConfirmedCompletion = (options["requiresConfirmedCompletion"] as? NSNumber)?.boolValue ?? false
       let modeRaw = (options["mode"] as? String) ?? "product"
       let mode = NiimbotBarcodePrintMode(rawValue: modeRaw) ?? .product
 
@@ -57,7 +70,8 @@ public class NiimbotPrinterModule: Module {
         mode: mode,
         widthMm: widthMm,
         heightMm: heightMm,
-        copies: copies
+        copies: copies,
+        requiresConfirmedCompletion: requiresConfirmedCompletion
       ) { result in
         switch result {
         case .success:

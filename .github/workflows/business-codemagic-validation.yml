@@ -4,6 +4,10 @@ on:
     paths:
       - 'codemagic.yaml'
       - 'business-mobile/scripts/codemagic-*.cjs'
+      - 'business-mobile/scripts/niimbot-discovery.test.cjs'
+      - 'business-mobile/lib/niimbot.ts'
+      - 'business-mobile/screens/ProductAddScreen.tsx'
+      - 'mobile/modules/niimbot-printer/ios/**'
       - '.github/workflows/business-codemagic-validation.yml'
   workflow_dispatch:
 permissions:
@@ -86,3 +90,6 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npx tsc --noEmit --project tsconfig.json
+      - name: Verify Business NIIMBOT discovery and print contracts
+        working-directory: business-mobile
+        run: node --test scripts/niimbot-discovery.test.cjs
