@@ -96,6 +96,10 @@
   [JCAPI endPrint:completion];
 }
 
++ (void)cancelJob:(NiimbotBoolCallback)completion {
+  [JCAPI cancelJob:completion];
+}
+
 + (void)getPrintingErrorInfo:(NiimbotStringCallback)completion {
   [JCAPI getPrintingErrorInfo:completion];
 }
