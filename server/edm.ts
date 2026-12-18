@@ -143,13 +143,13 @@ function diagnostic(error: unknown, operation: Operation, source: Contract["sour
 const invoiceLimit=100;
 const directions=["IN","OUT","OUT-EINVOICE","OUT-EARCHIVE"] as const;
 type Direction=typeof directions[number];
-function decodeXml(s: string) {
+function decodeXml(s: string,limit=500) {
   return s.replace(/&(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[\da-fA-F]{1,6});/g, entity=>{
     const named:Record<string,string>={"&amp;":"&","&lt;":"<","&gt;":">","&quot;":'"',"&apos;":"'"};
     if(named[entity])return named[entity];
     const n=entity.startsWith("&#x")?parseInt(entity.slice(3,-1),16):Number(entity.slice(2,-1));
     return n>0&&n<=0x10ffff&&!(n>=0xd800&&n<=0xdfff)?String.fromCodePoint(n):"";
-  }).slice(0,500);
+  }).slice(0,limit);
 }
 export function invoiceSearch(input: unknown) {
   const x=input as {direction?:unknown;start?:unknown;end?:unknown;archive?:unknown};
@@ -347,37 +347,107 @@ export function turmobResponseFields(xml:string){
   }
   return [...fields];
 }
-// Field names observed in the EDM test response. Do not equate transport success
-// with taxpayer verification: provider status code semantics are not yet documented.
+// Parse the result tree instead of matching XML with case-sensitive regular
+// expressions. Only a uniquely matched returned identity may release data.
+type TurmobNode={name:string;children:TurmobNode[];text:string};
+const turmobKey=(name:string)=>name.split(":").pop()!.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/ı/g,"i").replace(/[-_]/g,"");
+const turmobVkn=new Set(["vkn","vergino","vergikimlikno","vergikimliknumarasi"]);
+const turmobTckn=new Set(["tckn","tcno","tckimlikno","tckimliknumarasi"]);
+const turmobCombined=new Set(["vkntckn","tcknvkn","vkntcknno","vergiveyatckimlikno"]);
+function turmobTree(xml:string):TurmobNode{
+  if(xml.length>1000000||/<!DOCTYPE|<!ENTITY/i.test(xml))throw new EdmError("SOAP_FORMAT","GetTurmob");
+  const root:TurmobNode={name:"",children:[],text:""};
+  const stack:TurmobNode[]=[root];let offset=0,count=0;
+  const tokens=/<\!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<\/(\s*[A-Za-z_][\w.:-]*)\s*>|<([A-Za-z_][\w.:-]*)(?:\s+(?:[^<>"']|"[^"]*"|'[^']*')*)?\s*(\/?)>|([^<]+)/gy;
+  while(offset<xml.length){
+    tokens.lastIndex=offset;
+    const match=tokens.exec(xml);
+    if(!match)throw new EdmError("SOAP_FORMAT","GetTurmob");
+    offset=tokens.lastIndex;
+    const node=stack[stack.length-1];
+    if(match[1]!==undefined)node.text+=match[1];
+    else if(match[2]){
+      if(stack.length===1||node.name!==match[2].trim())throw new EdmError("SOAP_FORMAT","GetTurmob");
+      stack.pop();
+    }else if(match[3]){
+      const child:TurmobNode={name:match[3],children:[],text:""};
+      node.children.push(child);
+      // Attribute matching may include the slash; inspect the complete token.
+      if(!match[0].endsWith("/>"))stack.push(child);
+      if(++count>8000||stack.length>50)throw new EdmError("SOAP_FORMAT","GetTurmob");
+    }else if(match[5]!==undefined)node.text+=decodeXml(match[5],1000000);
+  }
+  if(stack.length!==1)throw new EdmError("SOAP_FORMAT","GetTurmob");
+  return root;
+}
+function turmobDescendants(node:TurmobNode,match:(n:TurmobNode)=>boolean):TurmobNode[]{
+  return node.children.flatMap(n=>[...(match(n)?[n]:[]),...turmobDescendants(n,match)]);
+}
+const turmobLeaf=(n:TurmobNode)=>n.children.length===0;
+const turmobText=(n:TurmobNode)=>turmobLeaf(n)?n.text.trim().slice(0,500):"";
+function turmobField(node:TurmobNode,...names:string[]){
+  const keys=new Set(names.map(turmobKey));
+  const values=[...new Set(node.children.filter(n=>keys.has(turmobKey(n.name))).map(turmobText).filter(Boolean))];
+  return values.length===1?values[0]:"";
+}
+function turmobIdentity(node:TurmobNode,keys:Set<string>){
+  const values=[...new Set(node.children.filter(n=>keys.has(turmobKey(n.name))).map(turmobText).filter(Boolean))];
+  // Conflicting aliases cannot be interpreted as a verified ID.
+  return {value:values.length===1?values[0]:"",conflict:values.length>1,present:values.length>0};
+}
 export function parseTurmobPreview(xml:string,taxId:string){
   turmobResponseFields(xml);
-  // Match complete elements, excluding self-closing tags from opening matches.
-  const elements=(source:string,name:string)=>Array.from(source.matchAll(new RegExp("<((?:[\\w.-]+:)?)"+name+"(?:\\s[^<>]*?)?(?<!/)>([\\s\\S]*?)<\\/\\1"+name+"\\s*>","g")),m=>m[2]);
-  const field=(source:string,name:string)=>{
-    const a=elements(source,name);
-    if(a.length!==1)return "";
-    const raw=a[0].trim();
-    const cdata=raw.match(/^<!\[CDATA\[([\s\S]*?)\]\]>$/);
-    if(cdata)return cdata[1].trim().slice(0,500);
-    return !raw.includes("<")?decodeXml(raw).trim():"";
+  const root=turmobTree(xml);
+  const responses=turmobDescendants(root,n=>turmobKey(n.name)==="getturmobresponse");
+  if(responses.length!==1)throw new EdmError("SOAP_FORMAT","GetTurmob");
+  const response=responses[0];
+  const results=turmobDescendants(response,n=>turmobKey(n.name)==="sonuc");
+  const isIdentityField=(n:TurmobNode)=>turmobVkn.has(turmobKey(n.name))||turmobTckn.has(turmobKey(n.name))||turmobCombined.has(turmobKey(n.name));
+  const rows:TurmobNode[]=[];
+  for(const result of results){
+    // Some SOAP responses wrap result rows (or serialize an inner XML document).
+    // Never pair an identity in one row with the name or address in another row.
+    let source=result;
+    if(turmobLeaf(result)&&result.text.trimStart().startsWith("<")){
+      source=turmobTree(result.text.trim());
+    }
+    const hasIdentity=(n:TurmobNode)=>n.children.some(isIdentityField);
+    const candidates=[...(hasIdentity(source)?[source]:[]),...turmobDescendants(source,hasIdentity)];
+    if(candidates.length){
+      for(const row of candidates)if(!rows.includes(row))rows.push(row);
+    }else rows.push(source);
+  }
+  const expected=taxId.length===11?"tckn":"vkn",other=expected==="tckn"?turmobVkn:turmobTckn;
+  const expectedKeys=expected==="tckn"?turmobTckn:turmobVkn;
+  const identities=rows.map(row=>{
+    const primary=turmobIdentity(row,expectedKeys);
+    const combined=turmobIdentity(row,turmobCombined);
+    // A combined field is allowed only if its exact value has the requested
+    // identifier length and it does not conflict with a specific identity.
+    const conflict=primary.conflict||combined.conflict||turmobDescendants(row,child=>rows.includes(child)).length>0||(!!primary.value&&!!combined.value&&primary.value!==combined.value);
+    return {value:conflict?"":primary.value||combined.value,present:primary.present||combined.present,conflict};
+  });
+  const matches=rows.filter((_,i)=>!identities[i].conflict&&identities[i].value===taxId&&/^\d{10,11}$/.test(taxId));
+  const statusField=(name:string)=>{
+    // Status normally sits under MUKELLEF, not the taxpayer row.
+    const values=[...new Set(turmobDescendants(response,n=>turmobKey(n.name)===turmobKey(name)).map(turmobText).filter(Boolean))];
+    return values.length===1?values[0]:"";
   };
-  const response=elements(xml,"GetTurmobResponse")[0]||"";
-  const records=elements(response,"sonuc");
-  const expected=taxId.length===11?"tckn":"vkn";
-  const other=expected==="tckn"?"vkn":"tckn";
-  const ids=records.map(r=>field(r,expected));
-  const matches=records.filter((_,i)=>ids[i]===taxId);
-  const status={code:field(response,"durumKodu"),description:field(response,"durumKodAciklamasi"),state:field(response,"durum")};
-  // Counts only: never reveal the unrelated taxpayer's actual identifier.
-  const diagnostics={expectedField:expected,resultCount:records.length,presentCount:ids.filter(Boolean).length,validLengthCount:ids.filter(id=>/^\d+$/.test(id)&&id.length===taxId.length).length,otherFieldCount:records.filter(r=>Boolean(field(r,other))).length,matchCount:matches.length,reason:matches.length===1?"matched":matches.length>1?"multiple_matches":records.length===0?"no_result":ids.every(id=>!id)?"missing_identity":ids.every(id=>!/^\d+$/.test(id)||id.length!==taxId.length)?"invalid_identity_format":"different_identity"};
+  const status={code:statusField("durumKodu"),description:statusField("durumKodAciklamasi"),state:statusField("durum")};
+  // Structural diagnostics only: no taxpayer field values or raw provider XML.
+  const resultFields=[...new Set(results.flatMap(r=>turmobDescendants(r,()=>true).map(n=>n.name.split(":").pop()!)))].filter(n=>/^[A-Za-z_][A-Za-z_-]{0,60}$/.test(n)).slice(0,40);
+  const diagnostics={expectedField:expected,resultCount:rows.length,presentCount:identities.filter(id=>id.present).length,validLengthCount:identities.filter(id=>/^\d+$/.test(id.value)&&id.value.length===taxId.length).length,otherFieldCount:rows.filter(r=>turmobIdentity(r,other).present).length,matchCount:matches.length,resultFields,reason:matches.length===1?"matched":matches.length>1?"multiple_matches":rows.length===0?"no_result":identities.some(id=>id.conflict)?"conflicting_identity":identities.every(id=>!id.present)?"missing_identity":identities.every(id=>!/^[0-9]+$/.test(id.value)||id.value.length!==taxId.length)?"invalid_identity_format":"different_identity"};
   if(matches.length!==1)return {identityMatched:false,status,diagnostics,record:null};
   const r=matches[0];
-  const addresses=elements(r,"AdresBilgileri").map(a=>({
+  const field=(n:TurmobNode,...names:string[])=>turmobField(n,...names);
+  // Use only address leaves; container and item names can differ only by case.
+  const addressKeys=new Set(["adresbilgileri","adresbilgisi","adres"]);
+  const addresses=turmobDescendants(r,n=>addressKeys.has(turmobKey(n.name))&&n.children.some(c=>["iladi","il","ilceadi","ilce","caddesokak","mahalle","mahallesemt","acikadres"].includes(turmobKey(c.name)))).map(a=>({
     type:field(a,"adresTipiAciklamasi")||field(a,"adresTipi"),
-    city:field(a,"ilAdi"),district:field(a,"ilceAdi"),
-    address:[field(a,"mahalleSemt"),field(a,"koy"),field(a,"caddeSokak"),field(a,"disKapiNo")&&"No: "+field(a,"disKapiNo"),field(a,"icKapiNo")&&"İç kapı: "+field(a,"icKapiNo"),field(a,"beldeBucak")].filter(Boolean).join(" ").slice(0,500)
+    city:field(a,"ilAdi","il"),district:field(a,"ilceAdi","ilce"),
+    address:(field(a,"acikAdres","adres")||[field(a,"mahalleSemt","mahalle"),field(a,"koy"),field(a,"caddeSokak"),field(a,"disKapiNo")&&"No: "+field(a,"disKapiNo"),field(a,"icKapiNo")&&"İç kapı: "+field(a,"icKapiNo"),field(a,"beldeBucak")].filter(Boolean).join(" ")).slice(0,500)
   })).filter(a=>a.city||a.district||a.address).slice(0,20);
-  return {identityMatched:true,status,diagnostics,record:{name:field(r,"unvan")||field(r,"kimlikUnvani")||[field(r,"ad"),field(r,"soyad")].filter(Boolean).join(" "),taxOffice:field(r,"vergiDairesiAdi"),taxOfficeCode:field(r,"vergiDairesiKodu"),activity:field(r,"faalTerkDurumu"),addresses}};
+  return {identityMatched:true,status,diagnostics,record:{name:field(r,"unvan","firmaUnvani","ticaretUnvani")||field(r,"kimlikUnvani")||[field(r,"ad"),field(r,"soyad")].filter(Boolean).join(" "),taxOffice:field(r,"vergiDairesiAdi","vergiDairesi"),taxOfficeCode:field(r,"vergiDairesiKodu"),activity:field(r,"faalTerkDurumu"),addresses}};
 }
 export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
   let busy = false;
@@ -569,3 +639,4 @@ export function registerEdmRoutes(app: Express, requireAdmin: RequestHandler) {
     }
   });
 }
+

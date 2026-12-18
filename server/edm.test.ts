@@ -430,3 +430,21 @@ test("Separate shipping addresses preserve existing delivery and exclude pickup"
  assert.equal(cariShippingAddress({...p,shipping_address:"Mevcut sevk"},billing,shipping,"cargo").changed,false);
  assert.equal(cariShippingAddress(p,{taxNumber:"9999999999"},shipping,"cargo").changed,false);
 });
+
+
+test("Turmob supports namespaced and differently cased identity fields without mixing taxpayer rows",()=>{
+  const wrap=(rows:string)=>'<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><GetTurmobResponse><MUKELLEF><durumKodu>1000</durumKodu><sonuc>'+rows+'</sonuc></MUKELLEF></GetTurmobResponse></s:Body></s:Envelope>';
+  const row='<a:row xmlns:a="urn:example"><a:VERGI_KIMLIK_NO>1234567890</a:VERGI_KIMLIK_NO><a:UNVAN>Matched company</a:UNVAN><a:VergiDairesi>Merkez</a:VergiDairesi><a:adresBilgileri><a:AdresBilgileri><a:IL_ADI>İstanbul</a:IL_ADI><a:ILCE_ADI>Fatih</a:ILCE_ADI><a:CADDE_SOKAK>Test</a:CADDE_SOKAK></a:AdresBilgileri></a:adresBilgileri></a:row>';
+  const unrelated='<row><VKN>9999999999</VKN><UNVAN>Unrelated private company</UNVAN></row>';
+  const p=parseTurmobPreview(wrap(row+unrelated),"1234567890");
+  assert.equal(p.identityMatched,true);assert.equal(p.record?.name,"Matched company");assert.equal(p.record?.taxOffice,"Merkez");assert.equal(p.record?.addresses[0].city,"İstanbul");
+  assert.ok(!JSON.stringify(p).includes("Unrelated private company"));
+  assert.equal(parseTurmobPreview(wrap(row+row),"1234567890").diagnostics.reason,"multiple_matches");
+  const noId=parseTurmobPreview(wrap("<row><UNVAN>Private company</UNVAN></row>"),"1234567890");
+  assert.equal(noId.record,null);assert.equal(noId.status.code,"1000");assert.equal(noId.diagnostics.reason,"missing_identity");assert.ok(noId.diagnostics.resultFields.includes("UNVAN"));assert.ok(!JSON.stringify(noId).includes("Private company"));
+  assert.equal(parseTurmobPreview(wrap("<row><VKN>9999999999</VKN><VERGI_NO>1234567890</VERGI_NO></row>"),"1234567890").diagnostics.reason,"conflicting_identity");
+  assert.equal(parseTurmobPreview(wrap("<row><TC_KIMLIK_NO>12345678901</TC_KIMLIK_NO><AD>Test</AD><SOYAD>Kişi</SOYAD></row>"),"12345678901").record?.name,"Test Kişi");
+  assert.equal(parseTurmobPreview(wrap("<row><VKN_TCKN>1234567890</VKN_TCKN><UNVAN>Test</UNVAN></row>"),"1234567890").identityMatched,true);
+  assert.equal(parseTurmobPreview(wrap("<![CDATA[<row><VKN>1234567890</VKN><UNVAN>Inner XML</UNVAN></row>]]>"),"1234567890").record?.name,"Inner XML");
+  assert.throws(()=>parseTurmobPreview(wrap("<row><VKN>1234567890</row>"),"1234567890"));
+});
