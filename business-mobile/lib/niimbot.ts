@@ -9,7 +9,7 @@ type NativePrinter = {
   scanBusinessPrinters?(): Promise<BusinessPrinter[]>;
   connectPrinter(id: string): Promise<void>;
   getConnectionStatus(): Promise<{ connected: boolean; printer?: BusinessPrinter }>;
-  printBarcodeLabel(options: { value: string; widthMm: number; heightMm: number; copies: number; mode: "product" }): Promise<void>;
+  printBarcodeLabel(options: { value: string; widthMm: number; heightMm: number; copies: number; mode: "product"; requiresConfirmedCompletion: boolean }): Promise<void>;
 };
 const PRINTER_KEY = "business-niimbot-printer-v1";
 
@@ -52,5 +52,5 @@ export async function printBusinessBarcode(value: string, printer?: BusinessPrin
     }
   }
   await SecureStore.setItemAsync(PRINTER_KEY, JSON.stringify(selected));
-  await native.printBarcodeLabel({ value, widthMm: 40, heightMm: 12, copies: 1, mode: "product" });
+  await native.printBarcodeLabel({ value, widthMm: 40, heightMm: 12, copies: 1, mode: "product", requiresConfirmedCompletion: true });
 }
