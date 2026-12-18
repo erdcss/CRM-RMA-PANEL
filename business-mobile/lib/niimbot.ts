@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import * as SecureStore from "expo-secure-store";
 
-export type BusinessPrinter = { id: string; name: string; model?: string; rssi?: number; source?: "bluetooth" };
+export type BusinessPrinter = { id: string; name: string; model?: string; rssi?: number; source?: "bluetooth" | "manual"; systemConnected?: boolean };
 type NativePrinter = {
   isIntegrationAvailable(): Promise<boolean>;
   scanPrinters(): Promise<BusinessPrinter[]>;
@@ -36,6 +36,28 @@ export async function scanBusinessPrinters(): Promise<BusinessPrinter[]> {
   return native.scanBusinessPrinters ? native.scanBusinessPrinters() : native.scanPrinters();
 }
 
+export function manualBusinessPrinter(deviceName: string): BusinessPrinter {
+  const name = deviceName.trim();
+  if (name.length < 3 || name.length > 80 || /[\r\n]/.test(name) || !/D110|NIIMBOT|^D11/i.test(name)) {
+    throw new Error("NIIMBOT uygulamasında görünen tam D110_M Bluetooth cihaz adını yazın.");
+  }
+  return { id: name, name, source: "manual" };
+}
+
+async function connectWithTimeout(native: NativePrinter, id: string): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      native.connectPrinter(id),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("NIIMBOT bağlantı yanıtı zaman aşımına uğradı.")), 20000);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export async function printBusinessBarcode(value: string, printer?: BusinessPrinter): Promise<void> {
   if (!/^[0-9]{9}$/.test(value)) throw new Error("Yazdırılacak barkod 9 haneli olmalıdır.");
   const native = await nativePrinter();
@@ -45,9 +67,9 @@ export async function printBusinessBarcode(value: string, printer?: BusinessPrin
   if (!selected) throw new Error("Önce NIIMBOT yazıcınızı seçin.");
   if (!status.connected || status.printer?.id !== selected.id) {
     try {
-      await native.connectPrinter(selected.id);
+      await connectWithTimeout(native, selected.id);
     } catch (error) {
-      if (selected.source === "bluetooth") throw new Error("Yazıcı Bluetooth üzerinden bulundu fakat NIIMBOT bağlantısı kurulamadı. NIIMBOT uygulamasını kapatıp yazıcıyı yeniden açın ve tekrar arayın.");
+      if (selected.source === "bluetooth" || selected.source === "manual") throw new Error("NIIMBOT yazıcı bağlantısı kurulamadı (" + selected.name + "). Resmi NIIMBOT uygulamasındaki bağlantıyı kesin, uygulamayı kapatıp yazıcıyı yeniden açın ve tekrar deneyin.");
       throw error;
     }
   }
