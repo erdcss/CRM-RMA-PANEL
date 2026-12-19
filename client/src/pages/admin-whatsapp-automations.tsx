@@ -27,8 +27,8 @@ export default function WhatsAppAutomations(){
   </section>;
 }
 
-type AlertInfo={to:string;template:string;recent:{is_test:boolean;status:string;error_code:string|null;created_at:string}[]};
-const alertLabels:Record<string,string>={APPROVED:"Onaylandı",PENDING:"Meta onayı bekleniyor",CHECKING:"Kontrol ediliyor",REJECTED:"Reddedildi",NO_CONFIG:"Bağlantı eksik",NOT_FOUND:"Şablon bulunamadı",CHECK_FAILED:"Kontrol başarısız",waiting:"Sırada",sending:"Gönderiliyor",accepted:"Meta kabul etti",sent:"Gönderildi",delivered:"Teslim edildi",read:"Okundu",failed:"Başarısız",unknown:"Sonuç belirsiz",expired:"Süresi doldu",skipped:"Atlandı"};
+type AlertInfo={to:string;senderNameState:string;senderNumber:string;template:string;recent:{is_test:boolean;status:string;error_code:string|null;created_at:string}[]};
+const alertLabels:Record<string,string>={PENDING_REVIEW:"Meta incelemesinde",DECLINED:"Reddedildi",NONE:"Onay kaydı yok",EXPIRED:"Süresi doldu",UNAVAILABLE:"Durum alınamadı",APPROVED:"Onaylandı",PENDING:"Meta onayı bekleniyor",CHECKING:"Kontrol ediliyor",REJECTED:"Reddedildi",NO_CONFIG:"Bağlantı eksik",NOT_FOUND:"Şablon bulunamadı",CHECK_FAILED:"Kontrol başarısız",waiting:"Sırada",sending:"Gönderiliyor",accepted:"Meta kabul etti",sent:"Gönderildi",delivered:"Teslim edildi",read:"Okundu",failed:"Başarısız",unknown:"Sonuç belirsiz",expired:"Süresi doldu",skipped:"Atlandı"};
 function ApplicationTest(){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -50,8 +50,11 @@ function ApplicationTest(){
     finally{setBusy(false);void info.refetch();}
   }
   return <div className="space-y-2 text-sm break-words">
-    {info.data&&<><p>Alıcı <strong>{info.data.to}</strong> · Şablon {alertLabels[info.data.template]||info.data.template}</p>
-    {info.data.recent.map(x=><p key={String(x.is_test)} aria-live="polite">{x.is_test?"Son test":"Son başvuru"} · {new Date(x.created_at).toLocaleString("tr-TR")} · {alertLabels[x.status]||x.status} {x.error_code}</p>)}</>}
+    {info.data&&<><p>Alıcı <strong>{info.data.to}</strong></p>
+    <p>Gönderen {info.data.senderNumber} · Görünen ad <strong>{alertLabels[info.data.senderNameState]||info.data.senderNameState}</strong></p>
+    <p>Mesaj şablonu · {alertLabels[info.data.template]||info.data.template}</p>
+    {info.data.recent.map(x=><p key={String(x.is_test)} aria-live="polite">{x.is_test?"Son test":"Son başvuru"} · {new Date(x.created_at).toLocaleString("tr-TR")} · {alertLabels[x.status]||x.status} {x.error_code==="meta_http_400_error_131037"?"· 131037 — Gönderim sırasında işletme adı onaylı değildi.":x.error_code}</p>)}</>}
+    {info.data&&(["DECLINED","PENDING_REVIEW","EXPIRED","NONE"].includes(info.data.senderNameState)||(["UNAVAILABLE","CHECKING"].includes(info.data.senderNameState)&&info.data.recent.some(x=>x.error_code?.endsWith("_131037"))))&&<p className="rounded-lg border p-3 text-sm">İşletme adını <a className="underline" href="https://business.facebook.com/wa/manage/phone-numbers/" target="_blank" rel="noopener noreferrer">WhatsApp Manager → Telefon numaraları</a> bölümünden kontrol edin. Testler otomatik tekrarlanmaz.</p>}
     <Button type="button" size="sm" disabled={busy||!info.data} onClick={()=>void test()}>{busy?"Gönderiliyor…":"Test mesajı gönder"}</Button>
     <p className="text-xs text-muted-foreground">Test, örnek firma bilgileriyle yalnızca yöneticiye gider. Başvuru oluşturmaz.</p>
     {(error||info.error)&&<p role="alert" className="text-destructive">{error||info.error?.message}</p>}

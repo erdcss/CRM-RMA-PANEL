@@ -99,7 +99,7 @@ export function registerWhatsAppInboxRoutes(app:Express,requireAdmin:RequestHand
       const result=await pool!.query(`SELECT DISTINCT ON (a.is_test) a.is_test,coalesce(r.status,a.status) AS status,a.error_code,a.created_at
         FROM b2b_admin_wa_alerts a LEFT JOIN b2b_wa_inbox_receipts r ON r.sender_id=$1 AND r.wamid=a.wamid
         ORDER BY a.is_test,a.id DESC`,[senderId()]);
-      return res.json({to:"0"+alertTo.slice(2),template:cfg()?templateState:"NO_CONFIG",recent:result.rows});
+      return res.json({to:"0"+alertTo.slice(2),senderNameState,senderNumber,template:cfg()?templateState:"NO_CONFIG",recent:result.rows});
     }catch{return res.status(503).json({error:"Bildirim geçmişi alınamadı."});}
   });
   let lastTest=0;
@@ -112,6 +112,7 @@ export function registerWhatsAppInboxRoutes(app:Express,requireAdmin:RequestHand
     try{
       await readyAlerts();
       const status=await sendAlert(c,true);
+      if(status==="name_required")return res.status(409).json({error:"Meta 131037 • Gönderen hattın görünen adı için onay gerekiyor. WhatsApp Manager → Telefon numaraları bölümünü kontrol edin."});
       if(status==="blocked")return res.status(409).json({error:"24 saatlik sohbet penceresi kapalı. Şablon onayını bekleyin veya kendi numaranızdan işletme hattına mesaj yazıp tekrar deneyin."});
       if(status!=="accepted")return res.status(502).json({error:status==="failed"?"Meta mesajı reddetti. Hata kodunu kontrol edin.":"Gönderim sonucu doğrulanamadı."});
       return res.json({ok:true});
@@ -388,6 +389,17 @@ async function initAlerts(){
 function readyAlerts(){
   return alertReady??=initAlerts().catch(e=>{alertReady=undefined;throw e;});
 }
+let senderNameState="CHECKING",senderNumber="",nextNameCheck=0;
+async function checkSender(c:NonNullable<ReturnType<typeof cfg>>){
+  if(Date.now()<nextNameCheck)return;
+  nextNameCheck=Date.now()+120000;
+  try{
+    const g=await graph(c,"?fields=name_status,display_phone_number");
+    senderNameState=g.ok?String(g.result?.name_status||"UNAVAILABLE"):"UNAVAILABLE";
+    senderNumber=String(g.result?.display_phone_number||"");
+  }catch{senderNameState="UNAVAILABLE";}
+  console.info("[application-alert] sender-name",senderNameState);
+}
 async function checkTemplate(c:NonNullable<ReturnType<typeof cfg>>){
   if(Date.now()<nextCheck)return;
   nextCheck=Date.now()+60000;
@@ -440,6 +452,10 @@ async function sendAlert(c:NonNullable<ReturnType<typeof cfg>>,test:boolean){
   }catch{status="unknown";}
   await pool!.query("UPDATE b2b_admin_wa_alerts SET status=$2,wamid=$3,error_code=$4,updated_at=now() WHERE id=$1",[row.id,status,wamid,code]);
   console.info("[application-alert]",test?"test":"application",status,code||"");
+  if(code==="meta_http_400_error_131037"){
+    nextNameCheck=0;
+    return "name_required";
+  }
   return status;
 }
 let alertBusy=false,alertStarted=false;
@@ -453,9 +469,16 @@ function startAlerts(){
       await readyAlerts();
       if(!await automationEnabled("application_alert"))return;
       const c=cfg()!;
-      await checkTemplate(c);
+      await Promise.all([checkTemplate(c),checkSender(c)]);
+      // Only retry definite name rejections, never tests or uncertain deliveries.
+      if(senderNameState==="APPROVED"||senderNameState==="UNAVAILABLE"||senderNameState==="NONE"){
+        await pool!.query(`UPDATE b2b_admin_wa_alerts SET status='waiting',updated_at=now()
+          WHERE status='failed' AND NOT is_test AND wamid IS NULL AND error_code='meta_http_400_error_131037'
+          AND created_at>now()-interval '24 hours' AND updated_at<now()-interval '15 minutes'`);
+      }
       await pool!.query(`UPDATE b2b_admin_wa_alerts SET status=CASE WHEN status='sending' THEN 'unknown' ELSE 'expired' END
         WHERE (status='sending' AND updated_at<now()-interval '3 minutes') OR (status='waiting' AND created_at<now()-interval '24 hours')`);
+      if(["DECLINED","PENDING_REVIEW","EXPIRED"].includes(senderNameState))return;
       const pending=await pool!.query("SELECT id FROM b2b_admin_wa_alerts WHERE status='waiting' LIMIT 5");
       for(const _ of pending.rows)if(await sendAlert(c,false)==="blocked")break;
     }catch(e:any){console.error("[application-alert] worker",e?.code||"error");}
