@@ -4,6 +4,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertCustomerSchema, insertWarehouseSchema, insertSupplierSchema, insertInvoiceSchema, insertUserSchema } from "@shared/schema";
 import { saveImageDataUrl, persistProductImageUrl } from "./image-storage";
+import { getPublicProductThumbnail } from "./b2b-thumbnail";
 import { z } from "zod";
 import { isOptionalSupplierIbanValid, normalizeOptionalSupplierIban, supplierOnboardingFieldError } from "@shared/marketplace-supplier-input";
 import OpenAI from "openai";
@@ -3870,13 +3871,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const viewerId = await canViewB2BPrices(req) ? sessionUserId(req) ?? null : null;
       const result = imageIndex < 0
         ? await pool.query(
-            `SELECT image_data AS asset FROM b2b_products
+            `SELECT image_data AS asset, assigned_customer_id FROM b2b_products
              WHERE id::text = $1 AND is_active IS DISTINCT FROM FALSE
                AND (assigned_customer_id IS NULL OR assigned_customer_id=$2) LIMIT 1`,
             [String(req.params.id),viewerId],
           )
         : await pool.query(
-            `SELECT images ->> $2::int AS asset FROM b2b_products
+            `SELECT images ->> $2::int AS asset, assigned_customer_id FROM b2b_products
              WHERE id::text = $1 AND is_active IS DISTINCT FROM FALSE
                AND (assigned_customer_id IS NULL OR assigned_customer_id=$3) LIMIT 1`,
             [String(req.params.id), imageIndex,viewerId],
@@ -3887,10 +3888,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([a-zA-Z0-9+/=]+)$/s.exec(asset);
       if (!match) return res.status(404).end();
 
-      res.setHeader("Content-Type", match[1]);
-      res.setHeader("Cache-Control", "private, no-store");
-      res.setHeader("Vary", "Cookie, Authorization, X-Owner-User-Id");
-      return res.send(Buffer.from(match[2], "base64"));
+      const image = Buffer.from(match[2], "base64");
+      const publicProduct = result.rows[0]?.assigned_customer_id === null;
+      // Private customer-only products remain no-store. Public images may be
+      // retained by the individual browser, but must revalidate on every request
+      // so deactivation or reassignment can never bypass the access check above.
+      res.setHeader("Cache-Control", publicProduct ? "private, max-age=0, must-revalidate" : "private, no-store");
+      res.vary("Cookie");
+      res.vary("Authorization");
+      res.vary("X-Owner-User-Id");
+      const thumbnail = publicProduct && req.query.thumb === "1" && match[1] !== "image/gif"
+        ? await getPublicProductThumbnail(image)
+        : null;
+      res.setHeader("Content-Type", thumbnail ? "image/webp" : match[1]);
+      return res.send(thumbnail || image);
     } catch (error) {
       console.error("B2B product image load failed:", error);
       return res.status(500).end();
@@ -3925,7 +3936,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           CASE
             WHEN p.assigned_customer_id IS NOT NULL THEN image_data
             WHEN image_data LIKE 'data:image/%' THEN
-              '/api/b2b/product-image/' || p.id::text || '?v=' ||
+              '/api/b2b/product-image/' || p.id::text || CASE WHEN $2::boolean THEN '?thumb=1&v=' ELSE '?v=' END ||
               EXTRACT(EPOCH FROM p.updated_at)::bigint::text
             ELSE image_data
           END AS image_data,
@@ -3935,7 +3946,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 CASE
                   WHEN p.assigned_customer_id IS NOT NULL THEN images ->> 0
                   WHEN LEFT(images ->> 0, 11) = 'data:image/' THEN
-                    '/api/b2b/product-image/' || p.id::text || '?index=0&v=' ||
+                    '/api/b2b/product-image/' || p.id::text || CASE WHEN $2::boolean THEN '?thumb=1&index=0&v=' ELSE '?index=0&v=' END ||
                     EXTRACT(EPOCH FROM p.updated_at)::bigint::text
                   ELSE images ->> 0
                 END
@@ -3971,7 +3982,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         WHERE p.is_active IS DISTINCT FROM FALSE
           AND (p.assigned_customer_id IS NULL OR p.assigned_customer_id=$1)
         ORDER BY p.created_at DESC
-      `,[viewerId]);
+      `, compact ? [viewerId, req.query.compact === "1"] : [viewerId]);
       return res.json(
         result.rows.map((row) => ({
           ...row,
