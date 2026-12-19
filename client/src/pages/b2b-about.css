@@ -52,6 +52,7 @@
 .cb-about .cb-about-hero-image figcaption strong { font-size: 1.18rem; font-weight: 800; }
 .cb-about .cb-about-hero-image figcaption small { font-size: .8rem; color: #e6e9e9; margin-top: 3px; }
 .cb-about .cb-about-hero-foot { border-top: 1px solid #ffffff21; display: flex; justify-content: space-between; align-items: center; gap: 18px; font-size: .78rem; color: #d4d7d4; min-height: 64px; }
+.cb-about .cb-about-hero-foot nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 20px; }
 .cb-about .cb-about-hero-foot > span, .cb-about .cb-about-hero-foot a { display: inline-flex; align-items: center; gap: 9px; }
 .cb-about .cb-about-hero-foot a { text-decoration: none; color: #f1f1ef; }
 .cb-about .cb-about-hero-foot a:hover { color: var(--cb-yellow); }
@@ -145,7 +146,7 @@
   .cb-about .cb-about-hero-image figcaption { bottom: 13px; left: 13px; right: 13px; }
   .cb-about .cb-about-photo-pin { width: 36px; height: 36px; flex-basis: 36px; }
   .cb-about .cb-about-hero-foot { min-height: 53px; font-size: .68rem; }
-  .cb-about .cb-about-hero-foot > a { display: none; }
+  .cb-about .cb-about-hero-foot > nav { display: none; }
   .cb-about .cb-about-story, .cb-about .cb-about-why, .cb-about .cb-about-supply-top, .cb-about .cb-about-audience-head, .cb-about .cb-about-journey-grid, .cb-about .cb-about-cta { grid-template-columns: 1fr; gap: 24px; }
   .cb-about .cb-about-story-text, .cb-about .cb-about-why > div:first-child > p:last-child { line-height: 1.8; }
   .cb-about .cb-about-supply-intro { margin-top: 18px; font-size: .95rem; }
@@ -177,3 +178,5 @@
   .cb-about [data-reveal].about-awaiting, .cb-about [data-reveal="scale"].about-awaiting { opacity: 1; transform: none; }
   .cb-about .cb-about-progress { display: none; }
 }
+
+@media print { .cb-about [data-reveal], .cb-about [data-reveal].about-awaiting { opacity: 1 !important; transform: none !important; animation: none !important; } .cb-about .cb-about-progress { display: none; } }

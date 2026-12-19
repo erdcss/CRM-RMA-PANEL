@@ -81,12 +81,15 @@ export default function B2BAboutPage() {
       if (progressRef.current) progressRef.current.style.transform = "scaleX(" + value + ")";
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(updateProgress); };
+    const scroller = root.closest(".b2b-site");
+    scroller?.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule, { passive: true });
     schedule();
     return () => {
       revealAll();
       reducedMotion.removeEventListener?.("change", onPreferenceChange);
+      scroller?.removeEventListener("scroll", schedule);
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
       if (frame) cancelAnimationFrame(frame);
@@ -116,7 +119,7 @@ export default function B2BAboutPage() {
         </div>
         <div className="cb-about-shell cb-about-hero-foot">
           <span><span className="cb-about-yellow-dot"/> İşletmeden işletmeye toptan tedarik</span>
-          <a href="#biz-kimiz">Hikâyemizi keşfedin <ArrowDown size={17} aria-hidden="true"/></a>
+          <nav aria-label="Hakkımızda bölümleri"><a href="#tedarik">Ne yapıyoruz?</a><a href="#sektorler">Kimlere hizmet veriyoruz?</a><a href="#surec">Tedarik süreci <ArrowDown size={15} aria-hidden="true"/></a></nav>
         </div>
       </section>
 

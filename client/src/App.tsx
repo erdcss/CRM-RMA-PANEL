@@ -248,9 +248,10 @@ function B2BWebsite() {
   useEffect(() => {
     const scroller = document.querySelector<HTMLElement>(".b2b-site");
     if (scroller) scroller.scrollTop = 0;
+    if (routePath !== "/hakkimizda" && document.title === "Hakkımızda · Çalışkan B2B | İşletmelere toptan tedarik") document.title = "Çalışkan B2B";
   }, [routePath]);
   useEffect(() => {
-    document.title = "Çalışkan B2B";
+    document.title = routePath === "/hakkimizda" ? "Hakkımızda · Çalışkan B2B | İşletmelere toptan tedarik" : "Çalışkan B2B";
     void trackSession();
     const timer = window.setInterval(() => {
       void trackSession();
