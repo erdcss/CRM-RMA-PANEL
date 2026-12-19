@@ -5,7 +5,7 @@ import {quickAddB2BOrder} from "@/lib/b2b-quick-order";
 import {trackMetaEvent} from "@/lib/meta-pixel";
 import { B2BNewArrivalBadge } from "@/components/b2b-new-arrival-badge";
 import { B2BTimedOffer } from "@/components/b2b-timed-offer";
-import { BadgeCheck, Ban, Package, PackageX, ShoppingBag, Loader2 } from "lucide-react";
+import { BadgeCheck, Ban, Package, PackageX, ShoppingBag, ShoppingCart, Loader2 } from "lucide-react";
 import { type UnifiedB2BProduct, unifiedProductHref } from "@/lib/b2b-marketplace-products";
 
 export function B2BProductCard({
@@ -90,9 +90,10 @@ export function B2BProductCard({
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span className="text-[11px] font-normal text-slate-400 line-through sm:text-xs">{formatPrice(product.original_price)}</span>
                 <strong className={`text-base font-black sm:text-lg ${cannotOrder ? "text-slate-400" : "text-red-600"}`}>{formatPrice(product.price)}</strong>
+                <span className="inline-flex shrink-0 whitespace-nowrap rounded-md bg-gradient-to-r from-green-700 to-green-600 px-1.5 py-0.5 text-[10px] font-bold leading-4 text-white shadow-sm sm:text-[11px]">+KDV dahil</span>
                 <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-extrabold text-red-700">KAMPANYA</span>
               </div>
-            ) : formatPrice(product.price)) : showPrice ? "Fiyat için giriş yapın" : "Fiyat bilgisi gizli"}
+            ) : (<div className="flex flex-wrap items-center gap-1.5"><span>{formatPrice(product.price)}</span><span className="inline-flex shrink-0 whitespace-nowrap rounded-md bg-gradient-to-r from-green-700 to-green-600 px-1.5 py-0.5 text-[10px] font-bold leading-4 text-white shadow-sm sm:text-[11px]">+KDV dahil</span></div>)) : showPrice ? "Fiyat için giriş yapın" : "Fiyat bilgisi gizli"}
           </div>
           {product.timed_campaign_end_at ? <B2BTimedOffer compact endAt={product.timed_campaign_end_at} title={product.timed_campaign_title} stock={loggedIn ? product.stock : null} unitsPerBox={product.units_per_box}/> : null}
           {cannotOrder ? (
@@ -102,8 +103,14 @@ export function B2BProductCard({
             </div>
           ) : null}
           <div className="mt-auto grid min-w-0 grid-cols-2 gap-1 pt-2 text-[10px] leading-snug sm:gap-2 sm:pt-3 sm:text-[11px]">
-            <div className={`min-w-0 break-words rounded-md p-1.5 sm:rounded-lg sm:p-2 ${cannotOrder ? "bg-slate-100 text-slate-400" : "bg-slate-100"}`}>Koli içi<br /><b>{pack} adet</b></div>
-            <div className={`min-w-0 break-words rounded-md p-1.5 sm:rounded-lg sm:p-2 ${cannotOrder ? "bg-slate-100 text-slate-400" : "bg-amber-50"}`}>Min. alım<br /><b>{minBoxes} koli</b></div>
+            <div className={`flex min-w-0 items-center gap-1 rounded-lg p-1.5 sm:gap-2 sm:p-2 ${cannotOrder ? "bg-slate-100 text-slate-400" : "bg-blue-50 text-blue-800"}`}>
+              <Package aria-hidden="true" className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
+              <div className="min-w-0 break-words border-l border-current/20 pl-1 sm:pl-2"><span>Koli içi</span><br /><b className="text-[11px] sm:text-xs">{pack} adet</b></div>
+            </div>
+            <div className={`flex min-w-0 items-center gap-1 rounded-lg p-1.5 sm:gap-2 sm:p-2 ${cannotOrder ? "bg-slate-100 text-slate-400" : "bg-amber-50 text-amber-800"}`}>
+              <ShoppingCart aria-hidden="true" className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
+              <div className="min-w-0 break-words border-l border-current/20 pl-1 sm:pl-2"><span>Min. alım</span><br /><b className="text-[11px] sm:text-xs">{minBoxes} koli</b></div>
+            </div>
           </div>
         </div>
       </article>
