@@ -72,9 +72,15 @@ export function B2BProductCard({
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span className="text-[11px] font-normal text-slate-400 line-through sm:text-xs">{formatPrice(product.original_price)}</span>
                 <strong className={`text-base font-black sm:text-lg ${cannotOrder ? "text-slate-400" : "text-red-600"}`}>{formatPrice(product.price)}</strong>
+                <span className="inline-flex shrink-0 whitespace-nowrap rounded-md bg-gradient-to-r from-green-700 to-green-600 px-1.5 py-0.5 text-[10px] font-bold leading-4 text-white shadow-sm sm:text-[11px]">+KDV dahil</span>
                 <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-extrabold text-red-700">KAMPANYA</span>
               </div>
-            ) : formatPrice(product.price)) : showPrice ? "Fiyat için giriş yapın" : "Fiyat bilgisi gizli"}
+            ) : (
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                <span>{formatPrice(product.price)}</span>
+                <span className="inline-flex shrink-0 whitespace-nowrap rounded-md bg-gradient-to-r from-green-700 to-green-600 px-1.5 py-0.5 text-[10px] font-bold leading-4 text-white shadow-sm sm:text-[11px]">+KDV dahil</span>
+              </div>
+            )) : showPrice ? "Fiyat için giriş yapın" : "Fiyat bilgisi gizli"}
           </div>
           {product.timed_campaign_end_at ? <B2BTimedOffer compact endAt={product.timed_campaign_end_at} title={product.timed_campaign_title} stock={product.stock} unitsPerBox={product.units_per_box}/> : null}
           {cannotOrder ? (
