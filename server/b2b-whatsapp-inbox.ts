@@ -471,7 +471,7 @@ function startAlerts(){
       const c=cfg()!;
       await Promise.all([checkTemplate(c),checkSender(c)]);
       // Only retry definite name rejections, never tests or uncertain deliveries.
-      if(senderNameState==="APPROVED"||senderNameState==="UNAVAILABLE"||senderNameState==="NONE"){
+      if(["APPROVED","AVAILABLE_WITHOUT_REVIEW","UNAVAILABLE","NONE"].includes(senderNameState)){
         await pool!.query(`UPDATE b2b_admin_wa_alerts SET status='waiting',updated_at=now()
           WHERE status='failed' AND NOT is_test AND wamid IS NULL AND error_code='meta_http_400_error_131037'
           AND created_at>now()-interval '24 hours' AND updated_at<now()-interval '15 minutes'`);
