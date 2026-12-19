@@ -2,7 +2,7 @@ import OpenAI from "openai";
 import {pool} from "./db";
 import {ensurePrivateProductSchema} from "./b2b-private-products";
 import {normalizedB2BCustomerEmail} from "./b2b-customer-credentials";
-export const automationDefaults={ai_draft:false,ai_auto:false,wa_welcome:false,email_reminder:false,marketing_welcome:true,bulk:true,approval_whatsapp:true} as const;
+export const automationDefaults={application_alert:true,ai_draft:false,ai_auto:false,wa_welcome:false,email_reminder:false,marketing_welcome:true,bulk:true,approval_whatsapp:true} as const;
 export type AutomationKey=keyof typeof automationDefaults;
 let schema:Promise<void>|null=null;
 export async function ensureAutomationSchema(){

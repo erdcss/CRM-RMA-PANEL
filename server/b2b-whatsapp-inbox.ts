@@ -91,6 +91,32 @@ function diagnostic(g:Awaited<ReturnType<typeof graph>>):string{
 export function registerWhatsAppInboxRoutes(app:Express,requireAdmin:RequestHandler){
   const base="/api/admin/b2b-whatsapp-inbox";
   app.use(base,(_req,res,next)=>{res.setHeader("Cache-Control","no-store");next();});
+
+  startAlerts();
+  app.get(base+"/application-alert",requireAdmin,async(_req,res)=>{
+    try{
+      await readyAlerts();
+      const result=await pool!.query(`SELECT DISTINCT ON (a.is_test) a.is_test,coalesce(r.status,a.status) AS status,a.error_code,a.created_at
+        FROM b2b_admin_wa_alerts a LEFT JOIN b2b_wa_inbox_receipts r ON r.sender_id=$1 AND r.wamid=a.wamid
+        ORDER BY a.is_test,a.id DESC`,[senderId()]);
+      return res.json({to:"0"+alertTo.slice(2),template:cfg()?templateState:"NO_CONFIG",recent:result.rows});
+    }catch{return res.status(503).json({error:"Bildirim geçmişi alınamadı."});}
+  });
+  let lastTest=0;
+  app.post(base+"/application-alert/test",requireAdmin,async(req,res)=>{
+    if(!req.is("application/json")||req.body?.test!==true)return res.sendStatus(400);
+    const c=cfg();
+    if(!c)return res.status(409).json({error:"WhatsApp bağlantısı eksik."});
+    if(Date.now()-lastTest<30000)return res.status(429).json({error:"İki test arasında 30 saniye bekleyin."});
+    lastTest=Date.now();
+    try{
+      await readyAlerts();
+      const status=await sendAlert(c,true);
+      if(status==="blocked")return res.status(409).json({error:"24 saatlik sohbet penceresi kapalı. Şablon onayını bekleyin veya kendi numaranızdan işletme hattına mesaj yazıp tekrar deneyin."});
+      if(status!=="accepted")return res.status(502).json({error:status==="failed"?"Meta mesajı reddetti. Hata kodunu kontrol edin.":"Gönderim sonucu doğrulanamadı."});
+      return res.json({ok:true});
+    }catch{return res.status(503).json({error:"Test sonucu doğrulanamadı."});}
+  });
   app.get(base+"/connection",requireAdmin,(_req,res)=>{
     const missing=["WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMBER_ID","WHATSAPP_APP_SECRET","WHATSAPP_WEBHOOK_VERIFY_TOKEN"].filter(k=>!process.env[k]?.trim());
     return res.json({configured:!!cfg()&&missing.length===0,missing,postgres:!!pool,phoneId:senderId(),version:process.env.WHATSAPP_GRAPH_VERSION||"v24.0",webhookPath:"/api/webhooks/whatsapp"});
@@ -321,4 +347,120 @@ export function startWhatsAppSalesWorker(){
     }catch{console.error("WhatsApp sales automation worker failed");}finally{autoBusy=false;}
   };
   void tick();setInterval(()=>void tick(),15000).unref?.();
+}
+
+// Only the CRM service owns the Meta credentials. Capture applications from
+// both storefront and mobile in the same transaction as the user change.
+const alertTo="905340432878";
+const alertTemplate="caliskan_yeni_firma_basvurusu_v1";
+const alertBody="Çalışkan B2B • Yeni üyelik başvurusu\nFirma: {{1}}\nTelefon: {{2}}\nBaşvuruyu yönetim panelinden inceleyebilirsiniz.";
+let templateState="CHECKING", nextCheck=0, alertReady:Promise<void>|undefined;
+async function initAlerts(){
+  await ensureSchema();
+  await automationState("application_alert");
+  await pool!.query(`
+    CREATE TABLE IF NOT EXISTS b2b_admin_wa_alerts(
+      id BIGSERIAL PRIMARY KEY, applicant INTEGER, is_test BOOLEAN NOT NULL DEFAULT false,
+      status TEXT NOT NULL DEFAULT 'waiting', created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), wamid TEXT, error_code TEXT);
+    CREATE INDEX IF NOT EXISTS b2b_admin_wa_wait ON b2b_admin_wa_alerts(id) WHERE status='waiting';
+    CREATE OR REPLACE FUNCTION public.b2b_capture_application() RETURNS trigger LANGUAGE plpgsql AS $fn$
+    BEGIN
+      IF TG_OP='UPDATE' AND OLD.application_status IS NOT DISTINCT FROM 'pending' THEN RETURN NEW; END IF;
+      IF NOT EXISTS(SELECT 1 FROM public.b2b_automation_settings WHERE key='application_alert' AND NOT enabled) THEN
+        INSERT INTO public.b2b_admin_wa_alerts(applicant) VALUES(NEW.id);
+      END IF;
+      RETURN NEW;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'B2B application alert enqueue failed %', SQLSTATE;
+      RETURN NEW;
+    END $fn$;
+    DO $install$
+    BEGIN
+      IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.users'::regclass AND tgname='b2b_capture_application') THEN
+        CREATE TRIGGER b2b_capture_application AFTER INSERT OR UPDATE OF application_status ON public.users
+          FOR EACH ROW WHEN (NEW.role='b2b_customer' AND NEW.application_status='pending')
+          EXECUTE FUNCTION public.b2b_capture_application();
+      END IF;
+    END $install$;
+  `);
+}
+function readyAlerts(){
+  return alertReady??=initAlerts().catch(e=>{alertReady=undefined;throw e;});
+}
+async function checkTemplate(c:NonNullable<ReturnType<typeof cfg>>){
+  if(Date.now()<nextCheck)return;
+  nextCheck=Date.now()+60000;
+  const account=process.env.WHATSAPP_BUSINESS_ACCOUNT_ID?.trim()||"";
+  if(!/^\d{5,25}$/.test(account)){templateState="NO_ACCOUNT";return;}
+  try{
+    const list=await graph(c,"/message_templates?name="+alertTemplate+"&fields=name,status,language,components",undefined,account);
+    if(!list.ok||!Array.isArray(list.result.data)){templateState=list.code;return;}
+    const t=list.result.data.find((x:any)=>x.name===alertTemplate&&x.language==="tr");
+    if(t){
+      templateState=t.components?.find((x:any)=>x.type==="BODY")?.text===alertBody?String(t.status):"BODY_MISMATCH";
+    }else if(await claimAutomation("application_template",account+":"+alertTemplate)){
+      const created=await graph(c,"/message_templates",{name:alertTemplate,category:"UTILITY",language:"tr",
+        components:[{type:"BODY",text:alertBody,example:{body_text:[["Örnek Firma","0500 000 00 00"]]}}]},account);
+      templateState=created.ok?String(created.result.status||"PENDING"):created.code;
+      await finishAutomation("application_template",account+":"+alertTemplate,templateState);
+    }else if(!templateState.startsWith("meta_"))templateState="NOT_FOUND";
+    if(templateState==="APPROVED")nextCheck=Date.now()+3600000;
+  }catch{templateState="CHECK_FAILED";}
+  finally{console.info("[application-alert] template",templateState);}
+}
+function alertPayload(company:string,phone:string,open:boolean){
+  const clean=(v:string)=>String(v||"").replace(/[\s\u0000-\u001f\u202a-\u202e\u2066-\u2069]+/g," ").trim();
+  const name=clean(company).slice(0,180)||"Firma adı belirtilmedi";
+  const tel=clean(phone).replace(/[^+0-9 ()-]/g,"").slice(0,32)||"Telefon belirtilmedi";
+  const base={messaging_product:"whatsapp",to:alertTo};
+  return open?{...base,type:"text",text:{preview_url:false,body:alertBody.replace("{{2}}",()=>tel).replace("{{1}}",()=>name)}}:
+    {...base,type:"template",template:{name:alertTemplate,language:{code:"tr"},components:[
+      {type:"body",parameters:[{type:"text",text:name},{type:"text",text:tel}]}]}};
+}
+async function sendAlert(c:NonNullable<ReturnType<typeof cfg>>,test:boolean){
+  const inbound=await pool!.query("SELECT max(event_at) AS last FROM b2b_wa_inbox_messages WHERE sender_id=$1 AND contact_id=$2 AND direction='in'",[c.sender,alertTo]);
+  const open=isWaWindowOpen(inbound.rows[0]?.last);
+  if(!open&&templateState!=="APPROVED")return "blocked";
+  const row=test?(await pool!.query("INSERT INTO b2b_admin_wa_alerts(is_test,status) VALUES(true,'sending') RETURNING id")).rows[0]:
+    (await pool!.query(`WITH next AS (SELECT id FROM b2b_admin_wa_alerts WHERE status='waiting' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
+      UPDATE b2b_admin_wa_alerts a SET status='sending',updated_at=now() FROM next WHERE a.id=next.id RETURNING a.id,a.applicant`)).rows[0];
+  if(!row)return "empty";
+  let status="unknown",wamid=null,code=null;
+  try{
+    const user=test?{company_name:"TEST • Örnek Firma",phone:"0500 000 00 00"}:
+      (await pool!.query("SELECT company_name,phone FROM users WHERE id=$1 AND role='b2b_customer' AND application_status<>'deleted'",[row.applicant])).rows[0];
+    if(!user||(!test&&!await automationEnabled("application_alert")))status="skipped";
+    else{
+      const g=await graph(c,"/messages",alertPayload(user.company_name,user.phone,open));
+      wamid=g.result?.messages?.[0]?.id||null;
+      if(g.ok&&wamid)status="accepted";
+      else if(!g.ok){status="failed";code=g.code;}
+    }
+  }catch{status="unknown";}
+  await pool!.query("UPDATE b2b_admin_wa_alerts SET status=$2,wamid=$3,error_code=$4,updated_at=now() WHERE id=$1",[row.id,status,wamid,code]);
+  console.info("[application-alert]",test?"test":"application",status,code||"");
+  return status;
+}
+let alertBusy=false,alertStarted=false;
+function startAlerts(){
+  if(alertStarted||!pool||!cfg())return;
+  alertStarted=true;
+  async function tick(){
+    if(alertBusy)return;
+    alertBusy=true;
+    try{
+      await readyAlerts();
+      if(!await automationEnabled("application_alert"))return;
+      const c=cfg()!;
+      await checkTemplate(c);
+      await pool!.query(`UPDATE b2b_admin_wa_alerts SET status=CASE WHEN status='sending' THEN 'unknown' ELSE 'expired' END
+        WHERE (status='sending' AND updated_at<now()-interval '3 minutes') OR (status='waiting' AND created_at<now()-interval '24 hours')`);
+      const pending=await pool!.query("SELECT id FROM b2b_admin_wa_alerts WHERE status='waiting' LIMIT 5");
+      for(const _ of pending.rows)if(await sendAlert(c,false)==="blocked")break;
+    }catch(e:any){console.error("[application-alert] worker",e?.code||"error");}
+    finally{alertBusy=false;}
+  }
+  void tick();
+  setInterval(tick,10000).unref();
 }
