@@ -271,9 +271,9 @@ export default function B2BStorefront() {
               {verifiedStores.slice(0, 4).map(shop => (
                 <Link key={shop.id} href={"/magaza/" + encodeURIComponent(shop.slug)} className="group min-w-0 overflow-hidden rounded-2xl border bg-white transition hover:border-amber-300 hover:shadow-md">
                   <div className="relative aspect-[3/1] bg-[#FFCD00]">
-                    {shop.content?.bannerUrl ? <img src={shop.content.bannerUrl} alt="" className="h-full w-full object-cover"/> : null}
+                    {shop.content?.bannerUrl ? <img src={shop.content.bannerUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover"/> : null}
                     <span className="absolute -bottom-5 left-3 flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl border-2 border-white bg-white text-amber-700 shadow">
-                      {shop.content?.logoUrl ? <img src={shop.content.logoUrl} alt={shop.company_name + " logosu"} className="h-full w-full object-contain"/> : <Store className="h-6 w-6"/>}
+                      {shop.content?.logoUrl ? <img src={shop.content.logoUrl} alt={shop.company_name + " logosu"} loading="lazy" decoding="async" className="h-full w-full object-contain"/> : <Store className="h-6 w-6"/>}
                     </span>
                   </div>
                   <div className="px-3 pb-4 pt-8">
@@ -412,7 +412,7 @@ function HomepageBanners({homepage}:{homepage:B2BHomepageCategories}){
         const href=bannerHref(banner);
         const desktop=b2bCategoryImage(banner.imageId)||b2bCategoryImage(banner.mobileImageId);
         const mobile=b2bCategoryImage(banner.mobileImageId)||desktop;
-        const image=<picture className="block aspect-[4/3] w-full bg-[#171719] md:aspect-[4/1]"><source media="(max-width: 767px)" srcSet={mobile||undefined}/><img src={desktop||undefined} alt={banner.title||"Çalışkan B2B kampanya görseli"} className="block h-full w-full object-contain" loading={i===0?"eager":"lazy"}/></picture>;
+        const image=<picture className="block aspect-[4/3] w-full bg-[#171719] md:aspect-[4/1]"><source media="(max-width: 767px)" srcSet={mobile||undefined}/><img src={desktop||undefined} alt={banner.title||"Çalışkan B2B kampanya görseli"} className="block h-full w-full object-contain" loading={i===0?"eager":"lazy"} fetchPriority={i===0?"high":"low"} decoding="async"/></picture>;
         return <div key={banner.id||banner.imageId} className="w-full shrink-0 snap-start overflow-hidden rounded-md md:rounded-2xl">
           {href?<a href={href} className="block">{image}</a>:image}
         </div>;
