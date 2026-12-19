@@ -1,0 +1,104 @@
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+
+// This cache contains only public catalog thumbnails, not account-specific images.
+// A digest of the original bytes invalidates it when an item image is replaced.
+const maxCacheBytes = 24 * 1024 * 1024;
+const maxEntries = 256;
+const maxJobs = 8;
+const maxConcurrent = 3;
+const cache = new Map<string, Buffer>();
+const pending = new Map<string, Promise<Buffer | null>>();
+const queue: Array<() => void> = [];
+let cacheBytes = 0;
+let active = 0;
+
+function remember(key: string, value: Buffer) {
+  cache.set(key, value);
+  cacheBytes += value.length;
+  while (cache.size > maxEntries || cacheBytes > maxCacheBytes) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    const entry = cache.get(oldest);
+    if (entry) cacheBytes -= entry.length;
+    cache.delete(oldest);
+  }
+}
+
+function runThumbnail(input: Buffer): Promise<Buffer | null> {
+  return new Promise(resolve => {
+    let settled = false;
+    let size = 0;
+    const chunks: Buffer[] = [];
+    // ffmpeg is already included in the production container. Decode a single
+    // frame, keep aspect ratio, never upscale, and bound CPU, output and time.
+    const child = spawn("ffmpeg", [
+      "-hide_banner", "-loglevel", "error", "-nostdin",
+      "-threads", "1", "-filter_threads", "1", "-protocol_whitelist", "pipe", "-max_pixels", "16000000", "-i", "pipe:0",
+      "-frames:v", "1", "-vf", "scale='min(512,iw)':'min(512,ih)':force_original_aspect_ratio=decrease",
+      "-c:v", "libwebp", "-quality", "82", "-compression_level", "3",
+      "-threads", "1", "-f", "webp", "pipe:1",
+    ], { stdio: ["pipe", "pipe", "ignore"] });
+    const finish = (result: Buffer | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => { child.kill("SIGKILL"); finish(null); }, 1800);
+    child.on("error", () => finish(null));
+    child.stdin.on("error", () => { /* malformed input: process exit is handled below */ });
+    child.stdout.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > 512 * 1024) {
+        child.kill("SIGKILL");
+        finish(null);
+      } else if (!settled) chunks.push(chunk);
+    });
+    child.on("close", code => {
+      if (code !== 0 || settled || !size || size >= input.length) return finish(null);
+      const output = Buffer.concat(chunks);
+      return finish(output.toString("ascii", 0, 4) === "RIFF" &&
+        output.toString("ascii", 8, 12) === "WEBP" ? output : null);
+    });
+    child.stdin.end(input);
+  });
+}
+
+function drain() {
+  while (active < maxConcurrent && queue.length) {
+    active++;
+    queue.shift()?.();
+  }
+}
+
+export async function getPublicProductThumbnail(input: Buffer): Promise<Buffer | null> {
+  // Tiny or unexpectedly large assets do not need (or should not enter) the queue.
+  if (input.length <= 64 * 1024 || input.length > 6 * 1024 * 1024) return null;
+  const key = createHash("sha256").update(input).digest("hex");
+  const existing = cache.get(key);
+  if (existing) {
+    cache.delete(key);
+    cache.set(key, existing);
+    return existing;
+  }
+  const current = pending.get(key);
+  if (current) return current;
+  // Keep first requests responsive during a catalog-wide cold start.
+  if (pending.size >= maxJobs) return null;
+  const task = new Promise<Buffer | null>(resolve => {
+    queue.push(() => {
+      void runThumbnail(input).then(result => {
+        if (result) remember(key, result);
+        resolve(result);
+      }, () => resolve(null)).finally(() => {
+        active--;
+        pending.delete(key);
+        drain();
+      });
+    });
+  });
+  pending.set(key, task);
+  drain();
+  return task;
+}
