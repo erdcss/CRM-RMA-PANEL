@@ -9,7 +9,7 @@ import {
   PRODUCT_ROW_END_HOLD_MS,
 } from "@/lib/b2b-product-auto-scroll";
 
-const PAGE_SIZE = 60;
+const PAGE_SIZE = 24;
 const AUTO_SCROLL_PAGE_SIZE = 24;
 const MANUAL_SCROLL_PAUSE_MS = 8000;
 
@@ -232,7 +232,7 @@ function B2BProductGrid({
         observer.disconnect();
         setVisibleCount(count => Math.min(count + pageSize, products.length));
       },
-      { root, rootMargin: "700px 0px", threshold: 0 },
+      { root, rootMargin: "300px 0px", threshold: 0 },
     );
     observer.observe(sentinelRef.current);
     return () => observer.disconnect();
