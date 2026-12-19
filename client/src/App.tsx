@@ -70,6 +70,7 @@ const B2BSupport = lazy(() => import("@/pages/b2b-support"));
 const B2BPrivacyPage = lazy(() => import("@/pages/b2b-privacy"));
 const B2BTermsPage = lazy(() => import("@/pages/b2b-terms"));
 const B2BInfoPage = lazy(() => import("@/pages/b2b-info"));
+const B2BAboutPage = lazy(() => import("@/pages/b2b-about"));
 const AdminMarketplace = lazy(() => import("@/pages/admin-marketplace"));
 const MarketplaceSeller = lazy(() => import("@/pages/marketplace-seller"));
 const MarketplaceSellerProduct = lazy(() => import("@/pages/marketplace-seller-product"));
@@ -304,7 +305,7 @@ function B2BWebsite() {
         <Route path="/siparislerim" component={B2BOrders} />
         <Route path="/odeme" component={B2BPaymentPage} />
         <Route path="/destek" component={B2BSupport} />
-        <Route path="/hakkimizda" component={B2BInfoPage} />
+        <Route path="/hakkimizda" component={B2BAboutPage} />
         <Route path="/iletisim" component={B2BInfoPage} />
         <Route path="/kampanyalar" component={B2BRoundCampaign} />
         <Route path="/akademi" component={B2BInfoPage} />
