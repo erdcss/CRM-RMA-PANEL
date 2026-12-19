@@ -5,7 +5,7 @@ import { trackProductView, trackMetaProductView, trackCustomerProductVisit, trac
 import { metaConsent, trackMetaEvent } from "@/lib/meta-pixel";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRoute } from "wouter";
-import { ArrowLeft, BadgeCheck, Bell, Boxes, ChevronLeft, ChevronRight, CreditCard, Minus, Package, PackageX, Plus, ShieldCheck, ShoppingBag, Store, Truck } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Bell, ChevronLeft, ChevronRight, CreditCard, Minus, Package, PackageX, Plus, ShoppingCart, ShoppingBag, Store, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2BHeader } from "@/components/b2b-header";
 import { B2BFooter } from "@/components/b2b-footer";
@@ -209,18 +209,18 @@ export default function B2BProductPage() {
     <div className="min-h-screen bg-[#f6f7f9] text-slate-950">
       <B2BHeader />
 
-      <main className="mx-auto max-w-6xl px-4 py-4 sm:py-6">
+      <main className="mx-auto max-w-7xl px-3 py-3 sm:px-5 sm:py-6">
         <PreviousPageLink href="/" className="mb-4 inline-flex items-center text-sm font-medium text-slate-500 hover:text-slate-950">
           <ArrowLeft className="mr-2 h-4 w-4" /> Ürünlere dön
         </PreviousPageLink>
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,42%)_minmax(0,58%)] lg:gap-6">
+        <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-5">
           {/* Keep the image card compact rather than stretching it to the details column.
               On desktop it follows the product details while scrolling, then stops at
               the end of this grid row. Mobile keeps the natural document flow. */}
           <section className="min-w-0 self-start overflow-hidden rounded-2xl border bg-white lg:sticky lg:top-20"
             aria-label="Ürün görsel galerisi">
-            <div className="relative flex aspect-[5/4] w-full items-center justify-center overflow-hidden bg-white touch-pan-y"
+            <div className="relative flex aspect-square max-h-[420px] w-full lg:max-h-[620px] items-center justify-center overflow-hidden bg-white touch-pan-y"
               onTouchStart={onGalleryTouchStart} onTouchEnd={onGalleryTouchEnd}>
               <B2BNewArrivalBadge createdAt={homepageArrivalTimestamp(product)} size="detail" />
                {currentImage ? (
@@ -266,19 +266,19 @@ export default function B2BProductPage() {
                   <button key={index} type="button" onClick={()=>setImageIndex(index)}
                     aria-label={`${index+1}. ürün görselini göster`}
                     aria-current={index===currentImageIndex?"true":undefined}
-                    className={`h-[65px] w-[65px] shrink-0 overflow-hidden rounded-xl border-2 bg-white p-1 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 sm:h-[72px] sm:w-[72px] ${index===currentImageIndex?"border-amber-400":"border-slate-100 hover:border-slate-300"}`}>
+                    className={`h-[65px] w-[65px] shrink-0 overflow-hidden rounded-xl border-2 bg-white p-1 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 sm:h-[72px] sm:w-[72px] ${index===currentImageIndex?"border-blue-600":"border-slate-100 hover:border-slate-300"}`}>
                     <img src={src} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-contain"/>
                   </button>
                 )}
               </div>:null}
           </section>
 
-          <section className="rounded-xl border bg-white p-4 sm:p-5">
+          <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-6">
             <div className="text-xs text-slate-500">Stok Kodu: <b className="text-slate-700">{product.sku || "—"}</b></div>
-            <h1 className="mt-2 text-xl font-black leading-tight sm:text-2xl">{product.name || "Ürün"}</h1>
+            <h1 className="mt-2 text-xl font-black leading-tight sm:text-3xl">{product.name || "Ürün"}</h1>
             <Link
                href={isSupplier ? "/magaza/" + encodeURIComponent(product.seller_slug!) : "/"}
-               className="mt-4 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 transition hover:border-amber-300 hover:bg-amber-50"
+               className="mt-4 flex items-center gap-3 rounded-xl border border-slate-200 bg-blue-50/50 p-3 transition hover:border-blue-300 hover:bg-blue-50"
                aria-label={isSupplier ? "Satıcı mağazasını görüntüle" : "Çalışkan B2B mağazasını görüntüle"}
              >
                <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white text-amber-900">
@@ -295,7 +295,7 @@ export default function B2BProductPage() {
                    <span className="truncate">{isSupplier ? product.seller_name || "Onaylı tedarikçi" : "Çalışkan B2B"}</span>
                    <BadgeCheck className="h-4 w-4 shrink-0 text-green-600" aria-label="Doğrulanmış satıcı"/>
                  </span>
-                 <span className="mt-1 block text-xs font-medium text-amber-800">
+                 <span className="mt-1 block text-xs font-medium text-blue-700">
                    {isSupplier ? "Mağazayı görüntüle →" : "Çalışkan mağazasını gör →"}
                  </span>
                </span>
@@ -331,10 +331,10 @@ export default function B2BProductPage() {
                 </div>
               )}
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="b2b-product-price-row">
-                <div className={`text-2xl font-black ${cannotOrder ? "text-slate-400" : hasCampaign ? "text-red-600" : "text-slate-950"}`}>
+                <div className={`text-2xl font-black sm:text-4xl ${cannotOrder ? "text-slate-400" : hasCampaign ? "text-red-600" : "text-slate-950"}`}>
                   {loggedIn && product.price !== null && product.price !== undefined ? formatProductPrice(product.price) : "Fiyat için giriş yapın"}
                 </div>
-                {loggedIn && product.price !== null && product.price !== undefined && <span className="text-xs font-semibold leading-5 text-slate-700" data-testid="b2b-vat-inclusive-note">Fiyatlarımıza KDV dahildir</span>}
+                {loggedIn && product.price !== null && product.price !== undefined && <span className="rounded-md bg-green-700 px-2 py-1 text-xs font-bold leading-5 text-white" data-testid="b2b-vat-inclusive-note">+KDV dahil</span>}
               </div>
               {loggedIn ? (
                 <div className="mt-1 text-xs text-slate-500">
@@ -349,8 +349,8 @@ export default function B2BProductPage() {
 
             {product.timed_campaign_end_at ? <B2BTimedOffer endAt={product.timed_campaign_end_at} title={product.timed_campaign_title} stock={product.stock} unitsPerBox={product.units_per_box}/> : null}
             <div className="mt-5 grid grid-cols-2 gap-2 sm:gap-3">
-              <Info icon={<Boxes className="h-5 w-5" />} label="Koli içi" value={`${pack} adet`} />
-              <Info icon={<ShieldCheck className="h-5 w-5" />} label="Minimum" value={`${min} koli`} />
+              <Info icon={<Package className="h-6 w-6 sm:h-8 sm:w-8" />} label="Koli içi" value={`${pack} adet`} />
+              <Info icon={<ShoppingCart className="h-6 w-6 sm:h-8 sm:w-8" />} label="Min. alım" value={`${min} koli`} amber />
             </div>
 
             {product.allow_backorder&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">Tedarik durumuna göre teslimat süresi değişebilir.</p>}
@@ -368,8 +368,8 @@ export default function B2BProductPage() {
                 </Link>
               </div>
             ) : loggedIn ? (
-              <div className="mt-5 rounded-xl border p-4">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+              <div className="mt-4 rounded-xl border border-slate-200 p-3 sm:p-4">
+                <div className="flex min-w-0 flex-col gap-4">
                   <div>
                     <div className="text-sm font-semibold">Sipariş edilen koli adedi</div>
                     <div className="mt-1 text-xs text-slate-500">
@@ -408,11 +408,12 @@ export default function B2BProductPage() {
                     </div>
                   </div>
 
-                  <div className="flex flex-col gap-2 sm:min-w-52">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3"><span className="text-sm text-slate-600">Toplam Tutar · {effectiveQuantity * pack} adet</span><strong className="text-xl font-black tabular-nums sm:text-2xl">{formatProductPrice(boxTotal)}</strong></div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <Button
                       type="button"
                       disabled={maxBoxes < min || busy}
-                      className={added?"bg-green-500 text-white hover:bg-green-600 transition-colors":"transition-colors"}
+                      className={added?"min-h-12 bg-green-600 text-white hover:bg-green-700 transition-colors":"min-h-12 bg-blue-600 text-white hover:bg-blue-700 transition-colors"}
                       onClick={async () => {
                         if (isSupplier) {
                           if (busy) return;
@@ -459,7 +460,7 @@ export default function B2BProductPage() {
                       <ShoppingBag className="mr-2 h-4 w-4" />
                       {added ? "Siparişlere Eklendi" : "Siparişlere Ekle"}
                     </Button>
-                    <Button asChild disabled={maxBoxes < min} variant="outline">
+                    <Button asChild disabled={maxBoxes < min} variant="outline" className="min-h-12">
                       <Link href={isSupplier ? "/siparislerim" : `/odeme?productId=${encodeURIComponent(String(product.id))}&qty=${effectiveQuantity}`}>
                         <CreditCard className="mr-2 h-4 w-4" />
                         {isSupplier ? "Siparişlerim" : "Hemen Öde"}
@@ -534,12 +535,14 @@ export default function B2BProductPage() {
   );
 }
 
-function Info({ icon, label, value, valueClassName }: { icon: ReactNode; label: string; value: string; valueClassName?: string }) {
+function Info({ icon, label, value, amber = false }: { icon: ReactNode; label: string; value: string; amber?: boolean }) {
   return (
-    <div className="rounded-xl border p-3">
-      <div className="text-slate-500">{icon}</div>
-      <div className="mt-3 text-[11px] text-slate-500">{label}</div>
-      <b className={`mt-1 block text-sm ${valueClassName || ""}`}>{value}</b>
+    <div className={`flex min-w-0 items-center gap-2 rounded-xl p-3 sm:gap-4 sm:p-4 ${amber ? "bg-amber-50 text-amber-800" : "bg-blue-50 text-blue-800"}`}>
+      <div className="shrink-0" aria-hidden="true">{icon}</div>
+      <div className="min-w-0 break-words border-l border-current/20 pl-2 sm:pl-4">
+        <div className="text-xs">{label}</div>
+        <b className="block text-base text-slate-950 sm:text-xl">{value}</b>
+      </div>
     </div>
   );
 }
