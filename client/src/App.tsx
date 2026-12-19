@@ -10,63 +10,8 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { RefreshCw } from "lucide-react";
 import { NotificationCenter } from "@/components/notification-center";
-import Dashboard from "@/pages/dashboard";
-import Kayitlar from "@/pages/kayitlar";
-import Istatistikler from "@/pages/istatistikler";
-import Musteriler from "@/pages/musteriler";
-import Ayarlar from "@/pages/ayarlar";
-import AdminMeta from "@/pages/admin-meta";
-import AdminTimedCampaigns from "@/pages/admin-timed-campaigns";
-import AdminSupport from "@/pages/admin-support";
-import Depolar from "@/pages/depolar";
-import Tedarikciler from "@/pages/tedarikciler";
-import Faturalar from "@/pages/faturalar";
-import KayitDetay from "@/pages/kayit-detay";
-import NotFound from "@/pages/not-found";
-import Login from "@/pages/login";
-import Yoneticiler from "@/pages/yoneticiler";
-import YapayZeka from "@/pages/yapay-zeka";
-import AdminProductAdd from "@/pages/admin-product-add";
-import AdminProducts from "@/pages/admin-products";
-import AdminProductAiImport from "@/pages/admin-product-ai-import";
-import AdminProductEdit from "@/pages/admin-product-edit";
-import AdminReturns from "@/pages/admin-returns";
-import AdminStock from "@/pages/admin-stock";
-import AdminOrders from "@/pages/admin-orders";
-import AdminOrderDetail from "@/pages/admin-order-detail";
-import AdminApplications from "@/pages/admin-applications";
-import AdminB2BCustomers from "@/pages/admin-b2b-customers";
-import AdminWhatsAppCampaigns from "@/pages/admin-whatsapp-campaigns";
-import AdminB2BCustomerDetail from "@/pages/admin-b2b-customer-detail";
-import AdminHomepage from "@/pages/admin-homepage";
-import AdminCategoryEdit from "@/pages/admin-category-edit";
-import AdminPaymentSettingsPage from "@/pages/admin-payment-settings";
-import AdminReels from "@/pages/admin-reels";
-import AdminNotifications from "@/pages/admin-notifications";
-import Dukkan from "@/pages/dukkan";
-import DukkanProductEdit from "@/pages/dukkan-product-edit";
-import DukkanCariEdit from "@/pages/dukkan-cari-edit";
-import DukkanSalesInvoiceEdit from "@/pages/dukkan-sales-invoice-edit";
-import DukkanLogin from "@/pages/dukkan-login";
 import B2BStorefront from "@/pages/b2b-storefront";
-import B2BRoundCampaign from "@/pages/b2b-round-campaign";
-import B2BCategoryPage, { B2BCategoriesDirectory } from "@/pages/b2b-categories";
-import B2BProductPage from "@/pages/b2b-product";
-import B2BLogin from "@/pages/b2b-login";
-import B2BRegister from "@/pages/b2b-register";
-import B2BAccount from "@/pages/b2b-account";
-import B2BOrders from "@/pages/b2b-orders";
-import B2BPaymentPage from "@/pages/b2b-payment";
-import B2BSupport from "@/pages/b2b-support";
-import B2BPrivacyPage from "@/pages/b2b-privacy";
-import B2BTermsPage from "@/pages/b2b-terms";
-import B2BInfoPage from "@/pages/b2b-info";
-import { B2BDistanceSalesPage, B2BDeliveryReturnsPage } from "@/pages/b2b-commerce-legal";
-import AdminMarketplace from "@/pages/admin-marketplace";
-import MarketplaceSeller from "@/pages/marketplace-seller";
-import MarketplaceSellerProduct from "@/pages/marketplace-seller-product";
-import { MarketplaceDirectory, MarketplaceShop, MarketplaceBuyerInbox, MarketplaceProduct, MarketplaceReels } from "@/pages/marketplace-public";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useBranding } from "@/hooks/use-branding";
 import { trackSession } from "@/lib/analytics";
@@ -74,6 +19,73 @@ import { B2BMetaPixelConsent } from "@/components/meta-pixel-consent";
 import { B2BBottomNav } from "@/components/b2b-bottom-nav";
 import { B2BMobilePullToRefresh } from "@/components/b2b-mobile-pull-to-refresh";
 import { B2BMobileDownloadHeader } from "@/components/b2b-footer";
+
+// Keep the storefront entry lightweight; load the other routes only when selected.
+const Dashboard = lazy(() => import("@/pages/dashboard"));
+const Kayitlar = lazy(() => import("@/pages/kayitlar"));
+const Istatistikler = lazy(() => import("@/pages/istatistikler"));
+const Musteriler = lazy(() => import("@/pages/musteriler"));
+const Ayarlar = lazy(() => import("@/pages/ayarlar"));
+const AdminMeta = lazy(() => import("@/pages/admin-meta"));
+const AdminTimedCampaigns = lazy(() => import("@/pages/admin-timed-campaigns"));
+const AdminSupport = lazy(() => import("@/pages/admin-support"));
+const Depolar = lazy(() => import("@/pages/depolar"));
+const Tedarikciler = lazy(() => import("@/pages/tedarikciler"));
+const Faturalar = lazy(() => import("@/pages/faturalar"));
+const KayitDetay = lazy(() => import("@/pages/kayit-detay"));
+const NotFound = lazy(() => import("@/pages/not-found"));
+const Login = lazy(() => import("@/pages/login"));
+const Yoneticiler = lazy(() => import("@/pages/yoneticiler"));
+const YapayZeka = lazy(() => import("@/pages/yapay-zeka"));
+const AdminProductAdd = lazy(() => import("@/pages/admin-product-add"));
+const AdminProducts = lazy(() => import("@/pages/admin-products"));
+const AdminProductAiImport = lazy(() => import("@/pages/admin-product-ai-import"));
+const AdminProductEdit = lazy(() => import("@/pages/admin-product-edit"));
+const AdminReturns = lazy(() => import("@/pages/admin-returns"));
+const AdminStock = lazy(() => import("@/pages/admin-stock"));
+const AdminOrders = lazy(() => import("@/pages/admin-orders"));
+const AdminOrderDetail = lazy(() => import("@/pages/admin-order-detail"));
+const AdminApplications = lazy(() => import("@/pages/admin-applications"));
+const AdminB2BCustomers = lazy(() => import("@/pages/admin-b2b-customers"));
+const AdminWhatsAppCampaigns = lazy(() => import("@/pages/admin-whatsapp-campaigns"));
+const AdminB2BCustomerDetail = lazy(() => import("@/pages/admin-b2b-customer-detail"));
+const AdminHomepage = lazy(() => import("@/pages/admin-homepage"));
+const AdminCategoryEdit = lazy(() => import("@/pages/admin-category-edit"));
+const AdminPaymentSettingsPage = lazy(() => import("@/pages/admin-payment-settings"));
+const AdminReels = lazy(() => import("@/pages/admin-reels"));
+const AdminNotifications = lazy(() => import("@/pages/admin-notifications"));
+const Dukkan = lazy(() => import("@/pages/dukkan"));
+const DukkanProductEdit = lazy(() => import("@/pages/dukkan-product-edit"));
+const DukkanCariEdit = lazy(() => import("@/pages/dukkan-cari-edit"));
+const DukkanSalesInvoiceEdit = lazy(() => import("@/pages/dukkan-sales-invoice-edit"));
+const DukkanLogin = lazy(() => import("@/pages/dukkan-login"));
+const B2BRoundCampaign = lazy(() => import("@/pages/b2b-round-campaign"));
+const B2BProductPage = lazy(() => import("@/pages/b2b-product"));
+const B2BLogin = lazy(() => import("@/pages/b2b-login"));
+const B2BRegister = lazy(() => import("@/pages/b2b-register"));
+const B2BAccount = lazy(() => import("@/pages/b2b-account"));
+const B2BOrders = lazy(() => import("@/pages/b2b-orders"));
+const B2BPaymentPage = lazy(() => import("@/pages/b2b-payment"));
+const B2BSupport = lazy(() => import("@/pages/b2b-support"));
+const B2BPrivacyPage = lazy(() => import("@/pages/b2b-privacy"));
+const B2BTermsPage = lazy(() => import("@/pages/b2b-terms"));
+const B2BInfoPage = lazy(() => import("@/pages/b2b-info"));
+const AdminMarketplace = lazy(() => import("@/pages/admin-marketplace"));
+const MarketplaceSeller = lazy(() => import("@/pages/marketplace-seller"));
+const MarketplaceSellerProduct = lazy(() => import("@/pages/marketplace-seller-product"));
+const B2BCategoryPage = lazy(() => import("@/pages/b2b-categories"));
+const B2BCategoriesDirectory = lazy(() => import("@/pages/b2b-categories").then(m => ({ default: m.B2BCategoriesDirectory })));
+const B2BDistanceSalesPage = lazy(() => import("@/pages/b2b-commerce-legal").then(m => ({ default: m.B2BDistanceSalesPage })));
+const B2BDeliveryReturnsPage = lazy(() => import("@/pages/b2b-commerce-legal").then(m => ({ default: m.B2BDeliveryReturnsPage })));
+const MarketplaceDirectory = lazy(() => import("@/pages/marketplace-public").then(m => ({ default: m.MarketplaceDirectory })));
+const MarketplaceShop = lazy(() => import("@/pages/marketplace-public").then(m => ({ default: m.MarketplaceShop })));
+const MarketplaceBuyerInbox = lazy(() => import("@/pages/marketplace-public").then(m => ({ default: m.MarketplaceBuyerInbox })));
+const MarketplaceProduct = lazy(() => import("@/pages/marketplace-public").then(m => ({ default: m.MarketplaceProduct })));
+const MarketplaceReels = lazy(() => import("@/pages/marketplace-public").then(m => ({ default: m.MarketplaceReels })));
+
+function RouteLoading() {
+  return <div role="status" className="flex min-h-[40vh] items-center justify-center p-6 text-sm text-slate-500">Yükleniyor…</div>;
+}
 
 function isMarketplaceHost() {
   const configuredMode = String((import.meta as any).env?.VITE_APP_MODE || "").toLowerCase();
@@ -267,8 +279,9 @@ function B2BWebsite() {
           initial={reduceMotion ? false : { opacity: 0, x: 14 }}
           animate={{ opacity: 1, x: 0, transitionEnd: { transform: "none" } }}
           exit={reduceMotion ? undefined : { opacity: 0, x: -10 }}
-          transition={{ duration: reduceMotion ? 0 : 0.20, ease: "easeOut" }}
+          transition={{ duration: reduceMotion ? 0 : 0.12, ease: "easeOut" }}
         >
+      <Suspense fallback={<RouteLoading />}>
       <Switch location={routePath}>
         <Route path="/" component={B2BStorefront} />
         <Route path="/kategoriler" component={B2BCategoriesDirectory} />
@@ -303,6 +316,7 @@ function B2BWebsite() {
         <Route path="/teslimat-iade" component={B2BDeliveryReturnsPage} />
         <Route component={B2BStorefront} />
       </Switch>
+      </Suspense>
         </motion.div>
       </AnimatePresence>
       {!hideBottomNav && <B2BBottomNav />}
@@ -390,7 +404,9 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <BrandingRuntime />
-        {isMarketplaceHost() ? <MarketplaceWebsite /> : isB2BHost() ? <B2BWebsite /> : <AppContent />}
+        <Suspense fallback={<RouteLoading />}>
+          {isMarketplaceHost() ? <MarketplaceWebsite /> : isB2BHost() ? <B2BWebsite /> : <AppContent />}
+        </Suspense>
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>
