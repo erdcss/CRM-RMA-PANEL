@@ -2,7 +2,7 @@ import {homepageArrivalTimestamp} from "@/lib/b2b-new-arrivals";
 import { Link } from "wouter";
 import { B2BNewArrivalBadge } from "@/components/b2b-new-arrival-badge";
 import { B2BTimedOffer } from "@/components/b2b-timed-offer";
-import { BadgeCheck, Ban, Package, PackageX } from "lucide-react";
+import { BadgeCheck, Ban, Package, PackageX, ShoppingCart } from "lucide-react";
 import { type UnifiedB2BProduct, unifiedProductHref } from "@/lib/b2b-marketplace-products";
 
 export function B2BProductCard({
@@ -90,8 +90,14 @@ export function B2BProductCard({
             </div>
           ) : null}
           <div className="mt-auto grid min-w-0 grid-cols-2 gap-1 pt-2 text-[10px] leading-snug sm:gap-2 sm:pt-3 sm:text-[11px]">
-            <div className={`min-w-0 break-words rounded-md p-1.5 sm:rounded-lg sm:p-2 ${cannotOrder ? "bg-slate-100 text-slate-400" : "bg-slate-100"}`}>Koli içi<br /><b>{pack} adet</b></div>
-            <div className={`min-w-0 break-words rounded-md p-1.5 sm:rounded-lg sm:p-2 ${cannotOrder ? "bg-slate-100 text-slate-400" : "bg-amber-50"}`}>Min. alım<br /><b>{minBoxes} koli</b></div>
+            <div className={`flex min-w-0 items-center gap-1 rounded-lg p-1.5 sm:gap-2 sm:p-2 ${cannotOrder ? "bg-slate-100 text-slate-400" : "bg-blue-50 text-blue-800"}`}>
+              <Package aria-hidden="true" className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
+              <div className="min-w-0 break-words border-l border-current/20 pl-1 sm:pl-2"><span>Koli içi</span><br /><b className="text-[11px] sm:text-xs">{pack} adet</b></div>
+            </div>
+            <div className={`flex min-w-0 items-center gap-1 rounded-lg p-1.5 sm:gap-2 sm:p-2 ${cannotOrder ? "bg-slate-100 text-slate-400" : "bg-amber-50 text-amber-800"}`}>
+              <ShoppingCart aria-hidden="true" className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
+              <div className="min-w-0 break-words border-l border-current/20 pl-1 sm:pl-2"><span>Min. alım</span><br /><b className="text-[11px] sm:text-xs">{minBoxes} koli</b></div>
+            </div>
           </div>
         </div>
       </article>
