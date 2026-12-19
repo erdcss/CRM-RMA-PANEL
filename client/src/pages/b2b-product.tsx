@@ -502,12 +502,12 @@ export default function B2BProductPage() {
             <div className="flex items-center gap-2">
               <Link href="/" className="mr-1 text-sm font-semibold text-amber-800 hover:underline">Tüm ürünler</Link>
               <button type="button" aria-label="Ürünlerde sola kaydır"
-                onClick={() => arrivalsRailRef.current?.scrollBy({left:-265,behavior:"smooth"})}
+                onClick={() => arrivalsRailRef.current?.scrollBy({left:-(arrivalsRailRef.current?.firstElementChild?.getBoundingClientRect().width ?? 225)-8,behavior:"smooth"})}
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 hover:border-amber-400 hover:bg-amber-50">
                 <ChevronLeft className="h-5 w-5"/>
               </button>
               <button type="button" aria-label="Ürünlerde sağa kaydır"
-                onClick={() => arrivalsRailRef.current?.scrollBy({left:265,behavior:"smooth"})}
+                onClick={() => arrivalsRailRef.current?.scrollBy({left:(arrivalsRailRef.current?.firstElementChild?.getBoundingClientRect().width ?? 225)+8,behavior:"smooth"})}
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 hover:border-amber-400 hover:bg-amber-50">
                 <ChevronRight className="h-5 w-5"/>
               </button>
@@ -517,9 +517,9 @@ export default function B2BProductPage() {
             <div className="rounded-2xl border bg-white px-5 py-8 text-sm text-slate-500">Yeni ürünler yükleniyor…</div>
           ) : newArrivals.length ? (
             <div ref={arrivalsRailRef} role="region" tabIndex={0} aria-label="Yeni gelen ürünler, sağa sola kaydırılabilir"
-              className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-4 [-webkit-overflow-scrolling:touch] sm:mx-0 sm:px-0">
+              className="flex w-full min-w-0 snap-x snap-mandatory items-stretch gap-2 overflow-x-auto overscroll-x-contain pb-4 [-webkit-overflow-scrolling:touch]">
               {newArrivals.map(item => (
-                <div key={String(item.id)} className="w-[66vw] max-w-[260px] shrink-0 snap-start sm:w-[225px]">
+                <div key={String(item.id)} className="w-[calc((100%-8px)/2)] min-w-0 shrink-0 snap-start sm:w-[calc((100%-16px)/3)] lg:w-[calc((100%-24px)/4)] xl:w-[calc((100%-32px)/5)]">
                   <B2BProductCard product={item} loggedIn={loggedIn}/>
                 </div>
               ))}
