@@ -158,7 +158,8 @@ export default function B2BStorefront() {
               enterKeyHint="search"
               aria-label="Ürün, stok kodu veya satıcı ara"
               autoComplete="off"
-              className="h-11 w-full min-w-0 rounded-xl border border-[#ffcc00] bg-slate-50 pl-10 pr-11 text-base shadow-sm placeholder:text-slate-500 focus-visible:ring-2 focus-visible:ring-[#ffcc00]/50 md:text-sm"
+              style={{ fontSize: "16px" }}
+              className="h-11 w-full min-w-0 rounded-xl border border-[#ffcc00] bg-slate-50 pl-10 pr-11 !text-[16px] shadow-sm placeholder:text-slate-500 focus-visible:ring-2 focus-visible:ring-[#ffcc00]/50"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
