@@ -39,7 +39,7 @@ test("validator rejects the former VKN signature scheme and other schematron vio
   assert.ok(validateB2BInvoiceXml(order,expected(x),x.internetHeader).some(i=>i.code==="SCHEMA_ORDER"));
   const amount=x.xml.replace(/<cbc:PayableAmount currencyID="TRY">[\d.]+</,'<cbc:PayableAmount currencyID="TRY">1.00<');
   assert.ok(validateB2BInvoiceXml(amount,expected(x),x.internetHeader).some(i=>i.code==="MONETARY_PAYABLE"));
-  const unit=x.xml.replace('unitCode="BX"','unitCode="KOLI"');
+  const unit=x.xml.replace('unitCode="C62"','unitCode="KOLI"');
   assert.ok(validateB2BInvoiceXml(unit,expected(x),x.internetHeader).some(i=>i.code==="UNIT_CODE"));
   assert.ok(validateB2BInvoiceXml(x.xml,{...expected(x),receiverTaxId:"1111111111"},x.internetHeader).some(i=>i.code==="PARTY_TAX_MATCH"));
   assert.ok(validateB2BInvoiceXml("<!DOCTYPE x><Invoice/>",expected(x),"").some(i=>i.code==="XML_PARSE"));
