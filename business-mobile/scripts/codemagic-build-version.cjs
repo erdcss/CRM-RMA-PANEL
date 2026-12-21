@@ -20,8 +20,8 @@ const expected = 'com.caliskangroup.business';
 if (expo?.ios?.bundleIdentifier !== expected || expo?.android?.package !== expected) {
   throw new Error('Wrong Business app identity; refusing to build another app');
 }
-if (expo.version !== '1.0.1') {
-  throw new Error('Business app version differs from verified 1.0.1; review release versioning first');
+if (expo.version !== '1.0.2') {
+  throw new Error('Business app version differs from verified 1.0.2; review release versioning first');
 }
 const date = new Date();
 const prefix = String(date.getUTCFullYear() % 100).padStart(2, '0') +

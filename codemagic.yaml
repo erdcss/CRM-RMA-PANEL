@@ -310,7 +310,8 @@ workflows:
         script: |
           set -e
           cd business-mobile
-          xcode-project use-profiles
+          python3 scripts/codemagic-ios-profiles.py /tmp/business-ios-signing
+          xcode-project use-profiles --profile '/tmp/business-ios-signing/*.mobileprovision' --archive-method app-store
       - name: Create signed Business IPA
         script: |
           set -e
@@ -331,6 +332,10 @@ workflows:
               names=[n for n in ipa.namelist() if n.startswith("Payload/") and n.count("/")==2 and n.endswith(".app/Info.plist")]
               if len(names)!=1: raise SystemExit("Expected one main app Info.plist")
               info=plistlib.loads(ipa.read(names[0]))
+              extensions=[n for n in ipa.namelist() if n.startswith("Payload/") and "/PlugIns/" in n and n.endswith(".appex/Info.plist")]
+              widgets=[plistlib.loads(ipa.read(n)) for n in extensions]
+              if not any(w.get("CFBundleIdentifier")=="com.caliskangroup.business.ExpoWidgetsTarget" for w in widgets):
+                  raise SystemExit("Missing signed pending applications widget")
               if not any(n.startswith("Payload/") and n.endswith(".app/Assets.car") for n in ipa.namelist()): raise SystemExit("Missing compiled asset catalog")
           if (info.get("CFBundleIdentifier"),str(info.get("CFBundleVersion")),info.get("CFBundleShortVersionString")) != ("com.caliskangroup.business",expected["ios"]["buildNumber"],expected["version"]):
               raise SystemExit("Signed Business IPA identity/version mismatch")
