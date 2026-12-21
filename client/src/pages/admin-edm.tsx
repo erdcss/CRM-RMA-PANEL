@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import {TurmobPreviewCard,type TurmobPreview} from "@/components/edm-turmob-lookup";
+import {EdmTurmobLookup,TurmobPreviewCard,type TurmobPreview} from "@/components/edm-turmob-lookup";
 import {EdmOfficialDraft} from "@/components/edm-official-draft";
 import {EdmB2BInvoices} from "@/components/edm-b2b-invoices";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -36,6 +36,15 @@ async function downloadDocument(params:DocumentParams){
 }
 const directionOptions: {value:Direction;label:string}[]=[{value:"IN",label:"Gelen faturalar"},{value:"OUT",label:"Tüm giden faturalar"},{value:"OUT-EINVOICE",label:"Giden e-Fatura"},{value:"OUT-EARCHIVE",label:"Giden e-Arşiv"}];
 function dateInTurkey(d:Date){return new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Istanbul",year:"numeric",month:"2-digit",day:"2-digit"}).format(d);}
+function TurmobLivePanel({configured}:{configured:boolean}){
+  const [taxId,setTaxId]=useState("");
+  return <Card><CardHeader><CardTitle>TÜRMOB / Canlı VKN-TCKN sorgulama</CardTitle><p className="text-sm text-muted-foreground">Canlı EDM hesabı kullanılır. Yeni sorgu 1 kontör harcayabilir. Sonuç yalnızca ön izlemedir; müşteri kaydı veya fatura oluşturulmaz.</p></CardHeader><CardContent className="space-y-3">
+    <Badge variant="outline">CANLI</Badge>
+    {!configured&&<p className="text-sm text-muted-foreground">Canlı EDM bağlantısı yapılandırılmadı.</p>}
+    <label className="block text-sm font-medium">VKN / TCKN<input className="mt-1 block w-full max-w-sm rounded-md border bg-background px-3 py-2 text-base" inputMode="numeric" autoComplete="off" maxLength={11} value={taxId} onChange={e=>setTaxId(e.target.value.replace(/[^0-9]/g,""))}/></label>
+    <EdmTurmobLookup taxId={taxId} disabled={!configured}/>
+  </CardContent></Card>;
+}
 function TurmobTestPanel({configured}:{configured:boolean}){
   const [taxId,setTaxId]=useState("");
   const [confirmed,setConfirmed]=useState(false);
@@ -106,6 +115,7 @@ export function EdmWorkspace({view="all"}:{view?:"all"|"sales"|"purchases"|"stoc
       {result && <div role="status" className="rounded-lg border p-3 space-y-1"><p className="font-medium">EDM bağlantısı başarılı</p><p>Kalan kontör: {result.counter === null ? "Sorgulanamadı" : result.counter}</p>{result.counterError && <p className="text-sm text-destructive">{result.counterError}</p>}<p className="text-xs text-muted-foreground">{new Date(result.checkedAt).toLocaleString("tr-TR")}</p></div>}
     </CardContent></Card>}
     {view==="all"&&<TurmobTestPanel configured={Boolean(status.data?.turmobTestConfigured)}/>}
+    {view==="all"&&<TurmobLivePanel configured={Boolean(status.data?.turmobLiveEnabled)}/>}
     {view!=="all"&&status.isError&&<p role="alert" className="text-sm text-destructive">EDM bağlantı durumu alınamadı. Muhasebe → EDM e-Belge ekranını kontrol edin.</p>}
     {view==="sales"&&<><Button type="button" onClick={()=>setShowDraft(v=>!v)}>{showDraft?"Taslağı kapat":"Yeni resmi fatura hazırla"}</Button>{showDraft&&<EdmOfficialDraft key={status.data?.mode||"test"} mode={status.data?.mode||"test"} configured={Boolean(status.data?.configured)}/>}</>}
     <Card><CardHeader><CardTitle>EDM Fatura Listesi</CardTitle><p className="text-sm text-muted-foreground">{status.data?.mode==="production"?"Şirketin EDM hesabındaki belgeler. Mağazaya göre ayrıştırılmaz.":"EDM test belgeleri; gerçek şirket faturaları değildir."} Cari ve fiili stok kayıtları değişmez.</p></CardHeader>
