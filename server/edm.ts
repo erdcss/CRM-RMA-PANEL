@@ -339,7 +339,11 @@ export async function sendProductionB2BInvoice(input:ReturnType<typeof import(".
   // already persisted the unique UUID; never retry a write after uncertainty.
   const headerFields='<HEADER><SENDER>'+input.issuer.party.taxId+'</SENDER><RECEIVER>'+input.recipient.taxId+'</RECEIVER><FROM>'+escapeXml(input.issuer.alias)+'</FROM><TO>'+escapeXml(to)+'</TO><INTERNETSALES>'+archive+'</INTERNETSALES><EARCHIVE>'+archive+'</EARCHIVE>'+input.internetHeader+'</HEADER>';
   operation="LoadInvoice";
-  const loaded=await call(contract,operation,session,'<INVOICE ID="ABC2009123456789" UUID="'+input.uuid+'" TRXID="0" xmlns="">'+headerFields+'<CONTENT>'+Buffer.from(input.xml,"utf8").toString("base64")+'</CONTENT></INVOICE><GENERATEINVOICEIDONLOAD xmlns="">false</GENERATEINVOICEIDONLOAD>',"production");
+  // EDM Web API v4.2.1 §4.1/§5.3 and EDM's connector sample: the UBL Invoice/ID
+  // holds ABC2009123456789 ("assign a serial") and GENERATEINVOICEIDONLOAD=true
+  // assigns it at load. INVOICE/@ID is not sent: a value there requests a
+  // specific series (here the non-existent "ABC"). This pairing caused 11047.
+  const loaded=await call(contract,operation,session,'<INVOICE TRXID="0" UUID="'+input.uuid+'" xmlns="">'+headerFields+'<CONTENT>'+Buffer.from(input.xml,"utf8").toString("base64")+'</CONTENT></INVOICE><GENERATEINVOICEIDONLOAD xmlns="">true</GENERATEINVOICEIDONLOAD>',"production");
   const loadRows=Array.from(loaded.matchAll(/<((?:[\w.-]+:)?)INVOICE\b([^>]*?)>([\s\S]*?)<\/\1INVOICE\s*>/g));
   if(value(loaded,"RETURN_CODE")!=="0"||loadRows.length!==1||attr(loadRows[0][2],"UUID")?.toLowerCase()!==input.uuid.toLowerCase())throw new EdmError("SOAP_FORMAT",operation,undefined,undefined,"LOAD_UUID_NOT_CONFIRMED");
   // Phase 2: read the exact draft back. Require identity and load status before SendInvoice.

@@ -25,7 +25,9 @@ async function scenario(fail){
     case "Login":response="<SESSION_ID>mock-session</SESSION_ID>";break;
     case "CheckUser":break;
     case "LoadInvoice":
-      assert.ok(body.includes("<GENERATEINVOICEIDONLOAD xmlns=\"\">false</GENERATEINVOICEIDONLOAD>"));
+      // EDM v4.2.1: serial is assigned at load; INVOICE/@ID must not request a series.
+      assert.ok(body.includes("<GENERATEINVOICEIDONLOAD xmlns=\"\">true</GENERATEINVOICEIDONLOAD>"));
+      assert.ok(!/<INVOICE [^>]*\bID="/.test(body));
       assert.ok(body.includes("<CONTENT>"));
       response="<RETURN_CODE>0</RETURN_CODE>"+row(fail==="load-id"?wrong:uuid);break;
     case "GetInvoice":

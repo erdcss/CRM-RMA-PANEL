@@ -111,3 +111,26 @@ test("11047 template text (UUID=, ID=ABC…, Session ID) is never classified as 
   assert.equal(loadWarningFields(series),"fatura serisi");
   assert.ok(readSoapFault(series)!.warnings[0].includes("fatura serisi"));
 });
+test("LoadInvoice follows EDM v4.2.1: placeholder ID in UBL, serial generated at load, no INVOICE/@ID",async()=>{
+  const keys=["EDM_MODE","EDM_B2B_SEND_ENABLED","EDM_PROD_USERNAME","EDM_PROD_PASSWORD","EDM_PROD_SOAP_ACTION_PREFIX"] as const;
+  const previous=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+  const original=globalThis.fetch;
+  let loadBody="";
+  Object.assign(process.env,{EDM_MODE:"production",EDM_B2B_SEND_ENABLED:"true",EDM_PROD_USERNAME:"mock",EDM_PROD_PASSWORD:"mock",EDM_PROD_SOAP_ACTION_PREFIX:"http://example.invalid/"});
+  globalThis.fetch=(async(_url:string,options:{body:string})=>{
+    const op=String(options.body).match(/<(\w+)Request /)?.[1]||"";
+    if(op==="LoadInvoice"){loadBody=String(options.body);return new Response(faults.wcf,{status:500});}
+    return new Response("<"+op+"Response>"+(op==="Login"?"<SESSION_ID>mock</SESSION_ID>":"")+"</"+op+"Response>");
+  }) as typeof fetch;
+  try{
+    await sendProductionB2BInvoice(build(),"").catch(()=>null);
+    assert.match(loadBody,/<GENERATEINVOICEIDONLOAD xmlns="">true<\/GENERATEINVOICEIDONLOAD>/);
+    assert.doesNotMatch(loadBody,/<INVOICE [^>]*\bID="/);
+    assert.match(loadBody,new RegExp('<INVOICE TRXID="0" UUID="'+uuid+'"'));
+    const content=Buffer.from(loadBody.match(/<CONTENT>([^<]+)<\/CONTENT>/)![1],"base64").toString("utf8");
+    assert.match(content,/<cbc:ID>ABC2009123456789<\/cbc:ID>/);
+  }finally{
+    globalThis.fetch=original;
+    for(const k of keys){if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];}
+  }
+});
