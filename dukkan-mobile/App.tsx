@@ -1,10 +1,11 @@
+import {isShippingCostType,shippingCostNote} from "../shared/dukkan-shipping-cost";
 import React,{useCallback,useEffect,useState} from "react";
 import * as SecureStore from "expo-secure-store";
 import {pickAiDocument} from "./ai-document";
 import {Image} from "react-native";
 import {ProductThumbnail} from "./product-thumbnail";
 import {CariMovements} from "./cari-movements";
-import {login,availableStores,setStoreSession,clearStoreSession,list,summary,report,settings,add,setStatus,getSaleDocument,importAiProducts,type AiDocumentSection,type StoreInfo} from "./remote-db";
+import {login,availableStores,setStoreSession,clearStoreSession,list,summary,report,settings,add,setStatus,getSaleDocument,listFreightCompanies,importAiProducts,type AiDocumentSection,type StoreInfo} from "./remote-db";
 import {shareSalesInvoicePdf} from "./invoice-pdf";
 import {DUKKAN_THEME} from "./design-system";
 import {DukkanMobileHeader,DukkanDrawerNavigation,DukkanBottomNavigation,DukkanDashboardOverview,type DukkanTab} from "./dukkan-home";
@@ -22,7 +23,7 @@ const TABS:{key:Tab;title:string}[]=[
  {key:"orders",title:"Siparişler"},{key:"banks",title:"Bankalar"},{key:"cash_movements",title:"Kasa"},
  {key:"payments",title:"Tahsilat / Ödeme"},{key:"instruments",title:"Çek / Senet"},{key:"report",title:"Raporlar"},{key:"settings",title:"Ayarlar / Yedek"}
 ];
-const LABEL:Record<string,string>={sale:"Satış",purchase:"Alış",sale_return:"Satış İadesi",purchase_return:"Alış İadesi",customer:"Müşteri",supplier:"Tedarikçi",both:"Her İkisi",collection:"Tahsilat",payment:"Ödeme",cash:"Kasa",bank:"Banka",cheque:"Çek",note:"Senet",received:"Alınan",issued:"Verilen",pending:"Bekliyor",collected:"Tahsil edildi",bounced:"Karşılıksız",cancelled:"İptal",completed:"Tamamlandı",open:"Açık",increase:"Stok Girişi",decrease:"Stok Çıkışı",in:"Giriş",out:"Çıkış"};
+const LABEL:Record<string,string>={buyer:"Alıcı karşılıyor",company:"Çalışkan karşılıyor",none:"Belirtilmedi",sale:"Satış",purchase:"Alış",sale_return:"Satış İadesi",purchase_return:"Alış İadesi",customer:"Müşteri",supplier:"Tedarikçi",both:"Her İkisi",collection:"Tahsilat",payment:"Ödeme",cash:"Kasa",bank:"Banka",cheque:"Çek",note:"Senet",received:"Alınan",issued:"Verilen",pending:"Bekliyor",collected:"Tahsil edildi",bounced:"Karşılıksız",cancelled:"İptal",completed:"Tamamlandı",open:"Açık",increase:"Stok Girişi",decrease:"Stok Çıkışı",in:"Giriş",out:"Çıkış"};
 const money=(c:unknown)=> (Number(c||0)/100).toLocaleString("tr-TR",{style:"currency",currency:"TRY"});
 const qty=(v:unknown)=> (Number(v||0)/1000).toLocaleString("tr-TR",{maximumFractionDigits:3});
 const val=(v:unknown)=>v===null||v===undefined||v===""?"—":String(LABEL[String(v)]||v);
@@ -66,6 +67,8 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
  const [busy,setBusy]=useState(false);
  const [formType,setFormType]=useState<string|null>(null);
  const [data,setData]=useState<Form>({});
+ const [freightCompanies,setFreightCompanies]=useState<Array<{id:number;name:string}>>([]);
+ useEffect(()=>{if(formType!=="invoice"||data.shippingType!=="Ambar")return;let active=true;setFreightCompanies([]);listFreightCompanies().then(rows=>{if(active)setFreightCompanies(rows);}).catch(e=>{if(active)Alert.alert("Ambar firmaları alınamadı",String(e.message||e));});return()=>{active=false;};},[formType,data.shippingType]);
  const [lines,setLines]=useState<Line[]>([{productId:"",qty:"1",price:"0",vat:"20"}]);
  const [filter,setFilter]=useState("");
  const [error,setError]=useState("");
@@ -104,7 +107,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
   }catch(e){setError((e as Error).message);}finally{setReady(true);}
  },[tab,refresh,session.store.id]);
  useEffect(()=>{void reload();},[reload]);
- const push=(field:string,value:string)=>setData(old=>({...old,[field]:value}));
+ const push=(field:string,value:string)=>setData(old=>({...old,[field]:value,...(field==="shippingType"||field==="kind"?{shippingCostPayer:"",shippingCostAmount:"",freightCompanyId:"",packageCount:""}:field==="shippingCostPayer"&&value!=="company"?{shippingCostAmount:""}:{})}));
  const open=(kind:string)=>{
   if(["invoice","order"].includes(kind)&&products.length===0)return Alert.alert("Önce ürün ekleyin","Sipariş ve fatura için ürün kartı oluşturmalısınız.");
   if(["invoice","order","payment","instrument"].includes(kind)&&parties.length===0)return Alert.alert("Önce cari hesap ekleyin","Bu işlem için cari hesap gerekiyor.");
@@ -203,7 +206,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
   if(tab==="ledger")return String(r.party_name);
   return String(r.description||r.created_at||"Kayıt");
  };
- const rowSubtitle=(r:RecordRow)=>[r.party_name,r.code,r.date,r.due_date,r.created_at,r.kind&&LABEL[String(r.kind)]].filter(Boolean).join(" · ");
+ const rowSubtitle=(r:RecordRow)=>[r.party_name,r.code,r.date,r.due_date,r.created_at,r.kind&&LABEL[String(r.kind)],r.kind==="sale"?shippingCostNote(r):""].filter(Boolean).join(" · ");
  const rowAmount=(r:RecordRow)=>{
   if(tab==="products")return qty(r.stock_milli)+" "+val(r.unit);
   if(tab==="parties"||tab==="banks")return money(r.balance);
@@ -239,7 +242,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
     {fieldOptions(field).map(opt=><Pressable key={opt.id} onPress={()=>push(field.key,opt.id)} style={[styles.chip,String(data[field.key]||"")===opt.id?styles.chipActive:null]}><Text style={{fontSize:12,color:String(data[field.key]||"")===opt.id?"white":f.ink}}>{opt.name}</Text></Pressable>)}
     {fieldOptions(field).length===0&&<Text style={styles.hint}>Önce ilgili kartı oluşturun.</Text>}
    </ScrollView>:
-   <TextInput value={String(data[field.key]??"")} onChangeText={s=>push(field.key,s)} placeholder={field.label}
+   <TextInput value={String(data[field.key]??"")} onChangeText={s=>{if(field.key!=="shippingCostAmount"||/^\d{0,9}(?:[.,]\d{0,2})?$/.test(s))push(field.key,s);}} placeholder={field.label}
      placeholderTextColor="#97a4b5" style={styles.input} autoCapitalize="none" keyboardType={field.kind==="number"?"decimal-pad":"default"}/>}
  </View>;
  const lineView=(line:Line,i:number)=><View key={i} style={styles.line}>
@@ -326,6 +329,7 @@ function StoreApp({session,onLogout,onSwitch}:{session:ActiveSession;onLogout:()
     <ScrollView contentContainerStyle={{padding:20,paddingBottom:35}} keyboardShouldPersistTaps="always">
      {formType==="invoice"&&<Text style={styles.hint}>Fatura numarası kayıtta otomatik atanacaktır (14 haneli).</Text>}
       {(FIELDS[formType]||[]).filter(field=>!(formType==="payment"&&field.key==="bankId"&&data.method!=="bank")).map(fieldView)}
+      {formType==="invoice"&&data.kind==="sale"&&<>{fieldView({key:"shippingType",label:"Gönderim tipi",kind:"choice",options:["none","Ambar","Kargo","Nakliye"]})}{isShippingCostType(data.shippingType)&&<>{data.shippingType==="Ambar"&&<View style={styles.field}><Text style={styles.label}>Ambar firması</Text><ScrollView horizontal>{freightCompanies.map(v=><Pressable key={v.id} onPress={()=>push("freightCompanyId",String(v.id))} style={[styles.chip,String(data.freightCompanyId||"")===String(v.id)?styles.chipActive:null]}><Text style={{color:String(data.freightCompanyId||"")===String(v.id)?"white":f.ink}}>{v.name}</Text></Pressable>)}</ScrollView></>}{fieldView({key:"packageCount",label:"Toplam koli miktarı",kind:"number"})}{fieldView({key:"shippingCostPayer",label:"Nakliye ücretini kim karşılıyor?",kind:"choice",options:["buyer","company"],required:true})}{data.shippingCostPayer==="company"&&fieldView({key:"shippingCostAmount",label:"Nakliye tutarı (TL)",kind:"number",required:true})}</>}</>}
      {["invoice","order"].includes(formType)&&<View>
        <Text style={styles.groupTitle}>Ürün Kalemleri</Text><Text style={styles.hint}>Ürün · Miktar · Birim fiyat · KDV · Satır tutarı</Text>
        {lines.map(lineView)}

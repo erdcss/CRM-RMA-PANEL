@@ -1,3 +1,4 @@
+import {shippingCostNote} from "../shared/dukkan-shipping-cost";
 import type {Express,RequestHandler} from "express";
 import type {Pool} from "pg";
 import {z} from "zod";
@@ -211,7 +212,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
       const db=await pool.connect();
       try{
         await db.query("BEGIN");
-        const row=(await db.query("SELECT o.id::text,o.user_id,o.order_number,o.created_at,o.status,o.payment_status,o.items,o.billing_details,o.total_amount,o.payment_method,o.checkout_trace,d.id AS draft_id,d.payload,d.total_minor "+sourceSql+draftJoin+" WHERE o.id::text=$1 AND d.id IS NOT NULL AND "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+") FOR UPDATE OF o",[id])).rows[0];
+        const row=(await db.query("SELECT o.id::text,o.user_id,o.order_number,o.created_at,o.status,o.payment_status,o.items,o.billing_details,o.total_amount,o.payment_method,o.checkout_trace,o.shipping_method,o.shipping_details,d.id AS draft_id,d.payload,d.total_minor "+sourceSql+draftJoin+" WHERE o.id::text=$1 AND d.id IS NOT NULL AND "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+") FOR UPDATE OF o",[id])).rows[0];
         if(!row||row.payload?.calculationVersion!==2){await db.query("ROLLBACK");return res.status(409).json({error:"Güncel hesaplama sürümünde kaydedilmiş ödenmiş sipariş taslağı gerekli."});}
         if((recovery&&recovery.orderNumber!==row.order_number)||(await db.query("SELECT 1 FROM edm_b2b_official_links WHERE order_id=$1 UNION ALL SELECT 1 FROM edm_b2b_send_attempts WHERE order_id=$1 AND uuid IS DISTINCT FROM $2::uuid",[id,recovery?.uuid??null])).rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Bu sipariş için gönderim denemesi veya resmi belge mevcut. Tekrar göndermeyin; ETTN ile durum sorgulayın."});}
         const source=orderDraftSource(row),p=row.payload;
@@ -225,7 +226,11 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
         const now=new Date(),date=now.toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"}),time=now.toLocaleTimeString("en-GB",{timeZone:"Europe/Istanbul",hourCycle:"h23"});
         const orderDate=new Date(row.created_at).toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"});
         const uuid=recovery?.uuid??randomUUID(),selectedProfile=input.data.profile??p.profile;
-        try{prepared=buildB2BInvoiceUbl({uuid,date,time,orderDate,orderNumber:row.order_number,issuer,recipient:{...p.recipient,firstName:input.data.buyerFirstName||undefined,lastName:input.data.buyerLastName||undefined},profile:selectedProfile,totals,paymentMethod:row.payment_method,internet:input.data.internet});}
+        const internalExists=(await db.query("SELECT to_regclass('dukkan_invoices') AS relation")).rows[0]?.relation;
+        const internal=internalExists?(await db.query("SELECT to_jsonb(i) AS invoice FROM dukkan_invoices i WHERE to_jsonb(i)->>'b2b_order_id'=$1 AND i.kind='sale' AND i.status='posted' ORDER BY i.id DESC LIMIT 1",[id])).rows[0]?.invoice:null;
+        const shippingType=internal?.shipping_type||(row.shipping_method==="freight"?"Ambar":row.shipping_method==="cargo"?"Kargo":null);
+        const shippingNote=shippingCostNote({...internal,shipping_type:shippingType,shipping_carrier_name:internal?.shipping_carrier_name||row.shipping_details?.carrier||row.shipping_details?.companyName||input.data.internet?.carrierName});
+        try{prepared=buildB2BInvoiceUbl({uuid,date,time,orderDate,orderNumber:row.order_number,issuer,recipient:{...p.recipient,firstName:input.data.buyerFirstName||undefined,lastName:input.data.buyerLastName||undefined},profile:selectedProfile,totals,paymentMethod:row.payment_method,internet:input.data.internet,shippingNote});}
         catch{await db.query("ROLLBACK");return res.status(422).json({error:"UBL hazırlığı tamamlanamadı. Satıcı, alıcı, tarih, ödeme ve taşıyıcı bilgilerini kontrol edin."});}
         const inserted=recovery?await db.query(`UPDATE edm_b2b_send_attempts SET state='attempting',provider_status='MANUAL_RECOVERY'
           WHERE order_id=$1 AND draft_id=$2 AND uuid=$3 AND ${reviewSql()} RETURNING uuid`,[id,row.draft_id,uuid]):await db.query("INSERT INTO edm_b2b_send_attempts(order_id,draft_id,uuid,state) VALUES($1,$2,$3,'attempting') ON CONFLICT DO NOTHING RETURNING uuid",[id,row.draft_id,uuid]);

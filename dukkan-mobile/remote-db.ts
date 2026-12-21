@@ -1,3 +1,4 @@
+import {shippingCostFormPayload,isShippingCostType} from "../shared/dukkan-shipping-cost";
 import * as Crypto from "expo-crypto";
 import type {Collection,Form,RecordRow} from "./local-db";
 
@@ -25,6 +26,7 @@ export async function login(username:string,password:string):Promise<LoginResult
  if(!result.token||!Array.isArray(result.stores)||!result.stores.length)throw Error("Mağazaya yetkili hesap bulunamadı");
  return result;
 }
+export async function listFreightCompanies(){return request<Array<{id:number;name:string}>>(path()+"/freight-companies");}
 export async function availableStores(token:string){return request<StoreInfo[]>("/api/dukkan/stores","GET",undefined,token);}
 export async function uploadedLogoUrl(){const v=await request<{dukkan_logo?:string|null}>("/api/public/branding");return v.dukkan_logo&&v.dukkan_logo.startsWith("/api/public/branding-asset/dukkan_logo?")?API+v.dukkan_logo:null;}
 export function setStoreSession(token:string,store?:StoreInfo){bearer=token;currentStore=store;}
@@ -96,7 +98,7 @@ export async function report(){
  return {monthly:Array.from(perMonth.values()).sort((a,b)=>b.month.localeCompare(a.month)).slice(0,24)};
 }
 export type SalesDocument={
- invoice:{id:number;invoice_no:string;kind:"sale"|"sale_return"|"purchase"|"purchase_return";party_balance?:string|number|null;party_previous_balance?:string|number|null;party_invoice_balance?:string|number|null;issued_at:string;party_name:string;party_tax_number?:string|null;party_phone?:string|null;store_name:string;subtotal:string|number;tax_total:string|number;grand_total:string|number};
+ invoice:{id:number;invoice_no:string;kind:"sale"|"sale_return"|"purchase"|"purchase_return";party_balance?:string|number|null;party_previous_balance?:string|number|null;party_invoice_balance?:string|number|null;issued_at:string;party_name:string;party_tax_number?:string|null;party_phone?:string|null;store_name:string;subtotal:string|number;tax_total:string|number;grand_total:string|number;shipping_type?:string|null;package_count?:number|null;shipping_cost_payer?:"buyer"|"company"|null;shipping_cost_amount?:string|number|null;freight_snapshot?:{name?:string}|null;shipping_carrier_name?:string|null};
  lines:Array<{id:number;quantity:string|number;unit_price:string|number;tax_rate:string|number;line_total:string|number;sku:string;product_name:string;unit:string}>;
  template?:{companyName:string;companyAddress:string;companyPhone:string;companyEmail:string;companyTaxOffice:string;companyTaxNumber:string;documentTitle:string;headerNote:string;footerNote:string;warehouseContact:string;deliveredPackages:string;productHeader:string;quantityHeader:string;unitHeader:string;priceHeader:string;taxHeader:string;amountHeader:string;color:"navy"|"blue"|"emerald"|"charcoal";layout:"classic"|"modern";paperSize:"a4"|"a5";showCompanyDetails:boolean;showPartyPhone:boolean;showPartyTaxNumber:boolean;showProductCode:boolean;showUnitPrice:boolean;showTaxRate:boolean};
  importedArchive?:boolean;
@@ -136,7 +138,7 @@ export async function add(kind:string,f:Form):Promise<any>{
   case "product":return request(path()+"/products","POST",{name:f.name,sku:f.code,barcode:f.barcode||"",unit:f.unit||"adet",purchasePrice:Number(f.purchase),salePrice:Number(f.sale)});
   case "productEdit":return request(path()+"/products/"+Number(f.id),"PATCH",{name:f.name,sku:f.code,barcode:f.barcode||"",unit:f.unit||"adet",purchasePrice:Number(f.purchase),salePrice:Number(f.sale)});
   case "stock":return request(path()+"/stock-movements","POST",{productId:Number(f.productId),delta:Number(f.qty)*(f.direction==="decrease"?-1:1),note:f.notes||""});
-  case "invoice":return request(path()+"/invoices","POST",{partyId:Number(f.partyId),kind:f.kind,date:f.date,requestKey:Crypto.randomUUID(),lines:lines(f.lines)});
+  case "invoice":return request(path()+"/invoices","POST",{partyId:Number(f.partyId),kind:f.kind,date:f.date,requestKey:Crypto.randomUUID(),lines:lines(f.lines),...(f.kind==="sale"&&isShippingCostType(f.shippingType)?{shippingType:f.shippingType,packageCount:f.packageCount?Number(f.packageCount):null,freightCompanyId:f.shippingType==="Ambar"&&f.freightCompanyId?Number(f.freightCompanyId):null,...shippingCostFormPayload(f.kind,f.shippingType,f.shippingCostPayer,f.shippingCostAmount,true)}:{})});
   case "order":return request(path()+"/orders","POST",{partyId:Number(f.partyId),kind:f.kind,number:f.number,lines:lines(f.lines,true)});
   case "bank":return request(path()+"/banks","POST",{name:f.name,iban:f.iban||""});
   case "bankMovement":return request(path()+"/bank-movements","POST",{bankId:Number(f.bankId),type:f.direction==="out"?"withdrawal":"deposit",amount:Number(f.amount),note:f.notes||""});
