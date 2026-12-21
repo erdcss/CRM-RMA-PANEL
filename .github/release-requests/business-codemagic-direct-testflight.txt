@@ -1,8 +1,8 @@
-request=business-niimbot-testflight-20261218-03
-source=d110m-connected-peripheral-discovery-and-manual-name-recovery
+request=business-niimbot-testflight-20261221-01
+source=larger-barcode-digits-and-auto-close-print-window
 workflow=caliskan-business-ios-testflight
 bundle=com.caliskangroup.business
 profile=caliskan_business_appstore_2027
-requestedSource=b4e4f1a48b7137a0cfd4a5f3a63c102de430c8c8
+requestedSource=ee65071aa987dd88ec7e842d9748cba28050b003
 requireNiimbot=true
-minimumBuild=42
+minimumBuild=43
