@@ -1,4 +1,4 @@
-import {normalizeShippingCost,type ShippingCostInput} from "../shared/dukkan-shipping-cost";
+import {normalizeShippingCost,normalizeShippingCarrier,type ShippingCostInput} from "../shared/dukkan-shipping-cost";
 import type {Pool,PoolClient} from "pg";
 import {randomUUID} from "node:crypto";
 import {linkedB2BParty} from "./dukkan-b2b-customers";
@@ -60,7 +60,7 @@ export function splitB2BInvoiceLine(qty:number,gross:number,taxRate:number){
 }
 async function loadOrder(db:DB,orderId:string,lock=false){
   if(!isValidB2BOrderId(orderId))fail("Geçersiz sipariş.",400);
-  const r=await db.query("SELECT id,order_number,status,payment_method,payment_status,total_amount,items,billing_details,shipping_method,customer_email,checkout_trace,created_at,user_id,fulfillment_status FROM b2b_orders WHERE id::text=$1"+(lock?" FOR UPDATE":""),[orderId]);
+  const r=await db.query("SELECT id,order_number,status,payment_method,payment_status,total_amount,items,billing_details,shipping_method,shipping_details,customer_email,checkout_trace,created_at,user_id,fulfillment_status FROM b2b_orders WHERE id::text=$1"+(lock?" FOR UPDATE":""),[orderId]);
   const order=r.rows[0];
   if(!order)fail("Sipariş bulunamadı.",404);
   if(!clean(order.order_number)||/^(DEMO|TEST|SAMPLE)-/i.test(order.order_number))fail("Test veya numarasız sipariş faturalanamaz.");
@@ -91,7 +91,7 @@ export async function previewB2BInvoice(db:DB,storeId:number,orderId:string){
   const matches=tax?parties.filter(p=>clean(p.tax_number)===tax):parties.filter(p=>email&&clean(p.email).toLowerCase()===email);
   const linkedParty=await linkedB2BParty(db,storeId,order.user_id);
   return {orderNumber:order.order_number,total:money(total),paymentMethod:order.payment_method,shippingType:order.shipping_method==="freight"?"Ambar":order.shipping_method==="cargo"?"Kargo":"",
-    customer:clean(billing.companyName)||clean(order.customer_email),taxNumber:tax,
+    shippingCarrierName:clean(order.shipping_details?.carrier||order.shipping_details?.companyName),customer:clean(billing.companyName)||clean(order.customer_email),taxNumber:tax,
     suggestedPartyId:linkedParty?String(linkedParty):matches.length===1?String(matches[0].id):"",
     linkedPartyId:linkedParty?String(linkedParty):"",
     parties,lines:items.map((item:any,i:number)=>({name:products.get(clean(item.productId)).name,quantity:quantity(item),stock:Number(products.get(clean(item.productId)).stock),productId:String(products.get(clean(item.productId)).id),gross:money(allocated[i])}))};
@@ -119,7 +119,8 @@ export async function postB2BInvoice(c:PoolClient,storeId:number,orderId:string,
   const subtotal=lines.reduce((s,l)=>s+l.net,0),taxTotal=lines.reduce((s,l)=>s+l.tax,0);
   if(subtotal+taxTotal!==total)fail("Fatura toplamı ödenen tutarla eşleşmiyor.");
   const shippingCost=normalizeShippingCost("sale",input.shippingType,input,{required:true});
-  const inserted=await c.query("INSERT INTO dukkan_invoices(store_id,party_id,kind,invoice_no,issued_at,subtotal,tax_total,grand_total,request_key,created_by,source_document_no,b2b_order_id,shipping_type,package_count,shipping_cost_payer,shipping_cost_amount) VALUES($1,$2,'sale',nextval('dukkan_invoice_number_seq')::text,COALESCE($10::date,(NOW() AT TIME ZONE 'Europe/Istanbul')::date),$3,$4,$5,$6,$7,$8,$9,NULLIF($11::text,''),$12,$13,$14) RETURNING id,invoice_no,store_id,shipping_type,package_count,shipping_cost_payer,shipping_cost_amount",[storeId,input.partyId,money(subtotal),money(taxTotal),money(total),randomUUID(),actor,order.order_number,orderId,input.date||null,input.shippingType||null,input.shippingType?input.packageCount??null:null,shippingCost.payer,shippingCost.amount]);
+  const carrier=normalizeShippingCarrier("sale",input.shippingType,input.shippingCarrierName??(order.shipping_details?.carrier||order.shipping_details?.companyName));
+  const inserted=await c.query("INSERT INTO dukkan_invoices(store_id,party_id,kind,invoice_no,issued_at,subtotal,tax_total,grand_total,request_key,created_by,source_document_no,b2b_order_id,shipping_type,package_count,shipping_cost_payer,shipping_cost_amount,shipping_carrier_name) VALUES($1,$2,'sale',nextval('dukkan_invoice_number_seq')::text,COALESCE($10::date,(NOW() AT TIME ZONE 'Europe/Istanbul')::date),$3,$4,$5,$6,$7,$8,$9,NULLIF($11::text,''),$12,$13,$14,$15) RETURNING id,invoice_no,store_id,shipping_type,package_count,shipping_cost_payer,shipping_cost_amount",[storeId,input.partyId,money(subtotal),money(taxTotal),money(total),randomUUID(),actor,order.order_number,orderId,input.date||null,input.shippingType||null,input.shippingType?input.packageCount??null:null,shippingCost.payer,shippingCost.amount,carrier]);
   const invoice=inserted.rows[0];
   // Update stock only when the verified payment path did not already do so.
   for(const line of lines){

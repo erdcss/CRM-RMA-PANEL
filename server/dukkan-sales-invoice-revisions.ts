@@ -1,4 +1,4 @@
-import {normalizeShippingCost,type ShippingCostInput} from "../shared/dukkan-shipping-cost";
+import {normalizeShippingCost,normalizeShippingCarrier,type ShippingCostInput} from "../shared/dukkan-shipping-cost";
 import type {PoolClient} from "pg";
 import {resolveFreightSelection} from "./dukkan-logistics";
 
@@ -126,9 +126,10 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
     );
     const freight=await resolveFreightSelection(c,storeId,doc.kind,data!.shippingType??doc.shipping_type,data!.freightCompanyId,doc);
     const shippingCost=normalizeShippingCost(doc.kind,data!.shippingType??doc.shipping_type,data!,{previous:doc});
+    const carrier=normalizeShippingCarrier(doc.kind,data!.shippingType??doc.shipping_type,data!.shippingCarrierName,doc);
     changed=await c.query(
-      "UPDATE dukkan_invoices SET party_id=$3,issued_at=COALESCE($4::date,issued_at),subtotal=$5,tax_total=$6,grand_total=$7,shipping_type=CASE WHEN $8::text IS NULL THEN shipping_type ELSE NULLIF($8::text,\'\') END,issued_time=CASE WHEN kind IN (\'purchase\',\'purchase_return\') THEN COALESCE($9::time,issued_time) ELSE issued_time END,package_count=CASE WHEN $8::text=\'\' THEN NULL WHEN $10::boolean THEN $11::integer ELSE package_count END,freight_company_id=$12,freight_snapshot=$13::jsonb,shipping_cost_payer=$14,shipping_cost_amount=$15,revision=revision+1 WHERE store_id=$1 AND id=$2 RETURNING *",
-      [storeId,invoiceId,data!.partyId,data!.date||null,subtotal,taxTotal,grandTotal,data!.shippingType??null,data!.time??null,data!.packageCount!==undefined,data!.packageCount??null,freight.id,JSON.stringify(freight.snapshot),shippingCost.payer,shippingCost.amount]
+      "UPDATE dukkan_invoices SET party_id=$3,issued_at=COALESCE($4::date,issued_at),subtotal=$5,tax_total=$6,grand_total=$7,shipping_type=CASE WHEN $8::text IS NULL THEN shipping_type ELSE NULLIF($8::text,\'\') END,issued_time=CASE WHEN kind IN (\'purchase\',\'purchase_return\') THEN COALESCE($9::time,issued_time) ELSE issued_time END,package_count=CASE WHEN $8::text=\'\' THEN NULL WHEN $10::boolean THEN $11::integer ELSE package_count END,freight_company_id=$12,freight_snapshot=$13::jsonb,shipping_cost_payer=$14,shipping_cost_amount=$15,shipping_carrier_name=$16,revision=revision+1 WHERE store_id=$1 AND id=$2 RETURNING *",
+      [storeId,invoiceId,data!.partyId,data!.date||null,subtotal,taxTotal,grandTotal,data!.shippingType??null,data!.time??null,data!.packageCount!==undefined,data!.packageCount??null,freight.id,JSON.stringify(freight.snapshot),shippingCost.payer,shippingCost.amount,carrier]
     );
   }
   await c.query(

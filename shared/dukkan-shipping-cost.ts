@@ -1,5 +1,5 @@
 export type ShippingCostPayer = "buyer" | "company";
-export type ShippingCostInput = {shippingCostPayer?: unknown; shippingCostAmount?: unknown};
+export type ShippingCostInput = {shippingCostPayer?: unknown; shippingCostAmount?: unknown;shippingCarrierName?:unknown};
 export type ShippingCost = {payer: ShippingCostPayer | null; amount: string | null};
 export type StoredShippingCost = {shipping_type?: unknown; shipping_cost_payer?: unknown; shipping_cost_amount?: unknown};
 
@@ -56,8 +56,8 @@ export function shippingCostNote(record: StoredShippingCost & {package_count?: u
   if (!isShippingCostType(record.shipping_type)) return "";
   const parts = ["Gönderim: "+String(record.shipping_type)];
   const carrier = record.freight_snapshot?.name || record.shipping_carrier_name;
-  if (carrier) parts.push("Taşıyıcı: "+String(carrier));
-  if (record.package_count != null) parts.push("Koli: "+String(record.package_count));
+  parts.push("Taşıyıcı: "+(carrier?String(carrier):"Belirtilmedi"));
+  parts.push("Koli: "+(record.package_count!=null?String(record.package_count):"Belirtilmedi"));
   parts.push("Nakliye: "+(record.shipping_cost_payer === "buyer" ? "Alıcı karşılıyor" :
     record.shipping_cost_payer === "company" ? "Çalışkan karşılıyor" : "Karşılayan taraf bilinmiyor"));
   if (record.shipping_cost_payer === "company" && record.shipping_cost_amount != null)
@@ -70,4 +70,14 @@ export function shippingCostFormPayload(kind:string,shippingType:unknown,payer:u
   const relevant=kind==="sale"&&isShippingCostType(shippingType);
   const cost=normalizeShippingCost(kind,shippingType,relevant?{shippingCostPayer:payer||null,shippingCostAmount:payer==="company"?amount:null}:{},{required});
   return {shippingCostPayer:cost.payer,shippingCostAmount:cost.amount};
+}
+
+/** Preserve the named carrier on legacy edits; the registered Ambar snapshot remains authoritative. */
+export function normalizeShippingCarrier(kind:string,shippingType:unknown,value:unknown,previous?:{shipping_type?:unknown;shipping_carrier_name?:unknown}):string|null {
+  if(kind!=="sale"||!isShippingCostType(shippingType))return null;
+  const sameType=String(previous?.shipping_type??"").trim().toLocaleLowerCase("tr-TR")===String(shippingType??"").trim().toLocaleLowerCase("tr-TR");
+  const raw=value===undefined&&sameType?previous?.shipping_carrier_name:value;
+  if(raw==null||raw==="")return null;
+  if(typeof raw!=="string"||raw.trim().length>200||/[\u0000-\u001f\u007f]/.test(raw))invalid("Taşıyıcı firma adı geçersiz.");
+  return raw.trim()||null;
 }
