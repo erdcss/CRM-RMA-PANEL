@@ -35,7 +35,8 @@ type Item={id:string;order_number?:string;invoice_number?:string;total_amount?:s
   reason?:string;subject?:string;title?:string;recipient?:string;phone?:string;
   city?:string;district?:string;address_line?:string;postal_code?:string;
   is_default?:boolean;type?:string;description?:string;effective_on?:string;
-  voided_at?:string|null;contact_name?:string;};
+  voided_at?:string|null;contact_name?:string;source?:string;has_file?:boolean;};
+const invoiceSourceLabel=(source?:string)=>source==="edm"?"Resmi e-Fatura / e-Arşiv":source==="dukkan"?"Dükkan satış faturası":"Yüklenen fatura";
 type MarketingWhatsAppPreference={optedIn:boolean;source:string|null;agreedAt:string|null;updatedAt:string|null;sendable:boolean};
 const marketingSourceLabel=(source:string|null)=>({web_settings:"Web · Ayarlar",mobile_settings:"Mobil uygulama · Ayarlar",web_signup:"Web · Üyelik başvurusu",mobile_signup:"Mobil · Üyelik başvurusu"} as Record<string,string>)[source||""]||"Belirtilmedi";
 type ApprovalWhatsAppStatus={
@@ -148,7 +149,7 @@ function ItemList({items,kind,limit=100}:{items:Item[];kind:string;limit?:number
               :kind==="addresses"?[item.recipient,item.phone,item.city,item.district,item.address_line,item.postal_code].filter(Boolean).join(" · ")
               :kind==="ledger"?[statusText(item.type),item.description,item.voided_at?"İptal edilmiş":""].filter(Boolean).join(" · ")
               :kind==="returns"?item.reason||statusText(item.status)
-              :kind==="invoices"?item.order_number||"Sipariş bağlantısı belirtilmemiş"
+              :kind==="invoices"?[invoiceSourceLabel(item.source),item.order_number||"Sipariş bağlantısı yok"].join(" · ")
               :statusText(item.status)}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">{trDate(item.created_at)}</div>
@@ -158,6 +159,9 @@ function ItemList({items,kind,limit=100}:{items:Item[];kind:string;limit?:number
             {tl(kind==="ledger"?Number(item.amount_cents||0)/100:item.total_amount)}
           </div>:null}
           {kind==="orders"?<Badge variant="secondary">{statusText(item.status)}</Badge>
+            :kind==="invoices"?(item.has_file?<a className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                href={`/api/admin/b2b/invoices/${encodeURIComponent(item.id)}/file`} target="_blank" rel="noopener noreferrer">
+                <FileText className="h-3.5 w-3.5"/>PDF aç</a>:<Badge variant="outline">PDF yok</Badge>)
             :kind==="addresses"&&item.is_default?<Badge>Varsayılan</Badge>
             :kind!=="ledger"?<Badge variant="outline">{statusText(item.status)}</Badge>:null}
         </div>

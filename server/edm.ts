@@ -63,9 +63,10 @@ export function readSoapFault(xml:string){
   }
   const texts=[...new Set(fields.map(f=>f.text.replace(/\s+/g," ").trim()).filter(Boolean))];
   // EDM 11047 template: "... yüklenemedi <uyarılar> Session ID : <oturum_id>".
-  const warnings=texts.map(t=>t.match(/y[üu]klenemedi\s*[:.-]?\s*([\s\S]*?)(?:Session\s*ID\b|$)/i)?.[1]||"").map(w=>sanitizeProviderText(w)).filter(w=>w.length>1);
+  const rawWarnings=[...new Set(texts.map(t=>(t.match(/y[üu]klenemedi\s*[:.-]?\s*([\s\S]*?)(?:Session\s*ID\b|$)/i)?.[1]||"").trim()).filter(w=>w.length>1))];
+  const warnings=rawWarnings.map(w=>sanitizeProviderText(w)).filter(w=>w.length>1);
   const codeFromText=texts.map(t=>t.match(/^\s*(?:\[\s*)?(1[01]\d{3})(?:\s*\]|[\s:;.-]|$)/)?.[1]||t.match(/(?:hata\s*kodu|error\s*code|kod)\s*[:=]?\s*(1[01]\d{3})\b/i)?.[1]).find(Boolean);
-  return {texts,fieldNames:[...new Set(fields.map(f=>f.name))],warnings:[...new Set(warnings)],codeFromText,summary:sanitizeProviderText(texts.join(" | "))};
+  return {texts,rawWarnings,fieldNames:[...new Set(fields.map(f=>f.name))],warnings:[...new Set(warnings)],codeFromText,summary:sanitizeProviderText(texts.join(" | "))};
 }
 const escapeXml = (value: string) => value.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]!));
 const getCredentials = (environment=mode()) => environment==="production"
@@ -163,7 +164,7 @@ async function call(contract: Contract, op: Operation, session: string, fields =
   if (response.status===401 || response.status===403) throw new EdmError("HTTP_AUTH",op,response.status,providerCode);
   if (response.status===415 || (/Fault\b/i.test(result) && /ActionNotSupported|ContractFilter|SOAPAction|action.{0,80}not supported/i.test(result))) throw new EdmError("SOAP_ACTION",op,response.status,providerCode);
   if (fault) {
-    const error=new EdmError("SOAP_FAULT",op,response.status,providerCode,op==="LoadInvoice"&&providerCode==="11047"?loadWarningFields(result,fault.texts):undefined);
+    const error=new EdmError("SOAP_FAULT",op,response.status,providerCode,op==="LoadInvoice"&&providerCode==="11047"?loadWarningFields(result):undefined);
     // Sanitized provider warning for the admin panel and the attempt record only; never logged.
     error.detail=(fault.warnings.join(" | ")||fault.summary).slice(0,900)||undefined;
     throw error;
@@ -189,9 +190,13 @@ const messages: Record<Diagnostic,string> = {
   UNKNOWN:"EDM bağlantısı doğrulanamadı."
 };
 // Map only known validation concepts. Never return provider text, XML or customer identifiers.
-export function loadWarningFields(xml:string,faultTexts?:string[]){
-  const detail=[...["ERROR_SHORT_DES","ERROR_LONG_DES","faultstring","ERROR_DESCRIPTION"]
-    .map(k=>decodeXml((value(xml,k)||"").slice(0,5000),5000)),...(faultTexts??readSoapFault(xml)?.texts??[]).map(t=>t.slice(0,5000))].join(" ");
+// Classify only EDM's <uyarılar> part. The 11047 template itself always holds
+// "UUID=<ettn> ID=<no> ... yüklenemedi ... Session ID", which is not a warning.
+export function loadWarningFields(xml:string,warningTexts?:string[]){
+  const fault=readSoapFault(xml);
+  const legacy=["ERROR_SHORT_DES","ERROR_LONG_DES","faultstring","ERROR_DESCRIPTION"].map(k=>decodeXml((value(xml,k)||"").slice(0,5000),5000));
+  const warnings=warningTexts?.length?warningTexts:fault?.rawWarnings.length?fault.rawWarnings:[...legacy,...(fault?.texts??[])];
+  const detail=warnings.map(t=>t.slice(0,5000)).join(" ").replace(/\bUUID\s*=\s*\S+|\bID\s*=\s*\S+|Session\s*ID\s*[:=]?\s*\S*/gi," ");
   const tags:[RegExp,string][]=[
     [/gonderiTasiyan|taşıyıcı|tasiyici|tuzelKisi/i,"taşıyıcı"],
     [/\bvkn\b|\btckn\b|PartyIdentification|Vergi Kimlik/i,"kimlik numarası"],
@@ -334,7 +339,11 @@ export async function sendProductionB2BInvoice(input:ReturnType<typeof import(".
   // already persisted the unique UUID; never retry a write after uncertainty.
   const headerFields='<HEADER><SENDER>'+input.issuer.party.taxId+'</SENDER><RECEIVER>'+input.recipient.taxId+'</RECEIVER><FROM>'+escapeXml(input.issuer.alias)+'</FROM><TO>'+escapeXml(to)+'</TO><INTERNETSALES>'+archive+'</INTERNETSALES><EARCHIVE>'+archive+'</EARCHIVE>'+input.internetHeader+'</HEADER>';
   operation="LoadInvoice";
-  const loaded=await call(contract,operation,session,'<INVOICE ID="ABC2009123456789" UUID="'+input.uuid+'" TRXID="0" xmlns="">'+headerFields+'<CONTENT>'+Buffer.from(input.xml,"utf8").toString("base64")+'</CONTENT></INVOICE><GENERATEINVOICEIDONLOAD xmlns="">false</GENERATEINVOICEIDONLOAD>',"production");
+  // EDM Web API v4.2.1 §4.1/§5.3 and EDM's connector sample: the UBL Invoice/ID
+  // holds ABC2009123456789 ("assign a serial") and GENERATEINVOICEIDONLOAD=true
+  // assigns it at load. INVOICE/@ID is not sent: a value there requests a
+  // specific series (here the non-existent "ABC"). This pairing caused 11047.
+  const loaded=await call(contract,operation,session,'<INVOICE TRXID="0" UUID="'+input.uuid+'" xmlns="">'+headerFields+'<CONTENT>'+Buffer.from(input.xml,"utf8").toString("base64")+'</CONTENT></INVOICE><GENERATEINVOICEIDONLOAD xmlns="">true</GENERATEINVOICEIDONLOAD>',"production");
   const loadRows=Array.from(loaded.matchAll(/<((?:[\w.-]+:)?)INVOICE\b([^>]*?)>([\s\S]*?)<\/\1INVOICE\s*>/g));
   if(value(loaded,"RETURN_CODE")!=="0"||loadRows.length!==1||attr(loadRows[0][2],"UUID")?.toLowerCase()!==input.uuid.toLowerCase())throw new EdmError("SOAP_FORMAT",operation,undefined,undefined,"LOAD_UUID_NOT_CONFIRMED");
   // Phase 2: read the exact draft back. Require identity and load status before SendInvoice.

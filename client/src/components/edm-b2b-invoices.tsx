@@ -132,14 +132,17 @@ function OfficialLinkForm({detail,onSaved}:{detail:Detail;onSaved:()=>void}){
   const [archive,setArchive]=useState(false);
   const [confirmed,setConfirmed]=useState(false);
   const [review,setReview]=useState(false);
-  const link=useMutation({mutationFn:()=>request<{linked:boolean;number:string}>(base+"/"+encodeURIComponent(detail.id)+"/official-link",{uuid:uuid.trim(),archive,confirmed}),onSuccess:onSaved});
+  const [portal,setPortal]=useState(false);
+  const canReplace=detail.submission?.state==="unknown";
+  const link=useMutation({mutationFn:()=>request<{linked:boolean;number:string}>(base+"/"+encodeURIComponent(detail.id)+"/official-link",{uuid:uuid.trim(),archive,confirmed,...(portal?{replaceAttempt:true}:{})}),onSuccess:onSaved});
   return <section className="space-y-3 rounded-xl border bg-card p-4">
     <h3 className="font-bold text-sm">04 · Resmi EDM belgesi ve PDF</h3>
     <p className="text-sm text-muted-foreground">EDM'de başarıyla gönderilmiş faturayı ETTN ile bu siparişe bağlayın. Sipariş referansı, alıcı, senaryo ve tutar eşleşmeden belge kaydedilmez. Bu işlem fatura kesmez.</p>
-    <label className="block text-xs font-medium">Resmi belge ETTN<input className={field} value={uuid} maxLength={36} disabled={link.isPending||!!detail.submission} onChange={e=>{setUuid(e.target.value);setConfirmed(false);}} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"/></label>
+    <label className="block text-xs font-medium">Resmi belge ETTN<input className={field} value={uuid} maxLength={36} disabled={link.isPending||(!!detail.submission&&!portal)} onChange={e=>{setUuid(e.target.value);setConfirmed(false);}} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"/></label>
+    {canReplace&&<label className="flex items-start gap-2 rounded-lg border border-blue-300 p-2 text-sm"><input type="checkbox" checked={portal} disabled={link.isPending} onChange={e=>{setPortal(e.target.checked);setConfirmed(false);setUuid(e.target.checked?"":detail.submission?.uuid||"");}}/><span>Bu siparişin faturasını EDM portalından elle kestim. Portal belgesinin ETTN'sini gireceğim. Belirsiz denemenin EDM'de olmadığı yeniden kontrol edilir; belge eşleşirse deneme kapatılır ve bu sipariş için bir daha gönderim yapılamaz.</span></label>}
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={archive} disabled={link.isPending} onChange={e=>{setArchive(e.target.checked);setConfirmed(false);}}/> Önce EDM arşivinde ara (her iki alan da kontrol edilir)</label>
     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={link.isPending} onChange={e=>setConfirmed(e.target.checked)}/> Bu siparişe ait resmi EDM belgesini bağlamayı onaylıyorum.</label>
-    <Button type="button" disabled={!confirmed||link.isPending||! /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(uuid.trim())} onClick={()=>{setReview(false);link.mutate();}}>{link.isPending?"EDM belgesi doğrulanıyor…":detail.submission?"EDM durumunu kontrol et ve PDF al":"Resmi faturayı bağla ve PDF kaydet"}</Button>
+    <Button type="button" disabled={!confirmed||link.isPending||! /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(uuid.trim())} onClick={()=>{setReview(false);link.mutate();}}>{link.isPending?"EDM belgesi doğrulanıyor…":portal?"Portal belgesini bağla ve PDF kaydet":detail.submission?"EDM durumunu kontrol et ve PDF al":"Resmi faturayı bağla ve PDF kaydet"}</Button>
     {link.isError&&<p role="alert" className="text-sm text-destructive">{link.error.message}</p>}
     {detail.submission?.state==="unknown"&&link.isError&&("canReview" in link.error)&&link.error.canReview===true&&
       <div className="space-y-3 rounded-lg border border-amber-400 p-3 text-sm">

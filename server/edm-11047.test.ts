@@ -103,3 +103,44 @@ test("LoadInvoice 11047 surfaces stage, code and sanitized warning without reach
     for(const k of keys){if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];}
   }
 });
+test("11047 template text (UUID=, ID=ABC…, Session ID) is never classified as a warning",()=>{
+  const bare=`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>11047 : UUID=${uuid} ID=ABC2009123456789 için faturası yüklenemedi  Session ID : abc-123</faultstring></s:Fault></s:Body></s:Envelope>`;
+  assert.equal(loadWarningFields(bare),"");
+  assert.deepEqual(readSoapFault(bare)!.warnings,[]);
+  const series=bare.replace("yüklenemedi ","yüklenemedi Tanımlı fatura serisi bulunamadı. ");
+  assert.equal(loadWarningFields(series),"fatura serisi");
+  assert.ok(readSoapFault(series)!.warnings[0].includes("fatura serisi"));
+});
+test("LoadInvoice follows EDM v4.2.1: placeholder ID in UBL, serial generated at load, no INVOICE/@ID",async()=>{
+  const keys=["EDM_MODE","EDM_B2B_SEND_ENABLED","EDM_PROD_USERNAME","EDM_PROD_PASSWORD","EDM_PROD_SOAP_ACTION_PREFIX"] as const;
+  const previous=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+  const original=globalThis.fetch;
+  let loadBody="";
+  Object.assign(process.env,{EDM_MODE:"production",EDM_B2B_SEND_ENABLED:"true",EDM_PROD_USERNAME:"mock",EDM_PROD_PASSWORD:"mock",EDM_PROD_SOAP_ACTION_PREFIX:"http://example.invalid/"});
+  globalThis.fetch=(async(_url:string,options:{body:string})=>{
+    const op=String(options.body).match(/<(\w+)Request /)?.[1]||"";
+    if(op==="LoadInvoice"){loadBody=String(options.body);return new Response(faults.wcf,{status:500});}
+    return new Response("<"+op+"Response>"+(op==="Login"?"<SESSION_ID>mock</SESSION_ID>":"")+"</"+op+"Response>");
+  }) as typeof fetch;
+  try{
+    await sendProductionB2BInvoice(build(),"").catch(()=>null);
+    assert.match(loadBody,/<GENERATEINVOICEIDONLOAD xmlns="">true<\/GENERATEINVOICEIDONLOAD>/);
+    assert.doesNotMatch(loadBody,/<INVOICE [^>]*\bID="/);
+    assert.match(loadBody,new RegExp('<INVOICE TRXID="0" UUID="'+uuid+'"'));
+    const content=Buffer.from(loadBody.match(/<CONTENT>([^<]+)<\/CONTENT>/)![1],"base64").toString("utf8");
+    assert.match(content,/<cbc:ID>ABC2009123456789<\/cbc:ID>/);
+  }finally{
+    globalThis.fetch=original;
+    for(const k of keys){if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];}
+  }
+});
+test("UBL root carries EDM's required namespaces and an empty UBLExtensions block first",()=>{
+  const x=build();
+  const root=x.xml.match(/<Invoice\b[^>]*>/)![0];
+  for(const ns of ['xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"','xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"','xmlns:xades="http://uri.etsi.org/01903/v1.3.2#"','xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"','xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2"','xmlns:ds="http://www.w3.org/2000/09/xmldsig#"','xsi:schemaLocation="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2 UBL-Invoice-2.1.xsd"','xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"'])assert.ok(root.includes(ns),ns);
+  assert.match(x.xml,/<Invoice\b[^>]*><ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent\/><\/ext:UBLExtension><\/ext:UBLExtensions><cbc:UBLVersionID>2\.1</);
+  const missing=x.xml.replace("<ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions>","");
+  assert.ok(validateB2BInvoiceXml(missing,expected(x),x.internetHeader).some(i=>i.code==="UBL_EXTENSIONS"));
+  const noXades=x.xml.replace(' xmlns:xades="http://uri.etsi.org/01903/v1.3.2#"',"");
+  assert.ok(validateB2BInvoiceXml(noXades,expected(x),x.internetHeader).some(i=>i.code==="ROOT_NAMESPACE"));
+});

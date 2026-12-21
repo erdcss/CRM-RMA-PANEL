@@ -662,7 +662,7 @@ export default function AdminNotifications(){
             value={rule.body_template}
             onChange={e=>setRules(prev=>prev.map(x=>x.event_key===rule.event_key?{...x,body_template:e.target.value}:x))}/>
           <div className="mt-2 flex items-center justify-between">
-            <span className="text-xs text-muted-foreground">Değişkenler: {"{orderNumber}"} · {"{date}"} · {"{amount}"}</span>
+            <span className="text-xs text-muted-foreground">Değişkenler: {"{orderNumber}"} · {"{invoiceNumber}"} · {"{date}"} · {"{amount}"}</span>
             {editingRule===rule.event_key?<div className="flex gap-2">
               <Button size="sm" variant="outline" disabled={savingRule===rule.event_key}
                 onClick={()=>{
