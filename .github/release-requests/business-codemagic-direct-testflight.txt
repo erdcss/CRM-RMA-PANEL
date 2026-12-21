@@ -1,8 +1,8 @@
-request=business-niimbot-testflight-20261221-01
-source=larger-barcode-digits-and-auto-close-print-window
+request=business-niimbot-testflight-20261221-02
+source=print-window-always-closable-and-unconfirmed-auto-close
 workflow=caliskan-business-ios-testflight
 bundle=com.caliskangroup.business
 profile=caliskan_business_appstore_2027
-requestedSource=ee65071aa987dd88ec7e842d9748cba28050b003
+requestedSource=7d178294fc829d1e3091c80bd5cd692b24ebc164
 requireNiimbot=true
-minimumBuild=43
+minimumBuild=44
