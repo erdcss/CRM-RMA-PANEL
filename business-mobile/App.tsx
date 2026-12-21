@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   Alert,
   AppState,
@@ -12,6 +12,7 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GlassTabBar } from "./components/GlassTabBar";
 import { restoreBusinessSession, signOut, type BusinessAuthUser } from "./lib/auth";
+import { apiRead, BUSINESS_PRODUCTS_PATH } from "./lib/api";
 import { supplierBackAction } from "./lib/supplier-back";
 import { useMobileBranding } from "./lib/branding";
 import { getLastBusinessApplicationPress, listenBusinessNotificationPress, registerBusinessPush, unregisterBusinessPush } from "./lib/push";
@@ -157,6 +158,15 @@ export default function App() {
     return () => subscription.remove();
   }, [user?.role]);
 
+  // Warm the lightweight catalog independently of dashboard data and images.
+  useEffect(() => {
+    if (user && ["admin", "super_admin"].includes(user.role)) {
+      void apiRead(BUSINESS_PRODUCTS_PATH).catch(() => undefined);
+    }
+  }, [user?.id, user?.role]);
+
+  const openProduct = useCallback((id: string) => setScreen({ name: "productEdit", id, backTo: "products" }), []);
+
   const openModule = (slug: string, origin: "dashboard" | "more" = "dashboard") => {
     if (slug === "stok-durumu") setScreen({ name: "lowStock", backTo: origin });
     else if (slug === "basvurular") setScreen({ name: "applications" });
@@ -241,7 +251,7 @@ export default function App() {
         ) : screen.name === "products" ? (
           <AdminShell reviewer={user?.role === "business_reviewer"} active="products" onTab={openTab}>
             <ProductsScreen onAdd={() => setScreen({ name: "productAdd" })}
-              onEdit={(id) => setScreen({ name: "productEdit", id, backTo: "products" })}
+              onEdit={openProduct}
               onAiAdd={user?.role === "super_admin" ? () => setScreen({ name: "aiProductStudio", mode: "super_admin" }) : undefined} />
           </AdminShell>
         ) : screen.name === "lowStock" ? (

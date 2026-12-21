@@ -6,6 +6,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { apiRead, peekBusinessRead, BUSINESS_PRODUCTS_PATH } from "../lib/api";
 import type { B2BProduct } from "../types";
+import { useVisibleProducts } from "../lib/use-visible-products";
 import { C } from "../ui/theme";
 import { BackHeader, EmptyState } from "./common";
 import { isLowStock, ProductCard } from "./ProductCard";
@@ -17,6 +18,7 @@ export function LowStockScreen({
   onEdit: (id: string) => void;
   onProducts: () => void;
 }) {
+  const {visibleIds, onViewableItemsChanged, viewabilityConfig} = useVisibleProducts();
   const [products, setProducts] = useState<B2BProduct[]>(() => peekBusinessRead<B2BProduct[]>(BUSINESS_PRODUCTS_PATH) ?? []);
   const [loading, setLoading] = useState(() => peekBusinessRead<B2BProduct[]>(BUSINESS_PRODUCTS_PATH) === undefined);
   const [refreshing, setRefreshing] = useState(false);
@@ -48,11 +50,14 @@ export function LowStockScreen({
     <FlatList
       data={loading ? [] : critical}
       keyExtractor={(product) => String(product.id)}
-      initialNumToRender={8}
-      maxToRenderPerBatch={8}
-      windowSize={7}
+      initialNumToRender={6}
+      maxToRenderPerBatch={6}
+      windowSize={5}
+      onViewableItemsChanged={onViewableItemsChanged}
+      viewabilityConfig={viewabilityConfig}
+      extraData={visibleIds}
       ItemSeparatorComponent={() => <View style={{height: 10}} />}
-      renderItem={({item}) => <ProductCard product={item} onPress={() => onEdit(String(item.id))} />}
+      renderItem={({item}) => <ProductCard product={item} onEdit={onEdit} imageVisible={visibleIds.has(String(item.id))} />}
       style={s.page}
       contentContainerStyle={s.content}
       refreshControl={<RefreshControl tintColor={C.text} refreshing={refreshing} onRefresh={() => {

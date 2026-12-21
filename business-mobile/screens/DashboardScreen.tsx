@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useState, type ComponentProps } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { BusinessAuthUser } from "../lib/auth";
-import { apiRead, peekBusinessRead, BUSINESS_PRODUCTS_PATH } from "../lib/api";
+import { apiRead, peekBusinessRead } from "../lib/api";
 import type { DashboardOverview } from "../types";
 import { C, money, statusMeta, isApprovedBusinessOrder } from "../ui/theme";
 import { Badge, EmptyState, SectionTitle } from "./common";
@@ -62,16 +62,6 @@ export function DashboardScreen({
     const timer = setInterval(() => { if (AppState.currentState === "active") void load(true); }, 15000);
     return () => clearInterval(timer);
   }, [load]);
-
-  const prefetched = useRef(false);
-  useEffect(() => {
-    if (!data || prefetched.current || !["admin","super_admin"].includes(user?.role || "")) return;
-    const timer = setTimeout(() => {
-      prefetched.current = true;
-      void apiRead(BUSINESS_PRODUCTS_PATH).catch(() => undefined);
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [data, user?.role]);
 
   const approvedOrders = (data?.recentApprovedOrders ?? data?.recentOrders ?? [])
     .filter((order) => isApprovedBusinessOrder(order.status))

@@ -21,10 +21,10 @@ export class BusinessReadCache {
   private switchScope(scope: string) {
     if (scope !== this.scope) { this.clear(); this.scope = scope; }
   }
-  peek<T>(scope: string, key: string): T | undefined {
+  peek<T>(scope: string, key: string, visibleMs = this.visibleMs): T | undefined {
     this.switchScope(scope);
     const e = this.entries.get(key);
-    if (!scope || !e || this.now() - e.at > this.visibleMs) return undefined;
+    if (!scope || !e || this.now() - e.at > visibleMs) return undefined;
     return e.value as T;
   }
   read<T>(scope: string, key: string, loader: () => Promise<T>, force = false): Promise<T> {

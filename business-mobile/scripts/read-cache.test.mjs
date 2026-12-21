@@ -29,3 +29,15 @@ test("no cross-session cache, failed requests not cached, invalidated in-flight 
   await pending;
   assert.equal(cache.peek("b","products"),undefined);
 });
+
+test("longer catalog visibility does not extend freshness or leak across accounts", async () => {
+  let now=0, calls=0;
+  const cache=new BusinessReadCache(10,30,()=>now);
+  const load=async()=>++calls;
+  await cache.read("a","products",load);
+  now=60;
+  assert.equal(cache.peek("a","products"),undefined);
+  assert.equal(cache.peek("a","products",300),1);
+  assert.equal(await cache.read("a","products",load),2);
+  assert.equal(cache.peek("b","products",300),undefined);
+});
