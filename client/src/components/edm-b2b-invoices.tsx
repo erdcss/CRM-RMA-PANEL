@@ -6,9 +6,13 @@ import {useMutation,useQuery,useQueryClient} from "@tanstack/react-query";
 import {Button} from "@/components/ui/button";
 import {Card,CardHeader,CardTitle,CardContent} from "@/components/ui/card";
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from "@/components/ui/dialog";
+type Technical={stage?:string;operation?:string|null;category?:string;providerCode?:string|null;warningGroups?:string|null;providerWarning?:string|null;recordedAt?:string;sendInvoiceReached?:boolean};
+type UblIssue={level:"error"|"warning";code:string;message:string;path:string};
+type XmlCheck={valid:boolean;errors:UblIssue[];warnings:UblIssue[];profile:string;uuid:string;previewUuid:boolean;bytes:number;checkedAt:string;scope:string};
+type StatusCheck={uuid:string;result:"found"|"absent"|"uncertain";status?:string;number?:string;resendAllowed:boolean;checkedAt:string;message?:string;error?:string};
 type Recipient={name:string;taxId:string;taxOffice:string;city:string;district:string;address:string};
 type Row={id:string;order_number:string;customer:string;total_amount:string;created_at:string;status?:string;payment_status?:string;draft_id?:string;invoice_number?:string;invoice_date?:string;invoice_id?:string;has_document?:boolean;send_uuid?:string;send_state?:string;document_state?:"draft"|"recorded"|"official"|"submitted"};
-type Detail={internetDefaults?:{invoiceDate:string;paymentDate:string;carrierName:string;carrierTaxId:string;shippingMethod:string};cariSource?:string|null;submission?:{uuid:string;state:string;number?:string;diagnostic?:string|null}|null;id:string;orderNumber:string;recipient:Recipient;lines:{name:string;quantity:number;grossMinor:number}[];totalMinor:number;grossBeforeMinor:number;discountMinor:number;discountRate:number|null;reasons:string[];draft:null|{id:string;payload:{recipient:Recipient;profile:string;totals?:NonNullable<ReturnType<typeof calculateB2BInvoice>>;lines:{vat:number;quantity:number;name:string}[]}}};
+type Detail={internetDefaults?:{invoiceDate:string;paymentDate:string;carrierName:string;carrierTaxId:string;shippingMethod:string};cariSource?:string|null;submission?:{uuid:string;state:string;number?:string;diagnostic?:string|null;technical?:Technical|null}|null;id:string;orderNumber:string;recipient:Recipient;lines:{name:string;quantity:number;grossMinor:number}[];totalMinor:number;grossBeforeMinor:number;discountMinor:number;discountRate:number|null;reasons:string[];draft:null|{id:string;payload:{recipient:Recipient;profile:string;totals?:NonNullable<ReturnType<typeof calculateB2BInvoice>>;lines:{vat:number;quantity:number;name:string}[]}}};
 const money=(n:number)=>(n/100).toLocaleString("tr-TR",{style:"currency",currency:"TRY"});
 const field="w-full rounded-md border bg-background p-2 text-sm";
 async function request<T>(path:string,body?:unknown):Promise<T>{
@@ -19,6 +23,67 @@ const base="/api/admin/edm/b2b-orders";
 type MailboxResult={taxId:string;mode:string;registered:boolean;mailboxes:{title:string;alias:string}[]};
 const mailboxKey=(taxId:string)=>["edm-active-mailboxes",taxId];
 const getMailboxes=(taxId:string)=>request<MailboxResult>("/api/admin/edm/check-user",{taxId,expectedMode:"production"});
+const categoryText:Record<string,string>={SOAP_FAULT:"EDM SOAP hatası",HTTP_ERROR:"HTTP hatası",HTTP_AUTH:"Yetki hatası",SOAP_FORMAT:"Beklenmeyen yanıt",TIMEOUT:"Zaman aşımı",NETWORK:"Ağ hatası",UNKNOWN:"Bilinmeyen"};
+function EdmTechnicalPanel({detail,onSaved}:{detail:Detail;onSaved:()=>void}){
+  const t=detail.submission?.technical;
+  const [resend,setResend]=useState(false);
+  const status=useMutation({mutationFn:async()=>{
+    const r=await fetch(base+"/"+encodeURIComponent(detail.id)+"/edm-status",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:"{}"});
+    const data=await r.json() as StatusCheck&{error?:string};
+    if(!r.ok&&!data.result)throw Error(data.error||"EDM durum sorgusu tamamlanamadı.");
+    return data;
+  },onMutate:()=>setResend(false)});
+  const s=status.data;
+  return <div className="space-y-2 rounded-lg border border-slate-300 p-3 text-sm dark:border-slate-700">
+    <strong>EDM teknik hata ayrıntıları</strong>
+    {t?<dl className="grid gap-1 text-xs sm:grid-cols-[10rem_1fr]">
+      <dt className="text-muted-foreground">İşlem aşaması</dt><dd>{t.stage||"—"}</dd>
+      <dt className="text-muted-foreground">Hata türü</dt><dd>{(t.category&&categoryText[t.category])||t.category||"—"}</dd>
+      <dt className="text-muted-foreground">EDM hata kodu</dt><dd>{t.providerCode||"Kod alınamadı"}</dd>
+      <dt className="text-muted-foreground">Uyarı grupları</dt><dd>{t.warningGroups||"Sınıflandırılamadı"}</dd>
+      <dt className="text-muted-foreground">EDM uyarısı</dt><dd className="break-words">{t.providerWarning||"EDM yanıtında uyarı metni bulunamadı."}</dd>
+      <dt className="text-muted-foreground">SendInvoice</dt><dd>{t.sendInvoiceReached?"Gönderim aşamasına ulaşıldı":"Gönderim aşamasına ulaşılmadı"}</dd>
+      {t.recordedAt&&<><dt className="text-muted-foreground">Kayıt zamanı</dt><dd>{new Date(t.recordedAt).toLocaleString("tr-TR")}</dd></>}
+    </dl>:<p className="text-xs text-muted-foreground">Bu deneme ayrıntılı teknik kayıt eklenmeden önce yapıldı. Yalnızca özet tanı mevcut.</p>}
+    <p className="text-xs text-muted-foreground">Kimlik numaraları, ETTN, oturum ve posta kutusu bilgileri gizlenmiştir.</p>
+    <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" disabled={status.isPending} onClick={()=>status.mutate()}>{status.isPending?"EDM sorgulanıyor…":"Fatura durumunu sorgula"}</Button></div>
+    {status.isError&&<p role="alert" className="text-xs text-destructive">{status.error.message}</p>}
+    {s&&<div role="status" className={"rounded-md border p-2 text-xs "+(s.result==="absent"?"border-blue-300":"border-amber-400")}>
+      <p><strong>{s.result==="found"?"EDM'de belge bulundu":s.result==="absent"?"EDM'de belge bulunamadı":"Durum kesinleşmedi"}</strong>{s.status?" · "+s.status:""}{s.number?" · "+s.number:""}</p>
+      <p>{s.message||s.error}</p><p className="text-muted-foreground">Sorgu: {new Date(s.checkedAt).toLocaleString("tr-TR")}</p>
+      {s.resendAllowed&&!resend&&<Button type="button" size="sm" className="mt-2" onClick={()=>setResend(true)}>Güvenli yeniden gönderim formunu aç</Button>}
+    </div>}
+    {s?.resendAllowed&&resend&&<div className="space-y-2 rounded-lg border border-amber-400 p-3"><p className="text-xs">Aynı ETTN kullanılır, yeni ETTN üretilmez. Gönderim anında EDM durumu yeniden kontrol edilir; belge bulunursa gönderim engellenir. Önce XML doğrulamasını çalıştırın.</p><DirectSendForm detail={{...detail,submission:null}} recoveryUuid={detail.submission!.uuid} onSaved={onSaved}/></div>}
+  </div>;
+}
+function XmlTools({orderId,body,disabled}:{orderId:string;body:Record<string,unknown>;disabled:boolean}){
+  const check=useMutation({mutationFn:()=>request<XmlCheck>(base+"/"+encodeURIComponent(orderId)+"/xml-check",body)});
+  const [downloading,setDownloading]=useState(false),[downloadError,setDownloadError]=useState("");
+  const download=async()=>{
+    setDownloading(true);setDownloadError("");
+    try{
+      const r=await fetch(base+"/"+encodeURIComponent(orderId)+"/xml-download",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+      if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.error||"XML indirilemedi.");}
+      const name=/filename="([^"]+)"/.exec(r.headers.get("Content-Disposition")||"")?.[1]||"UBL-TR-TASLAK.xml";
+      const url=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(e){setDownloadError((e as Error).message);}finally{setDownloading(false);}
+  };
+  const d=check.data;
+  return <div className="space-y-2 rounded-lg border border-dashed p-3 text-sm">
+    <strong className="text-xs">Teknik kontroller (fatura göndermez)</strong>
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="outline" size="sm" disabled={disabled||check.isPending} onClick={()=>check.mutate()}>{check.isPending?"Doğrulanıyor…":"XML doğrula"}</Button>
+      <Button type="button" variant="outline" size="sm" disabled={disabled||downloading} onClick={()=>void download()}>{downloading?"Hazırlanıyor…":"UBL-TR XML indir"}</Button>
+    </div>
+    {check.isError&&<p role="alert" className="text-xs text-destructive">{check.error.message}</p>}
+    {downloadError&&<p role="alert" className="text-xs text-destructive">{downloadError}</p>}
+    {d&&<div role="status" className={"rounded-md border p-2 text-xs "+(d.valid?"border-green-400":"border-red-400")}>
+      <p><strong>{d.valid?"XML yerel kontrollerden geçti":"XML hataları var; gönderim engellenir"}</strong> · {d.errors.length} hata, {d.warnings.length} uyarı · {(d.bytes/1024).toFixed(1)} KB</p>
+      {[...d.errors,...d.warnings].slice(0,30).map((i,k)=><p key={k} className={i.level==="error"?"text-destructive":"text-amber-700 dark:text-amber-300"}>{i.level==="error"?"Hata":"Uyarı"}: {i.message} <span className="text-muted-foreground">({i.path})</span></p>)}
+      <p className="text-muted-foreground">{d.scope}{d.previewUuid?" Önizlemede geçici ETTN kullanıldı.":" Kayıtlı ETTN kullanıldı."}</p>
+    </div>}
+  </div>;
+}
 function DirectSendForm({detail,onSaved,recoveryUuid}:{detail:Detail;onSaved:()=>void;recoveryUuid?:string}){
   const qc=useQueryClient();
   const readiness=useQuery({queryKey:["edm-b2b-send-status"],queryFn:()=>request<{enabled:boolean;issuerConfigured:boolean;mode:string}>("/api/admin/edm/b2b-send-status"),retry:false});
@@ -44,7 +109,7 @@ function DirectSendForm({detail,onSaved,recoveryUuid}:{detail:Detail;onSaved:()=
     {readiness.isLoading&&<p className="text-sm text-muted-foreground">Gönderim ayarları kontrol ediliyor…</p>}
     {readiness.isError&&<p role="alert" className="text-sm text-destructive">{readiness.error.message}</p>}
     {readiness.data&&!readiness.data.enabled&&<p className="text-sm text-amber-700 dark:text-amber-300">{!readiness.data.issuerConfigured?"Satıcı resmi fatura bilgileri tanımlı değil. ":""}Canlı SendInvoice henüz etkinleştirilmedi. EDM test gönderimi doğrulanmadan resmi belge kesilmez.</p>}
-    {detail.submission?<div className="space-y-1 rounded-lg border p-3 text-sm"><strong>{detail.submission.state==="unknown"?"EDM gönderim sonucu belirsiz":"EDM gönderim kaydı"}</strong>{detail.submission.diagnostic?.includes("LoadInvoice / wsdl / HTTP 500 / EDM 11047")&&<p className="text-sm">EDM taslağı yükleyemedi (11047). Taşıyıcının resmi unvanını ve VKN’sini taşıma belgesiyle karşılaştırın.</p>}{detail.submission.diagnostic&&<p className="break-words text-xs">{detail.submission.diagnostic}</p>}<p>ETTN: {detail.submission.uuid}</p><p>{detail.submission.number||"Belge numarası henüz doğrulanmadı"}</p><p className="text-amber-700 dark:text-amber-300">Tekrar gönderim yapmayın. Aşağıdan resmi belgeyi sorgulayın.</p></div>:<>
+    {detail.submission?<div className="space-y-1 rounded-lg border p-3 text-sm"><strong>{detail.submission.state==="unknown"?"EDM gönderim sonucu belirsiz":"EDM gönderim kaydı"}</strong>{detail.submission.diagnostic?.includes("LoadInvoice / wsdl / HTTP 500 / EDM 11047")&&<p className="text-sm">EDM taslağı yükleyemedi (11047). SendInvoice aşamasına geçilmedi. Teknik ayrıntıları ve EDM durumunu aşağıdan kontrol edin.</p>}{detail.submission.diagnostic&&<p className="break-words text-xs">{detail.submission.diagnostic}</p>}<p>ETTN: {detail.submission.uuid}</p><p>{detail.submission.number||"Belge numarası henüz doğrulanmadı"}</p><p className="text-amber-700 dark:text-amber-300">Tekrar gönderim yapmayın. Önce EDM durumunu sorgulayın.</p>{detail.submission.state==="unknown"&&<EdmTechnicalPanel detail={detail} onSaved={onSaved}/>}</div>:<>
     {person&&<div className="grid gap-2 sm:grid-cols-2">{fieldInput("Alıcının resmi adı",first,setFirst)}{fieldInput("Alıcının resmi soyadı",last,setLast)}</div>}
     {mailboxes.isFetching&&<p className="text-sm text-muted-foreground">EDM mükellefiyeti kontrol ediliyor…</p>}
     {mailboxes.isError&&<div role="alert" className="text-sm text-destructive">{mailboxes.error.message} <Button type="button" variant="outline" size="sm" onClick={()=>void mailboxes.refetch()}>Tekrar sorgula</Button></div>}
@@ -54,6 +119,7 @@ function DirectSendForm({detail,onSaved,recoveryUuid}:{detail:Detail;onSaved:()=
     {!archive&&aliases.length>1&&<label className="block text-xs font-medium">Alıcının aktif posta kutusu<select className={field} disabled={send.isPending||!!detail.submission} value={alias} onChange={e=>setAlias(e.target.value)}><option value="">Posta kutusu seçin</option>{aliases.map(m=><option key={m.alias} value={m.alias}>{m.alias}</option>)}</select></label>}
     {!archive&&aliases.length===1&&<p className="text-xs text-muted-foreground">Alıcı posta kutusu otomatik doğrulandı.</p>}
     {archive&&<div className="grid gap-2 sm:grid-cols-2"><p className="sm:col-span-2 text-xs text-muted-foreground">Tarih alanları otomatik dolduruldu. Kayıtlı kart ödeme tarihi varsa kullanılır; diğer tarihler bugün olarak önerilir. Gerçek ödeme ve gönderim tarihleri farklıysa düzeltin. Taşıyıcının resmi unvanını ve VKN'sini kontrol edin.</p>{fieldInput("Ödeme tarihi",paymentDate,setPaymentDate,"date")}{fieldInput("Gönderim tarihi",shippingDate,setShippingDate,"date")}{fieldInput("Taşıyıcı firma unvanı",carrierName,setCarrierName)}{fieldInput("Taşıyıcı VKN",carrierTaxId,setCarrierTaxId)}{carrierTaxId&&!validCarrierVkn(carrierTaxId)&&<p role="alert" className="sm:col-span-2 text-sm text-destructive">Taşıyıcı VKN geçersiz. Taşıma belgesindeki 10 haneli vergi numarasını girin.</p>}</div>}
+    <XmlTools orderId={detail.id} disabled={send.isPending||!profile} body={{buyerFirstName:first,buyerLastName:last,receiverAlias:resolvedAlias,profile,...(archive?{internet:{paymentDate,shippingDate,carrierName,carrierTaxId}}:{})}}/>
     <Button type="button" disabled={!allowed||send.isPending||pdfPending} onClick={()=>{if(!recoveryUuid||window.confirm("Bu işlem resmi fatura düzenleyip EDM’ye gönderecek. EDM’de bu siparişe ait fatura veya taslak bulunmadığını kontrol ettiniz mi? Aynı ETTN ile devam edilsin mi?"))send.mutate();}}>{send.isPending?"EDM'ye gönderiliyor…":pdfPending?"Resmi PDF alınıyor…":"Faturayı oluştur ve gönder"}</Button>
     <p className="text-xs text-muted-foreground">Bu işlem gerçek resmi fatura oluşturur. Gönderim tekrar edilmez.</p>
     </>}

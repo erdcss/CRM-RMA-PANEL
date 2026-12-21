@@ -1,13 +1,14 @@
 import {validCarrierVkn} from "../shared/edm-carrier-vkn";
 import {shippingCostNote} from "../shared/dukkan-shipping-cost";
 import type {Express,RequestHandler} from "express";
-import type {Pool} from "pg";
+import type {Pool,PoolClient} from "pg";
 import {z} from "zod";
 import {randomUUID} from "node:crypto";
 import {calculateB2BInvoice} from "../shared/edm-b2b-billing";
 import {INVOICE_DOCUMENT_SCHEMA_SQL} from "./b2b-order-reference-schema";
-import {fetchProductionEdmDocument,fetchProductionEdmStatus,sendProductionB2BInvoice,EdmB2BPreflightError,EdmB2BProviderError} from "./edm";
-import {buildB2BInvoiceUbl,configuredIssuer,b2bSendEnabled,sendInputSchema} from "./edm-b2b-ubl";
+import {fetchProductionEdmDocument,fetchProductionEdmStatus,sendProductionB2BInvoice,EdmB2BPreflightError,EdmB2BProviderError,edmStageLabels} from "./edm";
+import {buildB2BInvoiceUbl,configuredIssuer,b2bSendEnabled,sendInputSchema,type SendInput} from "./edm-b2b-ubl";
+import {validateB2BInvoiceXml} from "./edm-ubl-validate";
 import {officialUuidValid,verifyB2BOfficialXml} from "./edm-official-link";
 import {resolveEdmCariRecipient} from "./dukkan-b2b-customers";
 
@@ -71,6 +72,33 @@ export function netUnitFromGross(gross:number,qty:number,vat:number){
   const net=unit*qty;
   return unit>0&&unit<=100000000&&net+Math.round(net*vat/100)===gross?unit:null;
 }
+// Builds the exact UBL and SOAP internet-sale header that LoadInvoice would
+// receive. Shared by sending and by the read-only XML check/download tools.
+type PrepareInput={profile?:"TEMELFATURA"|"TICARIFATURA"|"EARSIVFATURA";buyerFirstName?:string;buyerLastName?:string;internet?:SendInput["internet"]};
+async function prepareB2BInvoice(db:Pool|PoolClient,row:any,id:string,data:PrepareInput,issuer:NonNullable<ReturnType<typeof configuredIssuer>>,uuid:string,persist:boolean){
+ const source=orderDraftSource(row),p=row.payload;
+ const cari=await resolveEdmCariRecipient(db,row.user_id,source.recipient.taxId,persist);
+ if(!cari.recipient||Object.keys(cari.recipient).some(k=>cari.recipient![k as keyof typeof cari.recipient]!==p.recipient?.[k]))return {ok:false as const,status:409,error:cari.reason||"Cari bilgileri taslaktan farklı. Önce taslağı cari hesaptan güncelleyin."};
+ const totals=calculateB2BInvoice(source.lines,Array.isArray(p.lines)?p.lines.map((l:any)=>l.vat):[],source.discountMinor,source.totalMinor);
+ if(source.reasons.length||!totals||source.recipient.taxId!==p.recipient?.taxId||p.orderId!==id||p.orderNumber!==row.order_number||totals.totalMinor!==Number(row.total_minor)||
+   JSON.stringify(totals.lines.map(l=>[l.name,l.quantity,l.vat,l.originalGrossMinor,l.netMinor,l.taxMinor,l.discountNetMinor]))!==JSON.stringify((p.lines||[]).map((l:any)=>[l.name,l.quantity,l.vat,l.originalGrossMinor,l.netMinor,l.taxMinor,l.discountNetMinor]))){
+   return {ok:false as const,status:409,error:"Sipariş ve taslak kalemleri yeniden doğrulanamadı."};
+ }
+ const now=new Date(),date=now.toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"}),time=now.toLocaleTimeString("en-GB",{timeZone:"Europe/Istanbul",hourCycle:"h23"});
+ const orderDate=new Date(row.created_at).toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"});
+ const selectedProfile=data.profile??p.profile;
+ const internalExists=(await db.query("SELECT to_regclass('dukkan_invoices') AS relation")).rows[0]?.relation;
+ const internal=internalExists?(await db.query("SELECT to_jsonb(i) AS invoice FROM dukkan_invoices i WHERE to_jsonb(i)->>'b2b_order_id'=$1 AND i.kind='sale' AND i.status='posted' ORDER BY i.id DESC LIMIT 1",[id])).rows[0]?.invoice:null;
+ const shippingType=internal?.shipping_type||(row.shipping_method==="freight"?"Ambar":row.shipping_method==="cargo"?"Kargo":null);
+ const shippingNote=shippingCostNote({...internal,shipping_type:shippingType,shipping_carrier_name:internal?.shipping_carrier_name||row.shipping_details?.carrier||row.shipping_details?.companyName||data.internet?.carrierName});
+ const registeredCarrier=await freightCarrier(db,id);
+ if(selectedProfile==="EARSIVFATURA"&&registeredCarrier&&(data.internet?.carrierTaxId!==registeredCarrier.carrierTaxId||data.internet?.carrierName.trim()!==registeredCarrier.carrierName))return {ok:false as const,status:422,error:"Taşıyıcı bilgileri kayıtlı ambar kartıyla eşleşmiyor. Ambar kartını kontrol edip fatura ekranını yenileyin."};
+ let prepared:ReturnType<typeof buildB2BInvoiceUbl>;
+ try{prepared=buildB2BInvoiceUbl({uuid,date,time,orderDate,orderNumber:row.order_number,issuer,recipient:{...p.recipient,firstName:data.buyerFirstName||undefined,lastName:data.buyerLastName||undefined},profile:selectedProfile,totals,paymentMethod:row.payment_method,internet:data.internet,shippingNote});}
+ catch{return {ok:false as const,status:422,error:"UBL hazırlığı tamamlanamadı. Satıcı, alıcı, tarih, ödeme ve taşıyıcı bilgilerini kontrol edin."};}
+ const issues=validateB2BInvoiceXml(prepared.xml,{uuid,profile:selectedProfile,senderTaxId:issuer.party.taxId,receiverTaxId:prepared.recipient.taxId,totalMinor:Number(row.total_minor),issueDate:date},prepared.internetHeader);
+ return {ok:true as const,prepared,selectedProfile,draftProfile:p.profile,issues};
+}
 export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,pool:Pool|undefined){
   if(!pool){
     const unavailable:RequestHandler=(_req,res)=>{res.status(503).json({error:"Fatura taslakları için PostgreSQL bağlantısı gerekli."});};
@@ -84,6 +112,9 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     app.post("/api/admin/edm/b2b-orders/:id/send",admin,unavailable);
     app.post("/api/admin/edm/b2b-orders/:id/refresh-cari",admin,unavailable);
     app.get("/api/admin/edm/b2b-send-status",admin,unavailable);
+    app.post("/api/admin/edm/b2b-orders/:id/xml-check",admin,unavailable);
+    app.post("/api/admin/edm/b2b-orders/:id/xml-download",admin,unavailable);
+    app.post("/api/admin/edm/b2b-orders/:id/edm-status",admin,unavailable);
     return;
   }
   let ready:Promise<unknown>|undefined;
@@ -101,7 +132,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     (${alias}provider_status IS NULL AND ${alias}created_at < now()-interval '24 hours')
     OR ${alias}provider_status LIKE '%(SOAP_FAULT / LoadInvoice / wsdl / HTTP 500 / EDM 11062)' 
     OR ${alias}provider_status LIKE '%(SOAP_FAULT / LoadInvoice / wsdl / HTTP 500 / EDM 11047)'))`;
-  const ensureAttempts=()=>attemptsReady??=(ensureLinks().then(()=>pool.query("CREATE TABLE IF NOT EXISTS edm_b2b_send_attempts (order_id TEXT PRIMARY KEY, draft_id UUID UNIQUE NOT NULL, uuid UUID UNIQUE NOT NULL, state TEXT NOT NULL, invoice_number TEXT, provider_status TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());")).catch(e=>{attemptsReady=undefined;throw e;}));
+  const ensureAttempts=()=>attemptsReady??=(ensureLinks().then(()=>pool.query("CREATE TABLE IF NOT EXISTS edm_b2b_send_attempts (order_id TEXT PRIMARY KEY, draft_id UUID UNIQUE NOT NULL, uuid UUID UNIQUE NOT NULL, state TEXT NOT NULL, invoice_number TEXT, provider_status TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); ALTER TABLE edm_b2b_send_attempts ADD COLUMN IF NOT EXISTS provider_detail JSONB;")).catch(e=>{attemptsReady=undefined;throw e;}));
   // Persist the immutable ETTN before any call. No automatic resend, even on timeout.
   let linking=false,sending=false;
   app.get("/api/admin/edm/b2b-send-status",admin,(_req,res)=>{
@@ -134,7 +165,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     const id=String(req.params.id);if(!orderIdPattern.test(id))return res.status(400).json({error:"Geçersiz sipariş."});
     try{
       await ensureAttempts();
-      const row=(await pool.query("SELECT o.id::text,o.user_id,o.order_number,o.status,o.payment_status,o.items,o.billing_details,o.total_amount,o.payment_method,o.checkout_trace,o.shipping_method,o.shipping_details,d.id AS draft_id,d.payload AS draft_payload,d.total_minor AS draft_total_minor,a.uuid::text AS send_uuid,a.state AS send_state,a.invoice_number AS send_number,a.provider_status AS send_status "+sourceSql+draftJoin+" LEFT JOIN edm_b2b_send_attempts a ON a.order_id=o.id::text WHERE o.id::text=$1 AND ("+nonFailed+" OR d.id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")",[id])).rows[0];
+      const row=(await pool.query("SELECT o.id::text,o.user_id,o.order_number,o.status,o.payment_status,o.items,o.billing_details,o.total_amount,o.payment_method,o.checkout_trace,o.shipping_method,o.shipping_details,d.id AS draft_id,d.payload AS draft_payload,d.total_minor AS draft_total_minor,a.uuid::text AS send_uuid,a.state AS send_state,a.invoice_number AS send_number,a.provider_status AS send_status,a.provider_detail AS send_detail "+sourceSql+draftJoin+" LEFT JOIN edm_b2b_send_attempts a ON a.order_id=o.id::text WHERE o.id::text=$1 AND ("+nonFailed+" OR d.id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")",[id])).rows[0];
       if(!row)return res.status(404).json({error:"Faturalanmamış B2B siparişi bulunamadı."});
       const draft=row.draft_id?{id:row.draft_id,payload:row.draft_payload}:null;
       const source=orderDraftSource(row);
@@ -148,7 +179,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
       if(draft){
         const p=draft.payload, saved=p.totals;
         const lines=Array.isArray(p.lines)?p.lines.map((l:any)=>({name:l.name,quantity:l.quantity,grossMinor:typeof l.originalGrossMinor==="number"?l.originalGrossMinor:l.quantity*l.unitMinor+Math.round(l.quantity*l.unitMinor*l.vat/100)})):[];
-        return res.json({id,orderNumber:p.orderNumber||row.order_number,...source,internetDefaults,recipient:p.recipient,lines,totalMinor:Number(row.draft_total_minor),grossBeforeMinor:saved?.grossBeforeMinor??Number(row.draft_total_minor),discountMinor:saved?.discountGrossMinor??0,discountRate:p.discountRate??null,draft,submission:row.send_uuid?{uuid:row.send_uuid,state:row.send_state,number:row.send_number,diagnostic:row.send_state==='unknown'?row.send_status:null}:null});
+        return res.json({id,orderNumber:p.orderNumber||row.order_number,...source,internetDefaults,recipient:p.recipient,lines,totalMinor:Number(row.draft_total_minor),grossBeforeMinor:saved?.grossBeforeMinor??Number(row.draft_total_minor),discountMinor:saved?.discountGrossMinor??0,discountRate:p.discountRate??null,draft,submission:row.send_uuid?{uuid:row.send_uuid,state:row.send_state,number:row.send_number,diagnostic:row.send_state==='unknown'?row.send_status:null,technical:row.send_detail&&typeof row.send_detail==="object"?row.send_detail:null}:null});
       }
       const cari=await resolveEdmCariRecipient(pool,row.user_id,source.recipient.taxId);
       return res.json({id,orderNumber:row.order_number,...source,internetDefaults,recipient:cari.recipient??source.recipient,reasons:cari.reason?[...source.reasons,cari.reason]:source.reasons,cariSource:cari.addressSource,draft});
@@ -228,25 +259,13 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
         const row=(await db.query("SELECT o.id::text,o.user_id,o.order_number,o.created_at,o.status,o.payment_status,o.items,o.billing_details,o.total_amount,o.payment_method,o.checkout_trace,o.shipping_method,o.shipping_details,d.id AS draft_id,d.payload,d.total_minor "+sourceSql+draftJoin+" WHERE o.id::text=$1 AND d.id IS NOT NULL AND "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+") FOR UPDATE OF o",[id])).rows[0];
         if(!row||row.payload?.calculationVersion!==2){await db.query("ROLLBACK");return res.status(409).json({error:"Güncel hesaplama sürümünde kaydedilmiş ödenmiş sipariş taslağı gerekli."});}
         if((recovery&&recovery.orderNumber!==row.order_number)||(await db.query("SELECT 1 FROM edm_b2b_official_links WHERE order_id=$1 UNION ALL SELECT 1 FROM edm_b2b_send_attempts WHERE order_id=$1 AND uuid IS DISTINCT FROM $2::uuid",[id,recovery?.uuid??null])).rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Bu sipariş için gönderim denemesi veya resmi belge mevcut. Tekrar göndermeyin; ETTN ile durum sorgulayın."});}
-        const source=orderDraftSource(row),p=row.payload;
-        const cari=await resolveEdmCariRecipient(db,row.user_id,source.recipient.taxId,true);
-        if(!cari.recipient||Object.keys(cari.recipient).some(k=>cari.recipient![k as keyof typeof cari.recipient]!==p.recipient?.[k])){await db.query("ROLLBACK");return res.status(409).json({error:cari.reason||"Cari bilgileri taslaktan farklı. Önce taslağı cari hesaptan güncelleyin."});}
-        const totals=calculateB2BInvoice(source.lines,Array.isArray(p.lines)?p.lines.map((l:any)=>l.vat):[],source.discountMinor,source.totalMinor);
-        if(source.reasons.length||!totals||source.recipient.taxId!==p.recipient?.taxId||p.orderId!==id||p.orderNumber!==row.order_number||totals.totalMinor!==Number(row.total_minor)||
-          JSON.stringify(totals.lines.map(l=>[l.name,l.quantity,l.vat,l.originalGrossMinor,l.netMinor,l.taxMinor,l.discountNetMinor]))!==JSON.stringify((p.lines||[]).map((l:any)=>[l.name,l.quantity,l.vat,l.originalGrossMinor,l.netMinor,l.taxMinor,l.discountNetMinor]))){
-          await db.query("ROLLBACK");return res.status(409).json({error:"Sipariş ve taslak kalemleri yeniden doğrulanamadı."});
-        }
-        const now=new Date(),date=now.toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"}),time=now.toLocaleTimeString("en-GB",{timeZone:"Europe/Istanbul",hourCycle:"h23"});
-        const orderDate=new Date(row.created_at).toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"});
-        const uuid=recovery?.uuid??randomUUID(),selectedProfile=input.data.profile??p.profile;
-        const internalExists=(await db.query("SELECT to_regclass('dukkan_invoices') AS relation")).rows[0]?.relation;
-        const internal=internalExists?(await db.query("SELECT to_jsonb(i) AS invoice FROM dukkan_invoices i WHERE to_jsonb(i)->>'b2b_order_id'=$1 AND i.kind='sale' AND i.status='posted' ORDER BY i.id DESC LIMIT 1",[id])).rows[0]?.invoice:null;
-        const shippingType=internal?.shipping_type||(row.shipping_method==="freight"?"Ambar":row.shipping_method==="cargo"?"Kargo":null);
-        const shippingNote=shippingCostNote({...internal,shipping_type:shippingType,shipping_carrier_name:internal?.shipping_carrier_name||row.shipping_details?.carrier||row.shipping_details?.companyName||input.data.internet?.carrierName});
-        const registeredCarrier=await freightCarrier(db,id);
-        if(selectedProfile==="EARSIVFATURA"&&registeredCarrier&&(input.data.internet?.carrierTaxId!==registeredCarrier.carrierTaxId||input.data.internet?.carrierName.trim()!==registeredCarrier.carrierName)){await db.query("ROLLBACK");return res.status(422).json({error:"Taşıyıcı bilgileri kayıtlı ambar kartıyla eşleşmiyor. Ambar kartını kontrol edip fatura ekranını yenileyin."});}
-        try{prepared=buildB2BInvoiceUbl({uuid,date,time,orderDate,orderNumber:row.order_number,issuer,recipient:{...p.recipient,firstName:input.data.buyerFirstName||undefined,lastName:input.data.buyerLastName||undefined},profile:selectedProfile,totals,paymentMethod:row.payment_method,internet:input.data.internet,shippingNote});}
-        catch{await db.query("ROLLBACK");return res.status(422).json({error:"UBL hazırlığı tamamlanamadı. Satıcı, alıcı, tarih, ödeme ve taşıyıcı bilgilerini kontrol edin."});}
+        const uuid=recovery?.uuid??randomUUID();
+        const built=await prepareB2BInvoice(db,row,id,input.data,issuer,uuid,true);
+        if(!built.ok){await db.query("ROLLBACK");return res.status(built.status).json({error:built.error});}
+        const blocking=built.issues.filter(i=>i.level==="error");
+        if(blocking.length){await db.query("ROLLBACK");return res.status(422).json({error:"XML doğrulaması başarısız; EDM'ye gönderim yapılmadı. "+blocking.slice(0,5).map(i=>i.message).join(" "),issues:built.issues});}
+        prepared=built.prepared;
+        const selectedProfile=built.selectedProfile,p={profile:built.draftProfile};
         const inserted=recovery?await db.query(`UPDATE edm_b2b_send_attempts SET state='attempting',provider_status='MANUAL_RECOVERY'
           WHERE order_id=$1 AND draft_id=$2 AND uuid=$3 AND ${reviewSql()} RETURNING uuid`,[id,row.draft_id,uuid]):await db.query("INSERT INTO edm_b2b_send_attempts(order_id,draft_id,uuid,state) VALUES($1,$2,$3,'attempting') ON CONFLICT DO NOTHING RETURNING uuid",[id,row.draft_id,uuid]);
         if(!inserted.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Gönderim zaten başlatılmış."});}
@@ -265,9 +284,87 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
       if(attemptId&&error instanceof EdmB2BPreflightError){
         try{await pool.query("DELETE FROM edm_b2b_send_attempts WHERE uuid=$1 AND state='attempting'",[attemptId]);return res.status(422).json({error:error.message});}catch{/* Preserve the attempt when the database outcome is unclear. */}
       }
-      if(attemptId){const reason=error instanceof EdmB2BProviderError?error.message:"Sunucu sonucu doğrulayamadı.";console.warn("[EDM send uncertain]",reason);await pool.query("UPDATE edm_b2b_send_attempts SET state='unknown',provider_status=$2 WHERE uuid=$1",[attemptId,reason]).catch(()=>{});return res.status(502).json({error:"Gönderim sonucu kesinleşmedi. Tekrar göndermeyin. "+reason,uuid:attemptId});}
+      if(attemptId){
+        const reason=error instanceof EdmB2BProviderError?error.message:"Sunucu sonucu doğrulayamadı.";
+        const technical=technicalDetail(error);
+        // General logs keep only the sanitized category line; provider wording stays in the admin-only attempt record.
+        console.warn("[EDM send uncertain]",reason);
+        await pool.query("UPDATE edm_b2b_send_attempts SET state='unknown',provider_status=$2,provider_detail=$3::jsonb WHERE uuid=$1",[attemptId,reason,JSON.stringify(technical)]).catch(()=>{});
+        return res.status(502).json({error:"Gönderim sonucu kesinleşmedi. Tekrar göndermeyin. "+reason,uuid:attemptId,technical});
+      }
       return res.status(500).json({error:"Fatura gönderimi başlatılamadı."});
     }finally{sending=false;}
+  });
+  // Read-only technical tools: build the exact LoadInvoice payload locally and
+  // validate or download it. No EDM call, no attempt row, no new ETTN.
+  const previewSchema=sendInputSchema.omit({confirmed:true}).extend({profile:z.enum(["TEMELFATURA","TICARIFATURA","EARSIVFATURA"]).optional()});
+  const previewUuid="00000000-0000-4000-8000-000000000000";
+  const buildPreview=async(id:string,body:unknown)=>{
+    const input=previewSchema.safeParse(body),issuer=configuredIssuer();
+    if(!orderIdPattern.test(id)||!input.success)return {ok:false as const,status:400,error:"Belge, ödeme, gönderim ve taşıyıcı bilgilerini kontrol edin."};
+    if(!issuer)return {ok:false as const,status:409,error:"Satıcı resmi fatura bilgileri (EDM_B2B_ISSUER_JSON) tanımlı değil."};
+    await ensureAttempts();
+    const row=(await pool.query("SELECT o.id::text,o.user_id,o.order_number,o.created_at,o.status,o.payment_status,o.items,o.billing_details,o.total_amount,o.payment_method,o.checkout_trace,o.shipping_method,o.shipping_details,d.id AS draft_id,d.payload,d.total_minor,a.uuid::text AS attempt_uuid "+sourceSql+draftJoin+" LEFT JOIN edm_b2b_send_attempts a ON a.order_id=o.id::text WHERE o.id::text=$1 AND d.id IS NOT NULL AND "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")",[id])).rows[0];
+    if(!row||row.payload?.calculationVersion!==2)return {ok:false as const,status:409,error:"Güncel hesaplama sürümünde kaydedilmiş ödenmiş sipariş taslağı gerekli."};
+    // Reuse the recorded ETTN so the preview matches a guarded resend; otherwise a fixed preview value.
+    const uuid=officialUuidValid(row.attempt_uuid)?row.attempt_uuid:previewUuid;
+    const built=await prepareB2BInvoice(pool,row,id,input.data,issuer,uuid,false);
+    return built.ok?{...built,uuid,preview:uuid===previewUuid,orderNumber:String(row.order_number)}:built;
+  };
+  app.post("/api/admin/edm/b2b-orders/:id/xml-check",admin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    if(activeMode()!=="production")return res.status(409).json({error:"Canlı EDM ortamı gerekli."});
+    try{
+      const built=await buildPreview(String(req.params.id),req.body);
+      if(!built.ok)return res.status(built.status).json({error:built.error});
+      const errors=built.issues.filter(i=>i.level==="error"),warnings=built.issues.filter(i=>i.level==="warning");
+      return res.json({valid:errors.length===0,errors,warnings,profile:built.selectedProfile,uuid:built.uuid,previewUuid:built.preview,bytes:Buffer.byteLength(built.prepared.xml,"utf8"),base64Bytes:Buffer.from(built.prepared.xml,"utf8").toString("base64").length,checkedAt:new Date().toISOString(),scope:"Yerel UBL-TR şema sırası, GİB şematron kuralları, tutar ve internet satış alanları kontrol edildi. EDM'ye istek gönderilmedi."});
+    }catch{return res.status(500).json({error:"XML doğrulaması tamamlanamadı."});}
+  });
+  app.post("/api/admin/edm/b2b-orders/:id/xml-download",admin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");res.set("X-Content-Type-Options","nosniff");
+    if(activeMode()!=="production")return res.status(409).json({error:"Canlı EDM ortamı gerekli."});
+    try{
+      const built=await buildPreview(String(req.params.id),req.body);
+      if(!built.ok)return res.status(built.status).json({error:built.error});
+      res.set("Content-Type","application/xml; charset=utf-8");
+      res.set("Content-Disposition",'attachment; filename="UBL-TR-TASLAK-'+built.orderNumber.replace(/[^A-Za-z0-9_-]/g,"").slice(0,60)+'.xml"');
+      res.set("Content-Security-Policy","default-src 'none'; sandbox");
+      return res.send(built.prepared.xml);
+    }catch{return res.status(500).json({error:"XML hazırlanamadı."});}
+  });
+  // Read-only: GetInvoiceStatus, then exact-ETTN document lookup in active and
+  // archived outgoing scopes. Reports whether a guarded resend is allowed.
+  app.post("/api/admin/edm/b2b-orders/:id/edm-status",admin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    const id=String(req.params.id);
+    if(activeMode()!=="production"||!orderIdPattern.test(id))return res.status(400).json({error:"Canlı ortam ve geçerli sipariş gerekli."});
+    if(linking||sending)return res.status(429).json({error:"Başka bir belge işlemi devam ediyor."});
+    linking=true;
+    try{
+      await ensureAttempts();
+      const a=(await pool.query(`SELECT a.uuid::text,a.state,a.invoice_number,d.payload->>'profile' AS profile,${reviewSql("a.")} AS reviewable FROM edm_b2b_send_attempts a JOIN edm_official_drafts d ON d.id=a.draft_id WHERE a.order_id=$1`,[id])).rows[0];
+      if(!a)return res.status(404).json({error:"Bu sipariş için kayıtlı EDM gönderim denemesi yok."});
+      const checkedAt=new Date().toISOString();
+      try{
+        const s=await fetchProductionEdmStatus(a.uuid);
+        return res.json({uuid:a.uuid,result:"found",status:s.status,number:s.number,resendAllowed:false,checkedAt,message:"EDM'de bu ETTN ile belge var. Tekrar göndermeyin; belgeyi bağlayın veya EDM portalında inceleyin."});
+      }catch(e){
+        if(!statusAbsent(e)){const r=e instanceof EdmB2BProviderError?e.message:"Durum sorgusu tamamlanamadı.";return res.status(502).json({uuid:a.uuid,result:"uncertain",resendAllowed:false,checkedAt,error:"EDM durumu kesinleşmedi. Tekrar göndermeyin. "+r});}
+      }
+      try{
+        const doc=await fetchProductionEdmDocument(a.uuid,false,"XML",a.profile==="EARSIVFATURA"?"OUT-EARCHIVE":"OUT-EINVOICE",true);
+        return res.json({uuid:a.uuid,result:"found",status:doc.status,number:doc.number,resendAllowed:false,checkedAt,message:"EDM belge listesinde bu ETTN bulundu. Tekrar göndermeyin."});
+      }catch(e){
+        if(e instanceof EdmB2BProviderError&&e.operation==="GetInvoice"&&e.reason==="DOCUMENT_EMPTY"){
+          const allowed=a.reviewable===true&&a.state==="unknown"&&!a.invoice_number;
+          return res.json({uuid:a.uuid,result:"absent",resendAllowed:allowed,checkedAt,message:"EDM durum sorgusu ve aktif/arşiv giden belge aramasında bu ETTN bulunamadı."+(allowed?" Yönetici onayıyla aynı ETTN ile güvenli yeniden gönderim yapılabilir; gönderim anında kontrol tekrarlanır.":" Kayıt durumu otomatik yeniden gönderime uygun değil.")});
+        }
+        const r=e instanceof EdmB2BProviderError?e.message:"Belge araması tamamlanamadı.";
+        return res.status(502).json({uuid:a.uuid,result:"uncertain",resendAllowed:false,checkedAt,error:"EDM belge araması kesinleşmedi. Tekrar göndermeyin. "+r});
+      }
+    }catch{return res.status(500).json({error:"EDM durum sorgusu başlatılamadı."});}
+    finally{linking=false;}
   });
   app.post("/api/admin/edm/b2b-orders/:id/official-link",admin,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
@@ -374,4 +471,11 @@ async function missingAtEdm(uuid:string,profile:string){
   catch(e){if(!statusAbsent(e))return false;}
   try{await fetchProductionEdmDocument(uuid,false,"XML",profile==="EARSIVFATURA"?"OUT-EARCHIVE":"OUT-EINVOICE",true);return false;}
   catch(e){return e instanceof EdmB2BProviderError&&e.operation==="GetInvoice"&&e.reason==="DOCUMENT_EMPTY";}
+}
+
+// Admin-only technical record of an uncertain send. Sanitized provider text,
+// no SOAP payload, credentials or session ID.
+export function technicalDetail(error:unknown){
+  const e=error instanceof EdmB2BProviderError?error:null;
+  return {stage:e?.operation?(edmStageLabels[e.operation]||e.operation):"Sunucu",operation:e?.operation||null,category:e?.code||"UNKNOWN",providerCode:e?.providerCode||null,warningGroups:e?.reason||null,providerWarning:e?.detail||null,recordedAt:new Date().toISOString(),sendInvoiceReached:e?.operation==="SendInvoice"};
 }

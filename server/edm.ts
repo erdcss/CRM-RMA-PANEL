@@ -13,9 +13,59 @@ type Actions = Record<typeof requiredOperations[number], string> & {GetInvoice?:
 type Contract = { actions: Actions; source: "wsdl" | "configured" | "default" };
 type Diagnostic = "TIMEOUT" | "DNS" | "TLS" | "NETWORK" | "HTTP_AUTH" | "HTTP_ERROR" | "SOAP_ACTION" | "SOAP_FAULT" | "SOAP_FORMAT" | "EDM_REJECTED" | "NO_SESSION" | "UNKNOWN";
 class EdmError extends Error {
+  detail?: string;
   constructor(readonly code: Diagnostic, readonly operation: Operation, readonly status?: number, readonly providerCode?: string, readonly documentReason?: string) {
     super(code);
   }
+}
+// Turkish labels for the stage at which an EDM call failed.
+export const edmStageLabels:Record<string,string>={Login:"EDM oturum açma (Login)",CheckUser:"Mükellef ve posta kutusu sorgusu (CheckUser)",LoadInvoice:"Taslak yükleme (LoadInvoice)",GetInvoice:"Yüklenen taslağın okunması (GetInvoice)",GetInvoiceStatus:"Belge durum sorgusu (GetInvoiceStatus)",SendInvoice:"Gönderim (SendInvoice)",Logout:"Oturum kapatma (Logout)",CheckCounter:"Kontör sorgusu (CheckCounter)",GetTurmob:"TÜRMOB sorgusu (GetTurmob)"};
+// Provider text can hold identifiers. Keep only what helps an operator act:
+// remove session IDs, ETTNs, VKN/TCKN, mailboxes, e-mail, IBAN and encoded content.
+export function sanitizeProviderText(raw:string,limit=900){
+  return raw
+    .replace(/<!\[CDATA\[|\]\]>/g," ")
+    .replace(/<[^<>]{0,400}>/g," ")
+    .replace(/Session\s*ID\s*[:=]?\s*[^\s|,;)]*/gi," ")
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,"[ETTN]")
+    .replace(/urn:mail:[^\s|,;)<>"']+/gi,"[posta kutusu]")
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,"[e-posta]")
+    .replace(/\bTR\d{2}(?:\s?\d{4}){5}\s?\d{2}\b/gi,"[IBAN]")
+    .replace(/(?<![\d.,])\d{10,11}(?![\d.,])/g,"[VKN/TCKN]")
+    .replace(/[A-Za-z0-9+/]{80,}={0,2}/g,"[içerik]")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g," ")
+    .replace(/\s+/g," ").trim().slice(0,limit);
+}
+// Reads SOAP 1.1/1.2 and WCF RequestFault bodies at any depth, with any prefix
+// or namespace. CDATA and entities are decoded. Returned texts stay in memory.
+export function readSoapFault(xml:string){
+  const wanted=new Set(["faultcode","faultstring","faultactor","text","error_code","error_short_des","error_long_des","error_description","message","exceptionmessage","description","return_code","innerexception"]);
+  const fields:{name:string;text:string}[]=[];
+  if(!/<(?:[\w.-]+:)?Fault\b/i.test(xml))return null;
+  const fault=xml.match(/<((?:[\w.-]+:)?)Fault\b[^>]*>([\s\S]*?)<\/\1Fault\s*>/i)?.[0]||xml;
+  let parsed=false;
+  if(fault.length<=2_000_000&&!/<!DOCTYPE|<!ENTITY/i.test(fault)){
+    try{
+      const req=createRequire(import.meta.url.startsWith("data:")?resolve(process.cwd(),"package.json"):import.meta.url);
+      const {parser}=req("sax") as {parser:(strict:boolean,options:Record<string,boolean>)=>TurmobSax};
+      const p=parser(false,{lowercase:true,trim:false,normalize:false,xmlns:false});
+      const stack:{name:string;text:string;leaf:boolean}[]=[];let count=0;
+      p.onopentag=tag=>{if(++count>20000||stack.length>80)throw Error("limit");if(stack.length)stack[stack.length-1].leaf=false;stack.push({name:tag.name.split(":").pop()!.toLowerCase(),text:"",leaf:true});};
+      p.ontext=p.oncdata=text=>{if(stack.length)stack[stack.length-1].text+=text;};
+      p.onclosetag=()=>{const n=stack.pop();if(n&&n.leaf&&n.text.trim()&&(wanted.has(n.name)||stack.some(s=>s.name==="detail")))fields.push({name:n.name,text:n.text.slice(0,20000)});};
+      p.ondoctype=()=>{throw Error("dtd");};
+      p.onerror=()=>{throw Error("invalid");};
+      p.write(fault).close();parsed=true;
+    }catch{fields.length=0;}
+  }
+  if(!parsed){
+    for(const name of wanted)for(const m of fault.matchAll(new RegExp("<(?:[\\w.-]+:)?"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w.-]+:)?"+name+"\\s*>","gi")))fields.push({name,text:decodeXml(m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1"),20000)});
+  }
+  const texts=[...new Set(fields.map(f=>f.text.replace(/\s+/g," ").trim()).filter(Boolean))];
+  // EDM 11047 template: "... yüklenemedi <uyarılar> Session ID : <oturum_id>".
+  const warnings=texts.map(t=>t.match(/y[üu]klenemedi\s*[:.-]?\s*([\s\S]*?)(?:Session\s*ID\b|$)/i)?.[1]||"").map(w=>sanitizeProviderText(w)).filter(w=>w.length>1);
+  const codeFromText=texts.map(t=>t.match(/^\s*(?:\[\s*)?(1[01]\d{3})(?:\s*\]|[\s:;.-]|$)/)?.[1]||t.match(/(?:hata\s*kodu|error\s*code|kod)\s*[:=]?\s*(1[01]\d{3})\b/i)?.[1]).find(Boolean);
+  return {texts,fieldNames:[...new Set(fields.map(f=>f.name))],warnings:[...new Set(warnings)],codeFromText,summary:sanitizeProviderText(texts.join(" | "))};
 }
 const escapeXml = (value: string) => value.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]!));
 const getCredentials = (environment=mode()) => environment==="production"
@@ -105,13 +155,19 @@ async function call(contract: Contract, op: Operation, session: string, fields =
   // Read only a documented numeric prefix from the short fault description,
   // never disclose raw fault messages or stack traces.
   const shortFaults=[value(result,"ERROR_SHORT_DES"),value(result,"faultstring")].filter((v):v is string=>!!v).map(v=>decodeXml(v));
-  const knownCode=shortFaults.map(v=>v.match(/^\s*(?:\[\s*)?(1[01]\d{3})(?:\s*\]|[\s:;.-]|$)/)?.[1]).find(Boolean);
+  const fault=readSoapFault(result);
+  const knownCode=shortFaults.map(v=>v.match(/^\s*(?:\[\s*)?(1[01]\d{3})(?:\s*\]|[\s:;.-]|$)/)?.[1]).find(Boolean)||fault?.codeFromText;
   const explicitCode=[value(result,"ERROR_CODE"),value(result,"RETURN_CODE")].find(v=>v&&/^-?\d{1,9}$/.test(v)&&v!=="0");
   const noInvoice=shortFaults.some(v=>/^fatura bulunamad[ıi][.!]?\s*$/iu.test(v.trim()));
   const providerCode=knownCode||explicitCode||(op==="GetInvoice"&&noInvoice?"11017":undefined);
   if (response.status===401 || response.status===403) throw new EdmError("HTTP_AUTH",op,response.status,providerCode);
   if (response.status===415 || (/Fault\b/i.test(result) && /ActionNotSupported|ContractFilter|SOAPAction|action.{0,80}not supported/i.test(result))) throw new EdmError("SOAP_ACTION",op,response.status,providerCode);
-  if (/<(?:[\w.-]+:)?Fault\b/i.test(result)) throw new EdmError("SOAP_FAULT",op,response.status,providerCode,op==="LoadInvoice"&&providerCode==="11047"?loadWarningFields(result):undefined);
+  if (fault) {
+    const error=new EdmError("SOAP_FAULT",op,response.status,providerCode,op==="LoadInvoice"&&providerCode==="11047"?loadWarningFields(result,fault.texts):undefined);
+    // Sanitized provider warning for the admin panel and the attempt record only; never logged.
+    error.detail=(fault.warnings.join(" | ")||fault.summary).slice(0,900)||undefined;
+    throw error;
+  }
   if (!response.ok) throw new EdmError("HTTP_ERROR",op,response.status,providerCode);
   if (!new RegExp("<(?:[\\w.-]+:)?" + op + "Response(?:\\s|/?>)").test(result)) throw new EdmError("SOAP_FORMAT",op,response.status,undefined,op==="GetTurmob"?"TURMOB_RESPONSE_WRAPPER":undefined);
   const code = value(result, "RETURN_CODE");
@@ -133,9 +189,9 @@ const messages: Record<Diagnostic,string> = {
   UNKNOWN:"EDM bağlantısı doğrulanamadı."
 };
 // Map only known validation concepts. Never return provider text, XML or customer identifiers.
-export function loadWarningFields(xml:string){
-  const detail=["ERROR_SHORT_DES","ERROR_LONG_DES","faultstring","ERROR_DESCRIPTION"]
-    .map(k=>decodeXml((value(xml,k)||"").slice(0,5000),5000)).join(" ");
+export function loadWarningFields(xml:string,faultTexts?:string[]){
+  const detail=[...["ERROR_SHORT_DES","ERROR_LONG_DES","faultstring","ERROR_DESCRIPTION"]
+    .map(k=>decodeXml((value(xml,k)||"").slice(0,5000),5000)),...(faultTexts??readSoapFault(xml)?.texts??[]).map(t=>t.slice(0,5000))].join(" ");
   const tags:[RegExp,string][]=[
     [/gonderiTasiyan|taşıyıcı|tasiyici|tuzelKisi/i,"taşıyıcı"],
     [/\bvkn\b|\btckn\b|PartyIdentification|Vergi Kimlik/i,"kimlik numarası"],
@@ -144,7 +200,8 @@ export function loadWarningFields(xml:string){
     [/XSLT|stylesheet/i,"fatura görsel şablonu"],[/unitCode|InvoicedQuantity/i,"miktar veya birim"],
     [/TaxTotal|TaxSubtotal|TaxCategory|KDV/i,"vergi hesapları"],[/PayableAmount|LegalMonetaryTotal|LineExtensionAmount|AllowanceCharge/i,"tutar veya iskonto"],
     [/ProfileID|InvoiceTypeCode/i,"fatura senaryosu"],[/IssueDate|IssueTime/i,"fatura tarihi"],
-    [/schemeID/i,"kimlik türü"],[/Signature/i,"imza"],[/schematron|şematron|şema kontrol|XSD/i,"XML şeması"],
+    [/schemeID/i,"kimlik türü"],[/Signature|VKN_TCKN|imza/i,"imza"],[/UBLVersionID|CustomizationID/i,"UBL sürümü"],[/\bUUID\b|ETTN/i,"ETTN"],[/cbc:ID\b|fatura numara|ABC2009123456789/i,"fatura numarası"],
+    [/PartyName|Person|FirstName|FamilyName|unvan|ünvan/i,"taraf adı veya unvanı"],[/PostalAddress|CityName|CitySubdivisionName|adres/i,"adres"],[/currencyID|DocumentCurrencyCode|para birimi/i,"para birimi"],[/schematron|şematron|şema kontrol|XSD/i,"XML şeması"],
     [/mükerrer|daha önce yüklen|zaten kayıtlı/i,"mevcut belge"],
     [/seri numara|fatura seri/i,"fatura serisi"],[/yetki/i,"servis yetkisi"]
   ];
@@ -157,8 +214,8 @@ function diagnostic(error: unknown, operation: Operation, source: Contract["sour
   if(e.status!==undefined)parts.push("HTTP "+e.status);
   if(e.providerCode!==undefined)parts.push("EDM "+e.providerCode);
   if(e.documentReason&&e.providerCode!=="11047")parts.push(e.documentReason);
-  const explanations:Record<string,string>={"11047":"EDM belgeyi yükleyemedi."+(e.documentReason?" Uyarı alanları — "+e.documentReason+".":" Ayrıntılı uyarı alınamadı."),"11062":"EDM internet satışındaki mağaza adresini okuyamadı.","11014":"EDM tarih aralığı veya belge kimliği kriterini kabul etmedi.","11015":"EDM belge yönünü kabul etmedi.","11011":"EDM kullanıcı yetkilerini alamadı.","11012":"EDM kullanıcı yetkisi bulunamadı.","11041":"EDM başlangıç tarihini alamadı.","11042":"EDM bitiş tarihini alamadı."};
-  return {error: (e.providerCode&&explanations[e.providerCode]||messages[e.code])+" ("+parts.join(" / ")+")",code:e.code,operation:e.operation,contractSource:source};
+  const explanations:Record<string,string>={"11047":"EDM belgeyi yükleyemedi."+(e.documentReason?" Uyarı alanları — "+e.documentReason+".":" Ayrıntılı uyarı alınamadı."),"11062":"EDM internet satışındaki mağaza adresini okuyamadı.","11014":"EDM tarih aralığı veya belge kimliği kriterini kabul etmedi.","11015":"EDM belge yönünü kabul etmedi.","11011":"EDM kullanıcı yetkilerini alamadı.","11012":"EDM kullanıcı yetkisi bulunamadı.","11041":"EDM başlangıç tarihini alamadı.","11042":"EDM bitiş tarihini alamadı.","11017":"EDM bu ETTN ile belge bulamadı.","11019":"Yükleme yapan VKN oturum açan EDM kullanıcısına ait değil.","11020":"EDM yüklemede UBL içeriğini bulamadı.","11029":"EDM UBL şema (XSD) hatası bildirdi.","11030":"EDM UBL şematron (GİB iş kuralı) hatası bildirdi.","11040":"EDM'de tanımlı fatura serisi bulunamadı.","11045":"EDM içerik alanını boş buldu.","11046":"EDM alıcı unvanını boş buldu.","11048":"EDM bu belgenin daha önce gönderildiğini bildirdi. Tekrar göndermeyin; ETTN ile durum sorgulayın.","11056":"EDM bu belgenin daha önce yüklendiğini bildirdi. Tekrar göndermeyin; ETTN ile durum sorgulayın.","11060":"EDM internet satışı bilgisini (INTERNETSALES) kabul etmedi.","11061":"EDM internet satış detaylarını bulamadı.","11063":"EDM internet satışındaki web adresini geçersiz buldu.","11064":"EDM internet satışındaki ödeme şeklini kabul etmedi.","11065":"EDM internet satışındaki gönderim tarihini kabul etmedi.","11066":"EDM taşıyıcı bilgisini kabul etmedi.","11067":"EDM taşıyıcı bilgisini kabul etmedi.","11068":"EDM taşıyıcı bilgisini kabul etmedi.","11069":"EDM taşıyıcı bilgisini kabul etmedi.","11070":"EDM taşıyıcı bilgisini kabul etmedi."};
+  return {error: (e.providerCode&&explanations[e.providerCode]||messages[e.code])+" ("+parts.join(" / ")+")",code:e.code,operation:e.operation,contractSource:source,stage:edmStageLabels[e.operation]||e.operation,...(e.providerCode?{providerCode:e.providerCode}:{})};
 }
 const invoiceLimit=100;
 const directions=["IN","OUT","OUT-EINVOICE","OUT-EARCHIVE"] as const;
@@ -225,7 +282,7 @@ function contentKind(bytes:Buffer){
 export class EdmB2BPreflightError extends Error {}
 // Only sanitized provider diagnostics, never the SOAP payload or credentials.
 export class EdmB2BProviderError extends Error {
- constructor(message:string,readonly code:Diagnostic,readonly providerCode?:string,readonly reason?:string,readonly operation?:Operation){super(message);}
+ constructor(message:string,readonly code:Diagnostic,readonly providerCode?:string,readonly reason?:string,readonly operation?:Operation,readonly detail?:string){super(message);}
 }
 type OutgoingDirection="OUT"|"OUT-EINVOICE"|"OUT-EARCHIVE";
 export async function readOutgoingInvoice(
@@ -305,7 +362,7 @@ export async function sendProductionB2BInvoice(input:ReturnType<typeof import(".
   if(e instanceof EdmB2BPreflightError&&operation!=="SendInvoice")throw e;
   const message=e instanceof EdmError?diagnostic(e,operation,contract.source).error:operation==="CheckUser"?"Alıcı mükellefiyeti veya posta kutusu seçilen senaryoyla eşleşmiyor.":diagnostic(e,operation,contract.source).error;
   if(operation==="Login"||operation==="CheckUser")throw new EdmB2BPreflightError(message);
-  throw new EdmB2BProviderError(message,e instanceof EdmError?e.code:"UNKNOWN",e instanceof EdmError?e.providerCode:undefined);
+  throw new EdmB2BProviderError(message,e instanceof EdmError?e.code:"UNKNOWN",e instanceof EdmError?e.providerCode:undefined,e instanceof EdmError?e.documentReason:undefined,e instanceof EdmError?e.operation:operation,e instanceof EdmError?e.detail:undefined);
  }
  finally{if(session&&session!=="0"){try{await call(contract,"Logout",session,"","production");}catch{}}}
 }
