@@ -33,8 +33,9 @@ private struct D110LabelLayout {
     let marginX: Float = 1.25
     let marginY: Float = 0.35
     let contentWidth = max(1, boardWidth - marginX * 2)
-    let textHeight: Float = 2.2
-    let fontSize: Float = 2.1
+    // Larger human-readable digits under the bars: 2.1 mm text was too small to read on 12 mm labels.
+    let textHeight: Float = 3.3
+    let fontSize: Float = 3.1
     let blockHeight = boardHeight - marginY * 2
     return (marginX, marginY, contentWidth, fontSize, textHeight, blockHeight)
   }
@@ -95,6 +96,12 @@ private final class PrintSession {
   func completeJob(on engine: NiimbotPrintEngine) {
     guard !finished, !endRequested else { return }
     endRequested = true
+    // The printer already acknowledged the committed label. Some D110 firmware never calls
+    // back from endPrint, which left the Business print window stuck until the 35 s timeout.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self, weak engine] in
+      guard let self, let engine, !self.finished else { return }
+      self.finish(.success(()), on: engine)
+    }
     NiimbotJCAPIBridge.endPrint { [weak self, weak engine] success in
       DispatchQueue.main.async {
         guard let self, let engine, !self.finished else { return }

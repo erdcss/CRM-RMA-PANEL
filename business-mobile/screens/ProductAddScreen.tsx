@@ -221,7 +221,7 @@ export function ProductAddScreen({
       setPrinterMessage("Etiket yazıcıya gönderiliyor…");
       await printBusinessBarcode(value, printer);
       setPrinterDone(true);
-      setPrinterMessage("Yazıcı baskı işlemini onayladı. Etiketi kontrol edin.");
+      setPrinterMessage("Etiket yazdırıldı. Pencere kapanıyor…");
     } catch (error) {
       const detail = (error instanceof Error ? error.message : "Yazdırılamadı").replace(/\s*\(at NiimbotPrinter\/[^)]*\)/g, "").replace(/^CONNECTION_FAILED:\s*/, "");
       setPrinterMessage(detail + " Barkod kayıtlı; tekrar denemeden önce etiketi kontrol edin.");
@@ -254,6 +254,7 @@ export function ProductAddScreen({
     if (printerBusy) return;
     setShowManualName(false);
     setManualName("");
+    setPrinterDone(false);
     if (reprintOnly) {
       setSavedBarcode(null);
       setReprintOnly(false);
@@ -262,6 +263,13 @@ export function ProductAddScreen({
       onCreated();
     }
   }
+
+  // Close the print window automatically once the printer confirms the label.
+  useEffect(() => {
+    if (!printerDone || printerBusy || savedBarcode === null) return;
+    const timer = setTimeout(closePrintModal, 1200);
+    return () => clearTimeout(timer);
+  }, [printerDone, printerBusy, savedBarcode]);
 
   function assignBarcode() {
     if (saving.current || busy || savedBarcode) return;

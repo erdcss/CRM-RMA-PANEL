@@ -74,5 +74,15 @@ export async function printBusinessBarcode(value: string, printer?: BusinessPrin
     }
   }
   await SecureStore.setItemAsync(PRINTER_KEY, JSON.stringify(selected));
-  await native.printBarcodeLabel({ value, widthMm: 40, heightMm: 12, copies: 1, mode: "product", requiresConfirmedCompletion: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      native.printBarcodeLabel({ value, widthMm: 40, heightMm: 12, copies: 1, mode: "product", requiresConfirmedCompletion: true }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Yazıcıdan baskı onayı alınamadı. Etiket çıktıysa pencereyi kapatabilirsiniz.")), 45000);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
