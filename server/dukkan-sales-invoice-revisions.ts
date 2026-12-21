@@ -1,3 +1,4 @@
+import {normalizeShippingCost,type ShippingCostInput} from "../shared/dukkan-shipping-cost";
 import type {PoolClient} from "pg";
 import {resolveFreightSelection} from "./dukkan-logistics";
 
@@ -7,7 +8,7 @@ export type EditableInvoiceLine = {
 export type SalesInvoiceRevision = {
   storeId:number; invoiceId:number; actorId:number; expectedRevision:number;
   action:"edit"|"delete";
-  payload?:{partyId:number;date?:string;time?:string;kind:"sale"|"sale_return"|"purchase"|"purchase_return";lines:EditableInvoiceLine[];shippingType?:string;packageCount?:number|null;freightCompanyId?:number|null};
+  payload?:ShippingCostInput & {partyId:number;date?:string;time?:string;kind:"sale"|"sale_return"|"purchase"|"purchase_return";lines:EditableInvoiceLine[];shippingType?:string;packageCount?:number|null;freightCompanyId?:number|null};
 };
 const fail=(message:string,status=409):never=>{
   throw Object.assign(new Error(message),{status});
@@ -124,9 +125,10 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
       [storeId,data!.partyId,debit,credit,(b2b?"Çalışkan B2B müşterisi · Satış ":doc.kind+" ")+doc.invoice_no,invoiceId]
     );
     const freight=await resolveFreightSelection(c,storeId,doc.kind,data!.shippingType??doc.shipping_type,data!.freightCompanyId,doc);
+    const shippingCost=normalizeShippingCost(doc.kind,data!.shippingType??doc.shipping_type,data!,{previous:doc});
     changed=await c.query(
-      "UPDATE dukkan_invoices SET party_id=$3,issued_at=COALESCE($4::date,issued_at),subtotal=$5,tax_total=$6,grand_total=$7,shipping_type=CASE WHEN $8::text IS NULL THEN shipping_type ELSE NULLIF($8::text,\'\') END,issued_time=CASE WHEN kind IN (\'purchase\',\'purchase_return\') THEN COALESCE($9::time,issued_time) ELSE issued_time END,package_count=CASE WHEN $8::text=\'\' THEN NULL WHEN $10::boolean THEN $11::integer ELSE package_count END,freight_company_id=$12,freight_snapshot=$13::jsonb,revision=revision+1 WHERE store_id=$1 AND id=$2 RETURNING *",
-      [storeId,invoiceId,data!.partyId,data!.date||null,subtotal,taxTotal,grandTotal,data!.shippingType??null,data!.time??null,data!.packageCount!==undefined,data!.packageCount??null,freight.id,JSON.stringify(freight.snapshot)]
+      "UPDATE dukkan_invoices SET party_id=$3,issued_at=COALESCE($4::date,issued_at),subtotal=$5,tax_total=$6,grand_total=$7,shipping_type=CASE WHEN $8::text IS NULL THEN shipping_type ELSE NULLIF($8::text,\'\') END,issued_time=CASE WHEN kind IN (\'purchase\',\'purchase_return\') THEN COALESCE($9::time,issued_time) ELSE issued_time END,package_count=CASE WHEN $8::text=\'\' THEN NULL WHEN $10::boolean THEN $11::integer ELSE package_count END,freight_company_id=$12,freight_snapshot=$13::jsonb,shipping_cost_payer=$14,shipping_cost_amount=$15,revision=revision+1 WHERE store_id=$1 AND id=$2 RETURNING *",
+      [storeId,invoiceId,data!.partyId,data!.date||null,subtotal,taxTotal,grandTotal,data!.shippingType??null,data!.time??null,data!.packageCount!==undefined,data!.packageCount??null,freight.id,JSON.stringify(freight.snapshot),shippingCost.payer,shippingCost.amount]
     );
   }
   await c.query(
