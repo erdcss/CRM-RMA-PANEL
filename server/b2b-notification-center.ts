@@ -40,9 +40,15 @@ const DEFAULTS: Record<NotificationEvent,{title:string;body:string}> = {
     body: "{orderNumber} numaralı siparişinizin iade talebi onaylandı.",
   },
   invoice_issued: {
-    title: "Siparişinizin faturası kesildi",
-    body: "{date} tarihli, {amount} tutarlı {orderNumber} numaralı siparişinizin faturası kesildi. Faturalarım bölümünden görüntüleyebilirsiniz.",
+    title: "Faturanız kesildi",
+    body: "{date} tarihli, {amount} tutarlı {invoiceNumber} numaralı faturanız kesildi. Fatura İşlemleri bölümünden PDF olarak görüntüleyebilirsiniz.",
   },
+};
+// Earlier default, replaced only where an admin has not edited it: invoices
+// can now come from Dükkan without a B2B order, so the text names the invoice.
+const LEGACY_INVOICE_TEMPLATE={
+  title:"Siparişinizin faturası kesildi",
+  body:"{date} tarihli, {amount} tutarlı {orderNumber} numaralı siparişinizin faturası kesildi. Faturalarım bölümünden görüntüleyebilirsiniz.",
 };
 
 let ready: Promise<void> | null = null;
@@ -88,6 +94,11 @@ export function ensureB2BNotificationTables(): Promise<void> {
           [eventKey, template.title, template.body],
         );
       }
+      await pool.query(
+        `UPDATE b2b_notification_rules SET title_template=$1,body_template=$2,updated_at=NOW()
+         WHERE event_key='invoice_issued' AND title_template=$3 AND body_template=$4`,
+        [DEFAULTS.invoice_issued.title,DEFAULTS.invoice_issued.body,LEGACY_INVOICE_TEMPLATE.title,LEGACY_INVOICE_TEMPLATE.body],
+      );
     })().catch(e => { ready = null; throw e; });
   }
   return ready;

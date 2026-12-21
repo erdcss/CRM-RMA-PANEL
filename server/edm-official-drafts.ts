@@ -122,7 +122,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     id UUID PRIMARY KEY, request_id UUID UNIQUE NOT NULL, payload JSONB NOT NULL,
     net_minor BIGINT NOT NULL, tax_minor BIGINT NOT NULL, total_minor BIGINT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-  ); CREATE UNIQUE INDEX IF NOT EXISTS edm_b2b_order_draft_unique ON edm_official_drafts ((payload->>'mode'),(payload->>'orderId')) WHERE payload ? 'orderId';`).then(()=>pool.query(INVOICE_DOCUMENT_SCHEMA_SQL)).catch(e=>{ready=undefined;throw e;}));
+  ); CREATE UNIQUE INDEX IF NOT EXISTS edm_b2b_order_draft_unique ON edm_official_drafts ((payload->>'mode'),(payload->>'orderId')) WHERE payload ? 'orderId';`).then(()=>pool.query(INVOICE_DOCUMENT_SCHEMA_SQL)).then(()=>pool.query("ALTER TABLE b2b_invoices ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual'")).catch(e=>{ready=undefined;throw e;}));
   let linksReady:Promise<unknown>|undefined;
   const ensureLinks=()=>linksReady??=(ensure().then(()=>pool.query("CREATE TABLE IF NOT EXISTS edm_b2b_official_links (order_id TEXT PRIMARY KEY, draft_id UUID UNIQUE NOT NULL, uuid UUID UNIQUE NOT NULL, invoice_number TEXT NOT NULL, archive BOOLEAN NOT NULL, pdf BYTEA NOT NULL, linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW());")).catch(e=>{linksReady=undefined;throw e;}));
   let attemptsReady:Promise<unknown>|undefined;
@@ -141,7 +141,9 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
   });
   // Match only the account that placed the order, never company name or invoice amount.
   const sourceSql="FROM b2b_orders o JOIN users u ON u.id=o.user_id AND u.role='b2b_customer'";
-  const invoiceMatch="i.user_id=o.user_id AND i.order_number=o.order_number";
+  // Only an admin-uploaded invoice marks the order as invoiced. Rows mirrored from
+// Dükkan or from an EDM link (b2b-invoice-sync.ts) must not change EDM decisions.
+const invoiceMatch="i.user_id=o.user_id AND i.order_number=o.order_number AND COALESCE(i.source,'manual')='manual'";
   const nonFailed=paidOrderSql;
   const draftJoin=" LEFT JOIN edm_official_drafts d ON d.payload->>'mode'='production' AND d.payload->>'orderId'=o.id::text";
   app.get("/api/admin/edm/b2b-orders",admin,async(req,res)=>{

@@ -243,8 +243,10 @@ export function registerB2BAdminCustomerCenter(app:Express,requireAdmin:RequestH
           `+ordersQuery+` ORDER BY o.created_at DESC,o.id DESC LIMIT 100`,[id,email]),
         pool.query(`SELECT id::text,order_number,status,reason,created_at FROM b2b_returns
           WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`,[id]),
-        pool.query(`SELECT id::text,invoice_number,order_number,total_amount::text,created_at
-          FROM b2b_invoices WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`,[id]),
+        pool.query(`SELECT i.id::text,i.invoice_number,i.order_number,i.total_amount::text,i.created_at,
+          COALESCE(i.source,'manual') AS source,
+          COALESCE(i.download_url LIKE '/api/b2b/invoices/%/file',FALSE) AS has_file
+          FROM b2b_invoices i WHERE i.user_id=$1 ORDER BY i.created_at DESC,i.id DESC LIMIT 100`,[id]),
         pool.query(`SELECT id::text,subject,status,created_at FROM b2b_support_tickets
           WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`,[id]),
         pool.query(`SELECT id::text,title,recipient,phone,city,district,address_line,postal_code,

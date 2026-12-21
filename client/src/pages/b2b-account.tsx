@@ -337,9 +337,60 @@ function ReturnsPanel() {
   return <Panel title="İade İşlemleri" description="İade taleplerinizi ve mevcut durumlarını takip edin.">{data.length ? <SimpleRows rows={data} /> : <Empty text="Henüz iade işleminiz yok." />}</Panel>;
 }
 
+type CustomerInvoice = {
+  id: number | string;
+  invoice_number?: string | null;
+  order_number?: string | null;
+  total_amount?: string | number | null;
+  download_url?: string | null;
+  created_at?: string | null;
+  source?: string | null;
+};
+const invoiceKind = (source?: string | null) =>
+  source === "edm" ? "e-Fatura / e-Arşiv" : source === "dukkan" ? "Satış faturası" : "Fatura";
 function InvoicesPanel() {
-  const { data = [] } = useQuery<any[]>({ queryKey: ["/api/b2b/my-invoices"], queryFn: () => getJson("/api/b2b/my-invoices") });
-  return <Panel title="Fatura İşlemleri" description="Hesabınıza ait faturaları görüntüleyin.">{data.length ? <SimpleRows rows={data} /> : <Empty text="Henüz fatura kaydınız yok." />}</Panel>;
+  const { data = [] } = useQuery<CustomerInvoice[]>({ queryKey: ["/api/b2b/my-invoices"], queryFn: () => getJson("/api/b2b/my-invoices") });
+  return (
+    <Panel title="Fatura İşlemleri" description="Hesabınıza ait faturaları görüntüleyin ve PDF olarak indirin.">
+      {data.length ? (
+        <div className="space-y-2">
+          {data.map((invoice) => {
+            const fileUrl = `/api/b2b/invoices/${encodeURIComponent(String(invoice.id))}/file`;
+            const hasFile = typeof invoice.download_url === "string" && invoice.download_url.startsWith("/api/b2b/invoices/");
+            return (
+              <div key={invoice.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm">
+                <div className="min-w-0">
+                  <div className="font-semibold">{invoice.invoice_number || `Fatura #${invoice.id}`}</div>
+                  <div className="mt-1 text-slate-500">
+                    {[invoiceKind(invoice.source), invoice.order_number ? `Sipariş ${invoice.order_number}` : "",
+                      invoice.created_at ? new Date(invoice.created_at).toLocaleDateString("tr-TR") : ""].filter(Boolean).join(" · ")}
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  {invoice.total_amount != null ? (
+                    <span className="font-semibold">
+                      {Number(invoice.total_amount).toLocaleString("tr-TR", { style: "currency", currency: "TRY" })}
+                    </span>
+                  ) : null}
+                  {hasFile ? (
+                    <Button asChild type="button" variant="outline" size="sm">
+                      <a href={fileUrl} target="_blank" rel="noopener noreferrer">
+                        <FileText className="mr-1 h-4 w-4" /> PDF
+                      </a>
+                    </Button>
+                  ) : (
+                    <span className="text-xs text-slate-500">PDF yüklenmedi</span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <Empty text="Henüz fatura kaydınız yok." />
+      )}
+    </Panel>
+  );
 }
 
 type CustomerSupportTicket = {
