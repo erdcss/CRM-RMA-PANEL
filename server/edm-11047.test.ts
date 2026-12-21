@@ -103,3 +103,11 @@ test("LoadInvoice 11047 surfaces stage, code and sanitized warning without reach
     for(const k of keys){if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];}
   }
 });
+test("11047 template text (UUID=, ID=ABC…, Session ID) is never classified as a warning",()=>{
+  const bare=`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>11047 : UUID=${uuid} ID=ABC2009123456789 için faturası yüklenemedi  Session ID : abc-123</faultstring></s:Fault></s:Body></s:Envelope>`;
+  assert.equal(loadWarningFields(bare),"");
+  assert.deepEqual(readSoapFault(bare)!.warnings,[]);
+  const series=bare.replace("yüklenemedi ","yüklenemedi Tanımlı fatura serisi bulunamadı. ");
+  assert.equal(loadWarningFields(series),"fatura serisi");
+  assert.ok(readSoapFault(series)!.warnings[0].includes("fatura serisi"));
+});
