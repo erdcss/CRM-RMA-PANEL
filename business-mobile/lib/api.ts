@@ -46,8 +46,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 // Only explicitly opted-in list/dashboard reads are shared. Details, messages,
 // financial operations and other sensitive requests keep the existing live API.
 export const BUSINESS_PRODUCTS_PATH = "/api/admin/b2b-products?view=business-list";
+export const BUSINESS_ORDERS_PATH = "/api/admin/orders?view=business-list";
 const cachedReads = new Set([
-  BUSINESS_PRODUCTS_PATH, "/api/admin/dashboard-overview", "/api/admin/orders",
+  BUSINESS_PRODUCTS_PATH, BUSINESS_ORDERS_PATH, "/api/admin/dashboard-overview", "/api/admin/orders",
   "/api/admin/b2b-applications",
 ]);
 export function peekBusinessRead<T>(path: string): T | undefined {

@@ -33,7 +33,7 @@ const orderStatus=(status:string)=>{
   switch(String(status??"").trim().toLowerCase()){
     case "paid_stock_review": return "Ödendi · stok kontrolü";
     case "awaiting_bank_transfer": return "Havale bekleniyor";
-    case "awaiting_bank_confirmation": return "Havale kontrol ediliyor";
+    case "awaiting_bank_confirmation": return "Banka onayı bekliyor";
     case "payment_pending": return "Ödeme bekleniyor";
     case "payment_failed": return "Ödeme başarısız";
     case "cancel_requested": return "İptal talebi";
@@ -111,7 +111,8 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
   const products=useMemo(()=>(Array.isArray(order?.items)?order.items:[]).map(item=>({
     ...item,...normalizeOrderLine(item),
   })),[order]);
-  const quantity=sumKnown(products.map(item=>item.totalUnits));
+  const itemQuantity=sumKnown(products.map(item=>item.totalUnits));
+  const quantity=itemQuantity??(adminMode?orderNumberValue(adminDetails?.item_count):null);
   const boxes=sumKnown(products.map(item=>item.boxes));
   const itemSubtotal=sumKnown(products.map(item=>item.total));
   const orderTotal=orderNumberValue(order?.subtotal);
@@ -263,6 +264,9 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
             <Text style={styles.sectionTitle}>Sipariş İçeriği</Text>
             <Text style={styles.count}>({products.length})</Text>
           </View>
+          {products.length?<View style={styles.quantitySummary}>
+            {([["Ürün çeşidi",String(products.length)],["Toplam koli",fmtCount(boxes)],["Toplam adet",fmtCount(quantity)]] as const).map(([label,value])=><View key={label} style={styles.quantitySummaryCell}><Text style={styles.totalLabel}>{label}</Text><Text style={styles.quantitySummaryValue}>{value}</Text></View>)}
+          </View>:null}
           {products.length?products.map((item,index)=><View key={String(item.productId??"item")+"-"+index}
             style={[styles.productRow,index>0&&{borderTopColor:LINE,borderTopWidth:1}]}>
             <View style={styles.productTop}>
@@ -275,12 +279,15 @@ export function SupplierOrderDetailScreen({id,onBack,adminMode=false}:{id:number
               </View>
             </View>
             <View style={styles.productMetrics}>
-              {([["Koli",fmtCount(item.boxes)],["Koli içi adet",fmtCount(item.unitsPerBox)],["Toplam adet",fmtCount(item.totalUnits)],["Birim fiyat",price(item.price)]] as const).map(([label,value])=><View key={label} style={styles.metric}>
+              {([["Koli",fmtCount(item.boxes)],["Koli içi adet",fmtCount(item.unitsPerBox)],["Toplam adet",fmtCount(item.totalUnits)]] as const).map(([label,value])=><View key={label} style={[styles.metric,label==="Toplam adet"&&styles.metricHighlight]}>
                 <Text style={styles.totalLabel}>{label}</Text>
-                <Text style={styles.boldText}>{value}</Text>
+                <Text selectable style={[styles.quantityValue,label==="Toplam adet"&&{color:BLUE}]}>{value}</Text>
               </View>)}
             </View>
-            <View style={styles.lineTotal}><Text style={styles.totalLabel}>Satır toplamı</Text><Text style={styles.lineAmount}>{price(item.total)}</Text></View>
+            <View style={styles.lineTotal}>
+              <View style={{flex:1,minWidth:0}}><Text style={styles.totalLabel}>Birim fiyat</Text><Text style={styles.boldText}>{price(item.price)}</Text></View>
+              <View style={{flex:1,minWidth:0,alignItems:"flex-end"}}><Text style={styles.totalLabel}>Satır toplamı</Text><Text style={styles.lineAmount}>{price(item.total)}</Text></View>
+            </View>
           </View>):<Text style={styles.productSku}>Bu siparişin kayıtlı ürün kalemleri bulunamadı.</Text>}
           <View style={styles.totalBlock}>
             <View style={styles.totalRow}><Text style={styles.totalLabel}>Ürün Çeşidi</Text>
@@ -489,7 +496,12 @@ const styles=StyleSheet.create({
   productTop:{flexDirection:"row",alignItems:"center",gap:10},
   productImage:{width:55,height:55,borderRadius:9,backgroundColor:"#F1F4F8"},
   productMetrics:{flexDirection:"row",flexWrap:"wrap",gap:8},
-  metric:{flexGrow:1,flexBasis:"45%",minWidth:0,backgroundColor:"#F6F8FC",borderRadius:8,padding:7,gap:3},
+  metric:{flex:1,minWidth:0,backgroundColor:"#F6F8FC",borderRadius:8,padding:7,gap:4},
+  metricHighlight:{backgroundColor:"#EAF3FF",borderWidth:1,borderColor:"#D3E4FF"},
+  quantityValue:{color:DARK,fontWeight:"900",fontSize:21},
+  quantitySummary:{flexDirection:"row",gap:6,padding:8,borderRadius:9,backgroundColor:"#F1F5FA",marginBottom:8},
+  quantitySummaryCell:{flex:1,minWidth:0,gap:3},
+  quantitySummaryValue:{color:DARK,fontWeight:"900",fontSize:18},
   lineTotal:{flexDirection:"row",justifyContent:"space-between",alignItems:"center"},
   lineAmount:{fontSize:15,fontWeight:"900",color:DARK},
   productIcon:{height:39,width:39,borderRadius:10,backgroundColor:"#F1F4F8",

@@ -23,10 +23,14 @@ const positive = (value: unknown): number | null => {
 };
 export function normalizeOrderLine(item: Record<string, unknown>): OrderLineNumbers {
   const quantity = whole(item.quantity) ?? whole(item.qty);
-  const unitsPerBox = positive(item.unitsPerBox) ?? positive(item.units_per_box);
-  // Old rows without packaging metadata recorded quantity in units.
-  const boxes = whole(item.boxes) ?? (unitsPerBox !== null ? quantity : null);
-  const totalUnits = whole(item.totalUnits) ?? whole(item.total_units) ??
+  let unitsPerBox = positive(item.unitsPerBox) ?? positive(item.units_per_box);
+  const recordedUnits=whole(item.totalUnits)??whole(item.total_units);
+  // Only recover missing package values from explicit, exactly divisible snapshots.
+  // A legacy quantity without package metadata is still treated as units.
+  let boxes = whole(item.boxes) ?? (unitsPerBox !== null ? quantity : null);
+  if(boxes===null && unitsPerBox!==null && recordedUnits!==null && recordedUnits%unitsPerBox===0)boxes=recordedUnits/unitsPerBox;
+  if(unitsPerBox===null && boxes!==null && boxes>0 && recordedUnits!==null && recordedUnits>0 && recordedUnits%boxes===0)unitsPerBox=recordedUnits/boxes;
+  const totalUnits = recordedUnits ??
     (boxes !== null && unitsPerBox !== null ? boxes * unitsPerBox : boxes === null ? quantity : null);
   const price = orderNumberValue(item.unitPrice) ?? orderNumberValue(item.price);
   const total = orderNumberValue(item.total) ?? orderNumberValue(item.totalPrice) ??

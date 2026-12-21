@@ -11,3 +11,10 @@ export const APPROVED_B2B_ORDER_SQL = `
   AND LOWER(TRIM(COALESCE(payment_status,''))) NOT IN ('failure','initialize_failed')
   AND LOWER(TRIM(COALESCE(payment_status,''))) NOT LIKE '3ds_failed%'
 `;
+
+// Match the existing manual EFT approval endpoint's exact eligible state.
+export const BANK_APPROVAL_PENDING_SQL = `
+  status = 'awaiting_bank_confirmation'
+  AND payment_method = 'bank_transfer'
+  AND payment_status = 'customer_reported_paid'
+`;

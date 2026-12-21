@@ -6,7 +6,7 @@ import { generateAdminOrderA5Pdf } from "./admin-order-a5-pdf";
 import { pool } from "./db";
 import {ensurePrivateProductSchema,parseAssignedCustomerId,approvedCustomerExists} from "./b2b-private-products";
 import { ensureB2BCustomerUsageSchema } from "./b2b-customer-insights";
-import { APPROVED_B2B_ORDER_SQL } from "./b2b-approved-order-filter";
+import { APPROVED_B2B_ORDER_SQL, BANK_APPROVAL_PENDING_SQL } from "./b2b-approved-order-filter";
 import {recordB2BLivePage,registerB2BLivePageDashboard} from "./b2b-live-page-presence";
 
 import {shareBadgeUrl,shareAppLogo} from "./b2b-share-asset-urls";
@@ -2143,10 +2143,28 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
   });
 
 
-  app.get("/api/admin/orders", requireAdmin, async (_req, res) => {
+  app.get("/api/admin/orders", requireAdmin, async (req, res) => {
     if (!pool) return res.json([]);
 
     try {
+      if (req.query.view === "business-list") {
+        // Pending reviews must not disappear behind the general 250-order limit.
+        const result = await pool.query(`
+          SELECT id, order_number, customer_email, status, item_count, total_amount,
+                 payment_method, payment_provider, payment_status, card_last4,
+                 card_association, shipping_method, shipping_details, billing_details,
+                 shipping_address, items, cancel_requested_at, created_at
+          FROM b2b_orders
+          WHERE (${BANK_APPROVAL_PENDING_SQL})
+             OR id IN (
+               SELECT id FROM b2b_orders WHERE (${APPROVED_B2B_ORDER_SQL})
+                 AND LOWER(TRIM(COALESCE(payment_status,''))) <> 'customer_reported_paid'
+               ORDER BY created_at DESC LIMIT 250
+             )
+          ORDER BY created_at DESC
+        `);
+        return res.json(result.rows);
+      }
       const result = await pool.query(`
         SELECT id, order_number, customer_email, status, item_count, total_amount,
                payment_method, payment_provider, payment_status, card_last4,
