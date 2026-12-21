@@ -2316,9 +2316,31 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   app.get("/api/dukkan/stores/:storeId/report/shipping-expenses",safe(async(req,res)=>{
     accountant(res);
     const db=await ready();
-    const rows=await db.query("SELECT i.id AS invoice_id,i.invoice_no,i.issued_at,i.shipping_type,i.shipping_cost_amount AS amount,'Nakliye' AS category,'Belge kontrolü gerekli' AS document_status,CASE WHEN c.complete THEN ROUND(i.subtotal-c.product_cost,2) END AS gross_margin,CASE WHEN c.complete THEN ROUND(i.subtotal-c.product_cost-i.shipping_cost_amount,2) END AS margin_after_shipping FROM dukkan_invoices i LEFT JOIN LATERAL (SELECT COUNT(*)>0 AND COUNT(*)=COUNT(recorded_unit_cost) AS complete,SUM(quantity*recorded_unit_cost) AS product_cost FROM dukkan_invoice_lines WHERE invoice_id=i.id) c ON TRUE WHERE i.store_id=$1 AND i.kind='sale' AND i.status='posted' AND i.shipping_cost_payer='company' ORDER BY i.issued_at DESC,i.id DESC",[store(req)]);
+    const rows=await db.query("SELECT i.id AS invoice_id,i.invoice_no,i.issued_at,i.shipping_type,i.shipping_cost_amount AS amount,'Nakliye' AS category,CASE WHEN d.id IS NULL THEN 'Belge gerekli' WHEN d.linked_amount<>i.shipping_cost_amount THEN 'Tutar değişti · belge kontrolü gerekli' ELSE 'Belge eklendi · muhasebeci kontrolü gerekli' END AS document_status,d.id AS document_id,d.document_no,d.document_date,d.supplier_name,CASE WHEN c.complete THEN ROUND(i.subtotal-c.product_cost,2) END AS gross_margin,CASE WHEN c.complete THEN ROUND(i.subtotal-c.product_cost-i.shipping_cost_amount,2) END AS margin_after_shipping FROM dukkan_invoices i LEFT JOIN LATERAL (SELECT COUNT(*)>0 AND COUNT(*)=COUNT(recorded_unit_cost) AS complete,SUM(quantity*recorded_unit_cost) AS product_cost FROM dukkan_invoice_lines WHERE invoice_id=i.id) c ON TRUE LEFT JOIN LATERAL (SELECT id,document_no,document_date,supplier_name,linked_amount FROM dukkan_shipping_expense_documents WHERE store_id=i.store_id AND invoice_id=i.id ORDER BY (linked_amount=i.shipping_cost_amount) DESC,id DESC LIMIT 1) d ON TRUE WHERE i.store_id=$1 AND i.kind='sale' AND i.status='posted' AND i.shipping_cost_payer='company' ORDER BY i.issued_at DESC,i.id DESC",[store(req)]);
     res.setHeader("Cache-Control","private, no-store");
     res.json(rows.rows);
+  }));
+  // Supporting document is immutable evidence, never an automatic formal tax posting.
+  app.post("/api/dukkan/stores/:storeId/invoices/:invoiceId/shipping-expense-document",safe(async(req,res)=>{
+    accountant(res);
+    const sid=store(req),invoiceId=id.parse(req.params.invoiceId);
+    const payload=z.object({documentNo:z.string().trim().min(1).max(100),documentDate:z.string().refine(isDailyReportDate,"Geçerli belge tarihi girin."),supplierName:z.string().trim().min(1).max(200),pdf:z.string().min(8).max(6990510).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).parse(req.body);
+    const bytes=Buffer.from(payload.pdf,"base64");
+    if(bytes.length>5*1024*1024||bytes.subarray(0,5).toString("ascii")!=="%PDF-")throw Object.assign(Error("En fazla 5 MB boyutunda geçerli bir PDF belge yükleyin."),{status:422});
+    const result=await transaction(async c=>{
+      const sale=(await c.query("SELECT shipping_cost_amount FROM dukkan_invoices WHERE store_id=$1 AND id=$2 AND kind='sale' AND status='posted' AND shipping_cost_payer='company' FOR UPDATE",[sid,invoiceId])).rows[0];
+      if(!sale)throw Object.assign(Error("Çalışkan tarafından karşılanan aktif nakliye gideri bulunamadı."),{status:404});
+      const hash=documentSha256(bytes);
+      const inserted=await c.query("INSERT INTO dukkan_shipping_expense_documents(store_id,invoice_id,document_no,document_date,supplier_name,linked_amount,sha256,pdf,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(store_id,invoice_id,sha256,linked_amount) DO NOTHING RETURNING id",[sid,invoiceId,payload.documentNo,payload.documentDate,payload.supplierName,sale.shipping_cost_amount,hash,bytes,user(res)]);
+      return inserted.rows[0]??(await c.query("SELECT id FROM dukkan_shipping_expense_documents WHERE store_id=$1 AND invoice_id=$2 AND sha256=$3 AND linked_amount=$4",[sid,invoiceId,hash,sale.shipping_cost_amount])).rows[0];
+    });
+    res.setHeader("Cache-Control","private, no-store");res.status(201).json(result);
+  }));
+  app.get("/api/dukkan/stores/:storeId/invoices/:invoiceId/shipping-expense-document/:documentId",safe(async(req,res)=>{
+    accountant(res);
+    const db=await ready(),row=(await db.query("SELECT pdf FROM dukkan_shipping_expense_documents WHERE store_id=$1 AND invoice_id=$2 AND id=$3",[store(req),id.parse(req.params.invoiceId),id.parse(req.params.documentId)])).rows[0];
+    if(!row)return res.status(404).json({error:"Nakliye gider belgesi bulunamadı."});
+    res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Content-Disposition","attachment; filename=nakliye-gider-belgesi.pdf");res.type("application/pdf").send(row.pdf);
   }));
   // Posted purchase and sales revisions require accountant privileges; archival corrections use separate routes.
   app.patch("/api/dukkan/stores/:storeId/invoices/:invoiceId",safe(async(req,res)=>{
