@@ -1,4 +1,5 @@
 import { apiFetch, apiRead, peekBusinessRead } from "./api";
+import { refreshPendingWidget } from "./pending-widget";
 export type ApplicationStatus = "pending" | "approved" | "rejected";
 export type B2BApplication = {
   id:number; username:string; email?:string|null; phone?:string|null; companyName?:string|null;
@@ -49,7 +50,7 @@ export const changeApplication = (id:string,action:"approve"|"reject"|"resend-pa
   apiFetch<{message?:string;emailSent?:boolean}>("/api/admin/b2b-applications/"+encodeURIComponent(id)+"/"+action,{
     method:"POST",
     ...(action==="reject"?{body:JSON.stringify({reason})}:{})
-  });
+  }).then(result=>{ if(action==="approve"||action==="reject") void refreshPendingWidget().catch(()=>undefined); return result; });
 export const statusName=(s?:string|null)=>({
   pending:"Onay bekliyor",approved:"Onaylandı",rejected:"Reddedildi",
   SUCCESS:"Ödeme alındı",bank_confirmed:"Havale onaylandı",paid:"Ödendi",

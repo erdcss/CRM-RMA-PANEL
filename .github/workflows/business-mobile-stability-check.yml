@@ -29,10 +29,15 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Session-scoped read cache tests
         working-directory: business-mobile
-        run: node --experimental-strip-types --test scripts/read-cache.test.mjs lib/order-image.test.mjs lib/order-detail-data.test.mjs lib/business-order-filter.test.mjs
+        run: node --experimental-strip-types --test scripts/read-cache.test.mjs lib/order-image.test.mjs lib/order-detail-data.test.mjs lib/business-order-filter.test.mjs lib/pending-widget-model.test.mjs
       - name: Typecheck
         working-directory: business-mobile
         run: npx tsc --noEmit --project tsconfig.json
+      - name: Verify widget signing configuration
+        working-directory: business-mobile
+        run: |
+          npx expo config --type introspect --json > /tmp/business-widget-config.json
+          node -e 'const c=require("/tmp/business-widget-config.json");const e=c.extra.eas.build.experimental.ios.appExtensions.find(x=>x.targetName==="ExpoWidgetsTarget");if(e.bundleIdentifier!=="com.caliskangroup.business.ExpoWidgetsTarget"||!e.entitlements["com.apple.security.application-groups"].includes("group.com.caliskangroup.business"))throw Error("Widget extension signing config missing")'
       - name: Export iOS JavaScript bundle
         working-directory: business-mobile
         run: npx expo export --platform ios
