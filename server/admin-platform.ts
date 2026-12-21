@@ -4,6 +4,7 @@ import type { PoolClient } from "pg";
 import { supplierOrderView } from "./supplier-privacy";
 import { generateAdminOrderA5Pdf } from "./admin-order-a5-pdf";
 import { pool } from "./db";
+import { PENDING_APPLICATION_COUNT_SQL } from "./business-pending-applications";
 import { BUSINESS_PRODUCT_CATALOG_SQL, selectBusinessProductImage } from "./business-product-catalog";
 import {ensurePrivateProductSchema,parseAssignedCustomerId,approvedCustomerExists} from "./b2b-private-products";
 import { ensureB2BCustomerUsageSchema } from "./b2b-customer-insights";
@@ -1681,6 +1682,18 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
     } catch (error) {
       console.error("Product view analytics failed:", error);
       res.status(204).send();
+    }
+  });
+
+  app.get("/api/admin/business-widget/pending-applications", requireAdmin, async (_req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    if (!pool) return res.status(503).json({error:"Veritabanı bağlantısı yok"});
+    try {
+      const result=await pool.query(PENDING_APPLICATION_COUNT_SQL);
+      return res.json({count:Number(result.rows[0].count)});
+    } catch(error) {
+      console.error("Pending Business widget count failed:",error);
+      return res.status(500).json({error:"Başvuru sayısı alınamadı"});
     }
   });
 

@@ -4,6 +4,7 @@ import {
   AppState,
   BackHandler,
   Image,
+  Linking,
   StatusBar,
   StyleSheet,
   Text,
@@ -13,6 +14,8 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GlassTabBar } from "./components/GlassTabBar";
 import { restoreBusinessSession, signOut, type BusinessAuthUser } from "./lib/auth";
 import { apiRead, BUSINESS_PRODUCTS_PATH } from "./lib/api";
+import { startPendingWidget, stopPendingWidget, refreshPendingWidget } from "./lib/pending-widget";
+import { canShowPendingApplications, isPendingApplicationsWidgetUrl } from "./lib/pending-widget-model";
 import { supplierBackAction } from "./lib/supplier-back";
 import { useMobileBranding } from "./lib/branding";
 import { getLastBusinessApplicationPress, listenBusinessNotificationPress, registerBusinessPush, unregisterBusinessPush } from "./lib/push";
@@ -62,6 +65,7 @@ export default function App() {
   const [user, setUser] = useState<BusinessAuthUser | null>(null);
   const [showSplash, setShowSplash] = useState(true);
   const [sessionReady, setSessionReady] = useState(false);
+  const [widgetRoute, setWidgetRoute] = useState(false);
   const [pendingApplicationPress, setPendingApplicationPress] = useState<{type:string;data:Record<string,unknown>} | null>(null);
 
   useEffect(() => {
@@ -158,6 +162,35 @@ export default function App() {
     return () => subscription.remove();
   }, [user?.role]);
 
+  useEffect(() => {
+    let mounted=true;
+    const route=(url:string|null)=>{if(mounted && isPendingApplicationsWidgetUrl(url)) setWidgetRoute(true);};
+    void Linking.getInitialURL().then(route).catch(()=>undefined);
+    const subscription=Linking.addEventListener("url",event=>route(event.url));
+    return ()=>{mounted=false;subscription.remove();};
+  },[]);
+  useEffect(()=>{
+    if(!user || !widgetRoute)return;
+    if(canShowPendingApplications(user.role))setScreen({name:"applications"});
+    setWidgetRoute(false);
+  },[user,widgetRoute]);
+
+  useEffect(()=>{
+    if(!sessionReady)return;
+    if(!user || !canShowPendingApplications(user.role)){
+      void stopPendingWidget();
+      return;
+    }
+    void startPendingWidget().catch(()=>undefined);
+    const listener=AppState.addEventListener("change",state=>{
+      if(state==="active")void refreshPendingWidget().catch(()=>undefined);
+    });
+    const timer=setInterval(()=>{
+      if(AppState.currentState==="active")void refreshPendingWidget().catch(()=>undefined);
+    },30000);
+    return ()=>{listener.remove();clearInterval(timer);};
+  },[sessionReady,user?.id,user?.role]);
+
   // Warm the lightweight catalog independently of dashboard data and images.
   useEffect(() => {
     if (user && ["admin", "super_admin"].includes(user.role)) {
@@ -206,6 +239,7 @@ export default function App() {
               onOpenSupplierOrder={(id)=>{if(user?.role==="b2b_seller")setScreen({name:"supplierOrderDetail",id});}}
               onBack={() => setScreen(user?.role === "b2b_seller" ? { name: "marketplace", tab: "overview" } : { name: "more" })}
               onLogout={async () => {
+                await stopPendingWidget();
                 await unregisterBusinessPush();
                 await signOut();
                 setUser(null);
@@ -331,6 +365,7 @@ export default function App() {
               onMarketplace={() => setScreen({ name: "marketplace" })}
               onModule={(slug) => openModule(slug, "more")}
               onLogout={async () => {
+                await stopPendingWidget();
                 await unregisterBusinessPush();
                 await signOut();
                 setUser(null);

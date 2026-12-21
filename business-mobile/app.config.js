@@ -9,6 +9,17 @@ module.exports = ({ config }) => {
     ...config,
     name: isDevelopment ? "Çalışkan Business Dev" : config.name,
     scheme: isDevelopment ? "caliskanbusiness-dev" : config.scheme,
+    plugins: [
+      ...(config.plugins || []),
+      ["expo-widgets", {
+        bundleIdentifier: isDevelopment ? "com.caliskangroup.business.dev.ExpoWidgetsTarget" : "com.caliskangroup.business.ExpoWidgetsTarget",
+        groupIdentifier: isDevelopment ? "group.com.caliskangroup.business.dev" : "group.com.caliskangroup.business",
+        widgets: [{name:"PendingApplicationsWidget",displayName:"Bekleyen Başvurular",
+          description:"Onay bekleyen B2B firma başvurularının sayısı.",
+          ios:{supportedFamilies:["systemSmall"],contentMarginsDisabled:true}}]
+      }],
+      "expo-background-task",
+    ],
     ios: {
       ...config.ios,
       infoPlist,
