@@ -11,8 +11,8 @@ import {startCredentialReminderWorker} from "./b2b-automation-center";
 import {startWhatsAppSalesWorker} from "./b2b-whatsapp-inbox";
 import { registerProductAIRoutes } from "./product-ai";
 import { registerBusinessAiProductRoutes } from "./business-ai-products";
-import { pool } from "./db";
-import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "crypto";
+import { db, pool } from "./db";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { registerAdminPlatformRoutes } from "./admin-platform";
 import {ensureB2BFulfillmentSchema,registerB2BFulfillmentRoutes} from "./b2b-order-fulfillment";
 import {customerOrderStatus} from "../shared/b2b-order-fulfillment";
@@ -67,41 +67,11 @@ import { registerMarketplaceCartRoutes } from "./marketplace-cart";
 import {registerB2BAbandonedCartRoutes,startB2BCartReminderWorker} from "./b2b-abandoned-carts";
 import { isMarketplaceLine, deductMarketplaceStock, notifyVerifiedSupplierOrder, removePurchasedMarketplaceCartItems } from "./marketplace-paid-orders";
 import { ensureSupplierSalesLedger, recordVerifiedSupplierSales } from "./b2b-supplier-sales-ledger";
+import { hashPassword, verifyPassword } from "./password-hash";
+import { createLoginRateLimiter, resolveMobileAuthSecret, safeEqualStrings, upgradeLegacyPasswords } from "./auth-hardening";
 import { reserveB2BBankReference, lockB2BBankReference, bindB2BBankReference, findB2BBankReferenceOrder, ensureB2BBankReferenceTable, BankReferenceError } from "./b2b-bank-transfer-code";
 
 let dbReady = false;
-
-function hashPassword(password: string): string {
-  const salt = randomBytes(16).toString("hex");
-  const hash = scryptSync(password, salt, 64).toString("hex");
-  return `scrypt${salt}${hash}`;
-}
-
-function verifyPassword(password: string, stored: string): boolean {
-  let salt = "";
-  let expectedHex = "";
-
-  if (stored.startsWith("scrypt$")) {
-    const parts = stored.split("$");
-    salt = parts[1] || "";
-    expectedHex = parts[2] || "";
-  } else if (stored.startsWith("scrypt") && stored.length === 166) {
-    // Backward compatibility for temporary passwords created before
-    // the separator fix: "scrypt" + 32-char salt + 128-char hash.
-    salt = stored.slice(6, 38);
-    expectedHex = stored.slice(38);
-  } else {
-    return stored === password;
-  }
-
-  if (!/^[0-9a-f]{32}$/i.test(salt) || !/^[0-9a-f]{128}$/i.test(expectedHex)) {
-    return false;
-  }
-
-  const actual = scryptSync(password, salt, 64);
-  const expected = Buffer.from(expectedHex, "hex");
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
-}
 
 type MobileAuthPayload = {
   uid: number;
@@ -111,11 +81,7 @@ type MobileAuthPayload = {
 };
 
 function mobileAuthSecret() {
-  return (
-    process.env.MOBILE_AUTH_SECRET ||
-    process.env.SESSION_SECRET ||
-    "local-rma-panel-session-secret"
-  );
+  return resolveMobileAuthSecret();
 }
 
 function issueMobileAuthToken(userId: number, setupProof?: string, credentialVersion?: number) {
@@ -237,12 +203,47 @@ function authResponse(user: any, usernameOverride?: string) {
   };
 }
 
-function requireAuth(req: Request, res: Response, next: NextFunction) {
-  if (sessionUserId(req)) {
+// A valid cookie or token is not enough: the account must still exist and be
+// active, so deactivated or rejected users lose access immediately.
+async function requireAuth(req: Request, res: Response, next: NextFunction) {
+  const userId = sessionUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş yapmanız gerekiyor" });
+  try {
+    const user = await storage.getUser(userId);
+    if (!user || user.isActive !== 1 || user.role === "system") {
+      return res.status(401).json({ error: "Oturum geçersiz. Lütfen tekrar giriş yapın." });
+    }
+    (res.locals as any).authUser = user;
     return next();
+  } catch (error) {
+    console.error("requireAuth failed:", error);
+    return res.status(503).json({ error: "Oturum doğrulanamadı. Tekrar deneyin." });
   }
-  return res.status(401).json({ error: "Giriş yapmanız gerekiyor" });
 }
+
+// Internal panel data (RMA records, customers, invoices, suppliers, warehouses,
+// uploads, AI chat) is for company staff only, never B2B customers or suppliers.
+const INTERNAL_STAFF_ROLES = new Set(["super_admin", "admin", "staff"]);
+async function requireStaff(req: Request, res: Response, next: NextFunction) {
+  const userId = sessionUserId(req);
+  if (!userId) return res.status(401).json({ error: "Giriş yapmanız gerekiyor" });
+  try {
+    const user = await storage.getUser(userId);
+    if (!user || user.isActive !== 1) {
+      return res.status(401).json({ error: "Oturum geçersiz. Lütfen tekrar giriş yapın." });
+    }
+    if (!INTERNAL_STAFF_ROLES.has(user.role)) {
+      return res.status(403).json({ error: "Bu işlem için personel yetkisi gerekiyor" });
+    }
+    (res.locals as any).authUser = user;
+    return next();
+  } catch (error) {
+    console.error("requireStaff failed:", error);
+    return res.status(503).json({ error: "Oturum doğrulanamadı. Tekrar deneyin." });
+  }
+}
+
+const loginRateLimit = createLoginRateLimiter();
 
 const aiChatSchema = z.object({
   messages: z.array(z.object({
@@ -1587,6 +1588,11 @@ async function initDatabase(): Promise<void> {
   for (let i = 0; i < maxRetries; i++) {
     try {
       await storage.ensureSystemUser();
+      try {
+        await upgradeLegacyPasswords(db);
+      } catch (error) {
+        console.error("Legacy password upgrade failed:", error instanceof Error ? error.message : error);
+      }
       dbReady = true;
       console.log("Database connected successfully");
       return;
@@ -2299,7 +2305,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     });
   });
 
-  app.post("/api/auth/login", async (req, res) => {
+  app.post("/api/auth/login", loginRateLimit, async (req, res) => {
     const identifier =
       typeof req.body?.username === "string"
         ? req.body.username.trim()
@@ -2326,7 +2332,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (
       isPrimaryAdminAttempt &&
       primaryAdminTemporaryPassword &&
-      password === primaryAdminTemporaryPassword
+      safeEqualStrings(password, primaryAdminTemporaryPassword)
     ) {
       await storage.ensureSystemUser();
       const adminUser = await storage.getUserByUsername("admin");
@@ -2423,7 +2429,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(201).json({id:user.id,role:"b2b_seller",email,companyName});
     } catch(error) {console.error("Seller registration failed:",error);return res.status(500).json({error:"Satıcı hesabı oluşturulamadı"});}
   });
-  app.post("/api/seller/login", async (req,res) => {
+  app.post("/api/seller/login", loginRateLimit, async (req,res) => {
     const email=String(req.body?.email||"").trim().toLowerCase();
     const password=String(req.body?.password||"");
     const user=(await storage.getUserByUsername(email))||(await storage.getUserByEmail(email));
@@ -2442,7 +2448,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return res.json(authResponse(user));
   });
 
-  app.post("/api/b2b/login", async (req, res) => {
+  app.post("/api/b2b/login", loginRateLimit, async (req, res) => {
     const identifier =
       typeof req.body?.username === "string"
         ? req.body.username.trim().toLowerCase()
@@ -2874,7 +2880,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Dedicated identity provider for the Business mobile reviewer.
   // Deliberately does NOT create an admin web session.
-  app.post("/api/business-review/login", async (req, res) => {
+  app.post("/api/business-review/login", loginRateLimit, async (req, res) => {
     res.setHeader("Cache-Control", "private, no-store");
     const email = businessReviewEmail(req.body?.email);
     const password = typeof req.body?.password === "string" ? req.body.password : "";
@@ -3479,7 +3485,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         appAccess: req.body?.appAccess || "business",
         isActive: req.body?.isActive === false ? 0 : 1,
       });
-      const user = await storage.createUser(payload);
+      const user = await storage.createUser({ ...payload, password: hashPassword(payload.password) });
       const { password, ...safeUser } = user;
       res.status(201).json({ ...safeUser, isActive: safeUser.isActive === 1 });
     } catch (error) {
@@ -3498,6 +3504,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         ...(req.body?.appAccess !== undefined ? { appAccess: req.body.appAccess } : {}),
         ...(req.body?.isActive !== undefined ? { isActive: req.body.isActive ? 1 : 0 } : {}),
       });
+      if (typeof data.password === "string") data.password = hashPassword(data.password);
       const user = await storage.updateUser(id, data);
       if (!user) return res.status(404).json({ error: "Kullanıcı bulunamadı" });
       const { password, ...safeUser } = user;
@@ -3518,7 +3525,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     });
   });
 
-  app.post("/api/ai/chat", requireAuth, async (req, res) => {
+  app.post("/api/ai/chat", requireStaff, async (req, res) => {
     if (!openai) {
       return res.status(503).json({ error: "Yapay zeka servisi yapılandırılmamış" });
     }
@@ -3556,7 +3563,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Only active users explicitly assigned to a Dükkan store can sign in here.
   // This does not grant access to the general Çalışkan Admin panel.
   registerDukkanStaffPasswordRoutes(app,pool,sessionUserId,hashPassword);
-  app.post("/api/dukkan/login", async (req, res) => {
+  app.post("/api/dukkan/login", loginRateLimit, async (req, res) => {
     const username=String(req.body?.username||"").trim();
     const password=String(req.body?.password||"");
     if(!username||username.length>254||!password||password.length>1024)
@@ -4121,7 +4128,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/uploads", requireAuth, async (req, res) => {
+  app.post("/api/uploads", requireStaff, async (req, res) => {
     try {
       const dataUrl = req.body?.dataUrl;
       if (typeof dataUrl !== "string") {
@@ -6101,7 +6108,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return res.json({ ok: true });
   });
 
-  app.use("/api", requireAuth);
+  app.use("/api", requireStaff);
 
   app.get("/api/customers", async (_req, res) => {
     try {

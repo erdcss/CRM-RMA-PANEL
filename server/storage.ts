@@ -1,3 +1,4 @@
+import { hashPassword, unusablePasswordHash } from "./password-hash";
 import {
   users,
   customers,
@@ -99,7 +100,7 @@ export class DatabaseStorage implements IStorage {
     if (!existingUser) {
       await db.insert(users).values({
         username: "system",
-        password: "system",
+        password: unusablePasswordHash(),
         role: "system",
         appAccess: "none",
         isActive: 1,
@@ -110,7 +111,11 @@ export class DatabaseStorage implements IStorage {
     if (!adminUser) {
       await db.insert(users).values({
         username: "admin",
-        password: "admin123",
+        // No well-known default. Set ADMIN_INITIAL_PASSWORD for a fresh install,
+        // or sign in with PRIMARY_ADMIN_EMAIL + PRIMARY_ADMIN_TEMP_PASSWORD.
+        password: process.env.ADMIN_INITIAL_PASSWORD?.trim()
+          ? hashPassword(process.env.ADMIN_INITIAL_PASSWORD.trim())
+          : unusablePasswordHash(),
         role: "super_admin",
         appAccess: "business",
         isActive: 1,
