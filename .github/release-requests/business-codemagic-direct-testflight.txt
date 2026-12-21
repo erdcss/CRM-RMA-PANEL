@@ -1,8 +1,6 @@
-request=business-niimbot-testflight-20261221-02
-source=print-window-always-closable-and-unconfirmed-auto-close
+request=business-widget-testflight-20261222-01
+source=pending-applications-widget-and-order-catalog-updates
 workflow=caliskan-business-ios-testflight
 bundle=com.caliskangroup.business
-profile=caliskan_business_appstore_2027
-requestedSource=7d178294fc829d1e3091c80bd5cd692b24ebc164
+requestedSource=a2cb69bd3f1a49dd750d49e726f5edb802946439
 requireNiimbot=true
-minimumBuild=44
