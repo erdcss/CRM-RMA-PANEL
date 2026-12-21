@@ -64,6 +64,7 @@ export function ProductAddScreen({
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const printing = useRef(false);
+  const printRun = useRef(0);
   const [savedBarcode, setSavedBarcode] = useState<string | null>(null);
   const [persistedBarcode, setPersistedBarcode] = useState("");
   const [reprintOnly, setReprintOnly] = useState(false);
@@ -206,28 +207,42 @@ export function ProductAddScreen({
   async function printAssignedBarcode(value: string, selected?: BusinessPrinter, discover = false) {
     if (printing.current) return;
     printing.current = true;
+    const run = ++printRun.current;
+    const stale = () => run !== printRun.current;
     setPrinterBusy(true);
     setPrinters([]);
     setPrinterMessage("Yazıcı kontrol ediliyor…");
     try {
       const printer = selected ?? await savedBusinessPrinter();
+      if (stale()) return;
       if (discover || !printer) {
         setPrinterMessage("Bluetooth ve NIIMBOT yazıcılar taranıyor…");
         const found = await scanBusinessPrinters();
+        if (stale()) return;
         setPrinters(found);
         setPrinterMessage(found.length ? "Etiketi yazdırmak için yazıcınızı seçin." : "Yakında yazıcı bulunamadı. Yazıcıyı açıp tekrar arayın.");
         return;
       }
       setPrinterMessage("Etiket yazıcıya gönderiliyor…");
-      await printBusinessBarcode(value, printer);
+      // The D110 often prints the label but never confirms the job. Do not keep the
+      // window open waiting for that confirmation: after 15 s treat the label as sent.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const confirmed = await Promise.race([
+        printBusinessBarcode(value, printer).then(() => true),
+        new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), 15000); }),
+      ]).finally(() => { if (timer !== undefined) clearTimeout(timer); });
+      if (stale()) return;
       setPrinterDone(true);
-      setPrinterMessage("Etiket yazdırıldı. Pencere kapanıyor…");
+      setPrinterMessage(confirmed ? "Etiket yazdırıldı. Pencere kapanıyor…" : "Etiket yazıcıya gönderildi. Çıkmadıysa \"Kayıtlı barkodu yazdır\" ile tekrar deneyin.");
     } catch (error) {
+      if (stale()) return;
       const detail = (error instanceof Error ? error.message : "Yazdırılamadı").replace(/\s*\(at NiimbotPrinter\/[^)]*\)/g, "").replace(/^CONNECTION_FAILED:\s*/, "");
       setPrinterMessage(detail + " Barkod kayıtlı; tekrar denemeden önce etiketi kontrol edin.");
     } finally {
-      printing.current = false;
-      setPrinterBusy(false);
+      if (!stale()) {
+        printing.current = false;
+        setPrinterBusy(false);
+      }
     }
   }
 
@@ -251,7 +266,11 @@ export function ProductAddScreen({
   }
 
   function closePrintModal() {
-    if (printerBusy) return;
+    // Always closable: a stuck printer callback must never trap the user in this window.
+    printRun.current += 1;
+    printing.current = false;
+    setPrinterBusy(false);
+    setPrinterMessage("");
     setShowManualName(false);
     setManualName("");
     setPrinterDone(false);
@@ -267,7 +286,7 @@ export function ProductAddScreen({
   // Close the print window automatically once the printer confirms the label.
   useEffect(() => {
     if (!printerDone || printerBusy || savedBarcode === null) return;
-    const timer = setTimeout(closePrintModal, 1200);
+    const timer = setTimeout(closePrintModal, 1500);
     return () => clearTimeout(timer);
   }, [printerDone, printerBusy, savedBarcode]);
 
@@ -553,7 +572,7 @@ export function ProductAddScreen({
                 </> : null}
               </>
             ) : null}
-            <TouchableOpacity disabled={printerBusy} style={[s.assignButton, printerBusy && s.disabled]} onPress={closePrintModal}><Text style={s.assignText}>{printerDone ? "Tamam" : "Yazdırmadan kapat"}</Text></TouchableOpacity>
+            <TouchableOpacity style={s.assignButton} onPress={closePrintModal}><Text style={s.assignText}>{printerDone ? "Tamam" : printerBusy ? "Kapat" : "Yazdırmadan kapat"}</Text></TouchableOpacity>
           </ScrollView>
         </View>
       </Modal>
