@@ -46,7 +46,7 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
     fail("Fatura türü değiştirilemez. Gerekirse yeni fatura düzenleyin.",400);
 
   const previous=await c.query(
-    "SELECT product_id,quantity,unit_price,tax_rate,line_total FROM dukkan_invoice_lines WHERE invoice_id=$1 ORDER BY id",
+    "SELECT product_id,quantity,unit_price,tax_rate,line_total,recorded_unit_cost FROM dukkan_invoice_lines WHERE invoice_id=$1 ORDER BY id",
     [invoiceId]
   );
   const oldState={invoice:doc,lines:previous.rows};
@@ -76,11 +76,13 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
     const received=await c.query("SELECT 1 FROM dukkan_b2b_return_receipts WHERE store_id=$1 AND order_id=$2 LIMIT 1",[storeId,orderId]);
     if(received.rowCount)fail("Fiziksel iade kaydı bulunan B2B faturasında ürün miktarı değiştirilemez veya fatura silinemez.");
   }
+  const costs=new Map<number,string|null>();
   for(const productId of productIds){
     const delta=milli(sign*((after.get(productId)||0)-(before.get(productId)||0)));
     if(after.has(productId)){
-      const eligible=await c.query("SELECT id FROM dukkan_products WHERE store_id=$1 AND id=$2 AND (archived_at IS NULL AND deleted_at IS NULL OR $3::boolean) FOR UPDATE",[storeId,productId,before.has(productId)]);
+      const eligible=await c.query("SELECT id,purchase_price FROM dukkan_products WHERE store_id=$1 AND id=$2 AND (archived_at IS NULL AND deleted_at IS NULL OR $3::boolean) FOR UPDATE",[storeId,productId,before.has(productId)]);
       if(!eligible.rowCount)fail("Ürün bu mağazaya ait değil veya aktif değil: "+productId);
+      if(doc.kind==="sale"){const prior=previous.rows.filter(r=>Number(r.product_id)===productId);const known=prior.length&&prior.every(r=>r.recorded_unit_cost!=null&&String(r.recorded_unit_cost)===String(prior[0].recorded_unit_cost));costs.set(productId,prior.length?(known?String(prior[0].recorded_unit_cost):null):Number(eligible.rows[0]?.purchase_price)>0?String(eligible.rows[0].purchase_price):null);}
     }
     if(delta===0)continue;
     const updated=await c.query(
@@ -110,8 +112,8 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
     await c.query("DELETE FROM dukkan_invoice_lines WHERE invoice_id=$1",[invoiceId]);
     for(const line of calculated){
       await c.query(
-        "INSERT INTO dukkan_invoice_lines(invoice_id,product_id,quantity,unit_price,tax_rate,line_total) VALUES($1,$2,$3,$4,$5,$6)",
-        [invoiceId,line.productId,line.quantity,cents(line.unitPrice),line.taxRate,line.total]
+        "INSERT INTO dukkan_invoice_lines(invoice_id,product_id,quantity,unit_price,tax_rate,line_total,recorded_unit_cost) VALUES($1,$2,$3,$4,$5,$6,$7)",
+        [invoiceId,line.productId,line.quantity,cents(line.unitPrice),line.taxRate,line.total,costs.get(line.productId)??null]
       );
       await c.query(
         "INSERT INTO dukkan_stock_movements(store_id,product_id,delta,reason,invoice_id,created_by) VALUES($1,$2,$3,$4,$5,$6)",

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {normalizeShippingCost,shippingAmount,shippingCostNote} from "./dukkan-shipping-cost";
+import {normalizeShippingCost,shippingAmount,shippingCostNote,normalizeShippingCarrier,shippingCostFormPayload} from "./dukkan-shipping-cost";
 
 test("legacy invoices keep an unknown payer",()=>{
  assert.deepEqual(normalizeShippingCost("sale","Ambar",{}, {previous:{shipping_type:"Ambar"}}),{payer:null,amount:null});
@@ -30,4 +30,15 @@ test("purchases and non-delivery types reject explicit shipping charges",()=>{
 test("shipping note reports unknown status rather than inventing a payer",()=>{
  assert.match(shippingCostNote({shipping_type:"Kargo",package_count:4}),/bilinmiyor/);
  assert.match(shippingCostNote({shipping_type:"Ambar",shipping_cost_payer:"company",shipping_cost_amount:"120.00",freight_snapshot:{name:"Örnek Ambar"},package_count:2}),/Örnek Ambar.*120,00 TL/);
+});
+
+test("carrier name is validated and preserves historical values",()=>{
+ assert.equal(normalizeShippingCarrier("sale","Kargo","  Örnek Kargo  "),"Örnek Kargo");
+ assert.equal(normalizeShippingCarrier("sale","Kargo",undefined,{shipping_type:"Kargo",shipping_carrier_name:"Eski firma"}),"Eski firma");
+ assert.equal(normalizeShippingCarrier("sale","Nakliye",undefined,{shipping_type:"Kargo",shipping_carrier_name:"Eski firma"}),null);
+ assert.throws(()=>normalizeShippingCarrier("sale","Kargo","A".repeat(201)));
+});
+test("hidden form amounts are not sent",()=>{
+ assert.deepEqual(shippingCostFormPayload("sale","Kargo","buyer","200",true),{shippingCostPayer:"buyer",shippingCostAmount:null});
+ assert.deepEqual(shippingCostFormPayload("sale","Elden","company","200",true),{shippingCostPayer:null,shippingCostAmount:null});
 });

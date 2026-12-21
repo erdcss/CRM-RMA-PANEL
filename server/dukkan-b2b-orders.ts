@@ -124,13 +124,13 @@ export async function postB2BInvoice(c:PoolClient,storeId:number,orderId:string,
   const invoice=inserted.rows[0];
   // Update stock only when the verified payment path did not already do so.
   for(const line of lines){
-    const checked=await c.query("SELECT id FROM dukkan_products WHERE store_id=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE",[storeId,line.productId]);
+    const checked=await c.query("SELECT id,purchase_price FROM dukkan_products WHERE store_id=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE",[storeId,line.productId]);
     if(!checked.rowCount)fail("Ürün artık aktif değil.");
     if(input.stockMode==="deduct"){
       const changed=await c.query("UPDATE dukkan_products SET stock=stock-$3 WHERE store_id=$1 AND id=$2 AND deleted_at IS NULL AND archived_at IS NULL RETURNING id",[storeId,line.productId,line.quantity]);
       if(!changed.rowCount)fail("Ürün artık bu mağazada aktif değil. Hiçbir fatura veya hareket kaydedilmedi.");
     }
-    await c.query("INSERT INTO dukkan_invoice_lines(invoice_id,product_id,quantity,unit_price,tax_rate,line_total) VALUES($1,$2,$3,$4,$5,$6)",[invoice.id,line.productId,line.quantity,money(line.unitPrice),line.taxRate,money(line.total)]);
+    await c.query("INSERT INTO dukkan_invoice_lines(invoice_id,product_id,quantity,unit_price,tax_rate,line_total,recorded_unit_cost) VALUES($1,$2,$3,$4,$5,$6,$7)",[invoice.id,line.productId,line.quantity,money(line.unitPrice),line.taxRate,money(line.total),Number(checked.rows[0]?.purchase_price)>0?checked.rows[0].purchase_price:null]);
     await c.query("INSERT INTO dukkan_stock_movements(store_id,product_id,delta,reason,invoice_id,note,created_by) VALUES($1,$2,$3,'sale',$4,$5,$6)",[storeId,line.productId,-line.quantity,invoice.id,note+" · Sipariş "+order.order_number,actor]);
   }
   // Verified payment is recorded against the same invoice, not as a fabricated bank deposit.

@@ -94,6 +94,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS dukkan_invoice_audit (id BIGSERIAL PRIMARY KEY,store_id BIGINT NOT NULL REFERENCES dukkan_stores(id),invoice_id BIGINT NOT NULL REFERENCES dukkan_invoices(id),action TEXT NOT NULL CHECK(action IN (\'edit\',\'delete\')),previous_data JSONB NOT NULL,next_data JSONB NOT NULL,changed_by INTEGER NOT NULL REFERENCES users(id),changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
   "CREATE INDEX IF NOT EXISTS dukkan_invoice_audit_lookup ON dukkan_invoice_audit(store_id,invoice_id,changed_at DESC)",
   "CREATE TABLE IF NOT EXISTS dukkan_invoice_lines (id BIGSERIAL PRIMARY KEY, invoice_id BIGINT NOT NULL REFERENCES dukkan_invoices(id), product_id BIGINT NOT NULL REFERENCES dukkan_products(id), quantity NUMERIC(16,3) NOT NULL CHECK(quantity>0), unit_price NUMERIC(18,2) NOT NULL CHECK(unit_price>=0), tax_rate NUMERIC(5,2) NOT NULL CHECK(tax_rate>=0 AND tax_rate<=100), line_total NUMERIC(18,2) NOT NULL)",
+  "ALTER TABLE dukkan_invoice_lines ADD COLUMN IF NOT EXISTS recorded_unit_cost NUMERIC(18,2) CHECK(recorded_unit_cost>=0)",
   "CREATE INDEX IF NOT EXISTS dukkan_recent_sale_arrivals_idx ON dukkan_invoices(created_at DESC) WHERE kind='sale' AND status='posted'",
   "CREATE INDEX IF NOT EXISTS dukkan_arrival_invoice_lines_idx ON dukkan_invoice_lines(invoice_id)",
   "CREATE TABLE IF NOT EXISTS dukkan_stock_movements (id BIGSERIAL PRIMARY KEY, store_id BIGINT NOT NULL REFERENCES dukkan_stores(id), product_id BIGINT NOT NULL, delta NUMERIC(16,3) NOT NULL CHECK(delta<>0), reason TEXT NOT NULL, invoice_id BIGINT REFERENCES dukkan_invoices(id), note TEXT, created_by INTEGER NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), FOREIGN KEY(store_id,product_id) REFERENCES dukkan_products(store_id,id))",
@@ -2315,7 +2316,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   app.get("/api/dukkan/stores/:storeId/report/shipping-expenses",safe(async(req,res)=>{
     accountant(res);
     const db=await ready();
-    const rows=await db.query("SELECT id AS invoice_id,invoice_no,issued_at,shipping_type,shipping_cost_amount AS amount,'Nakliye' AS category,'Belge kontrolü gerekli' AS document_status FROM dukkan_invoices WHERE store_id=$1 AND kind='sale' AND status='posted' AND shipping_cost_payer='company' ORDER BY issued_at DESC,id DESC",[store(req)]);
+    const rows=await db.query("SELECT i.id AS invoice_id,i.invoice_no,i.issued_at,i.shipping_type,i.shipping_cost_amount AS amount,'Nakliye' AS category,'Belge kontrolü gerekli' AS document_status,CASE WHEN c.complete THEN ROUND(i.subtotal-c.product_cost,2) END AS gross_margin,CASE WHEN c.complete THEN ROUND(i.subtotal-c.product_cost-i.shipping_cost_amount,2) END AS margin_after_shipping FROM dukkan_invoices i LEFT JOIN LATERAL (SELECT COUNT(*)>0 AND COUNT(*)=COUNT(recorded_unit_cost) AS complete,SUM(quantity*recorded_unit_cost) AS product_cost FROM dukkan_invoice_lines WHERE invoice_id=i.id) c ON TRUE WHERE i.store_id=$1 AND i.kind='sale' AND i.status='posted' AND i.shipping_cost_payer='company' ORDER BY i.issued_at DESC,i.id DESC",[store(req)]);
     res.setHeader("Cache-Control","private, no-store");
     res.json(rows.rows);
   }));
@@ -2436,9 +2437,9 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       const doc=inserted.rows[0];
       const sign=(p.kind==="purchase" || p.kind==="sale_return")?1:-1;
       for(const l of lines){
-        const updated=await c.query("UPDATE dukkan_products SET stock=stock+$3 WHERE store_id=$1 AND id=$2 AND deleted_at IS NULL AND archived_at IS NULL AND ($4::boolean OR $3::numeric>=0 OR stock+$3>=0) RETURNING id",[sid,l.productId,sign*l.quantity,p.kind==="sale"]);
+        const updated=await c.query("UPDATE dukkan_products SET stock=stock+$3 WHERE store_id=$1 AND id=$2 AND deleted_at IS NULL AND archived_at IS NULL AND ($4::boolean OR $3::numeric>=0 OR stock+$3>=0) RETURNING id,purchase_price",[sid,l.productId,sign*l.quantity,p.kind==="sale"]);
         if(!updated.rowCount) throw Object.assign(new Error(p.kind==="sale"?"Ürün bu mağazada bulunamadı veya aktif değil: "+l.productId:"Ürün aktif değil veya alış iadesi için stok yetersiz: "+l.productId),{status:409});
-        await c.query("INSERT INTO dukkan_invoice_lines(invoice_id,product_id,quantity,unit_price,tax_rate,line_total) VALUES($1,$2,$3,$4,$5,$6)",[doc.id,l.productId,l.quantity,money(l.unitPrice),l.taxRate,l.total]);
+        await c.query("INSERT INTO dukkan_invoice_lines(invoice_id,product_id,quantity,unit_price,tax_rate,line_total,recorded_unit_cost) VALUES($1,$2,$3,$4,$5,$6,$7)",[doc.id,l.productId,l.quantity,money(l.unitPrice),l.taxRate,l.total,p.kind==="sale"&&!imported&&Number(updated.rows[0]?.purchase_price)>0?updated.rows[0].purchase_price:null]);
         await c.query("INSERT INTO dukkan_stock_movements(store_id,product_id,delta,reason,invoice_id,created_by) VALUES($1,$2,$3,$4,$5,$6)",[sid,l.productId,sign*l.quantity,p.kind,doc.id,user(res)]);
       }
       const debit=p.kind==="sale" || p.kind==="purchase_return" ? grandTotal : 0;
