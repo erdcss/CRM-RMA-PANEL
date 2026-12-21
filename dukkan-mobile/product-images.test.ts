@@ -1,3 +1,4 @@
+import {readFileSync} from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {productImageSource} from "./product-images";
@@ -40,4 +41,9 @@ test("missing or unsafe store identity cannot expose a private thumbnail",()=>{
   assert.equal(productImageSource({id:"42",image_count:1},"not-a-store",token),null);
   assert.equal(productImageSource({id:"42",image_count:1},"0",token),null);
   assert.equal(productImageSource({id:"42",image_count:1},"7.5",token),null);
+});
+
+// Expo's isolated app root cannot resolve source above dukkan-mobile. Keep a byte-identical mirror.
+test("mobile freight validation and note formatting stay identical to shared implementation",()=>{
+ assert.equal(readFileSync(new URL("./shipping-cost.ts",import.meta.url),"utf8"),readFileSync(new URL("../shared/dukkan-shipping-cost.ts",import.meta.url),"utf8"));
 });

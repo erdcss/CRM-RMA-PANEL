@@ -1,4 +1,4 @@
-import {shippingCostNote} from "../shared/dukkan-shipping-cost";
+import {shippingCostNote} from "./shipping-cost";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import {b2bPrintLogoDataUri,type SalesDocument} from "./remote-db";

@@ -1,4 +1,4 @@
-import {shippingCostNote} from "../shared/dukkan-shipping-cost";
+import {shippingCostNote} from "./shipping-cost";
 import type {SalesDocument} from "./remote-db";
 const e=(v:unknown)=>String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 const n=(v:unknown)=>Number(v??0).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2});

@@ -1,4 +1,4 @@
-import {isShippingCostType,shippingCostNote} from "../shared/dukkan-shipping-cost";
+import {isShippingCostType,shippingCostNote} from "./shipping-cost";
 import React,{useCallback,useEffect,useState} from "react";
 import * as SecureStore from "expo-secure-store";
 import {pickAiDocument} from "./ai-document";

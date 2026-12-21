@@ -1,4 +1,4 @@
-import {shippingCostFormPayload,isShippingCostType} from "../shared/dukkan-shipping-cost";
+import {shippingCostFormPayload,isShippingCostType} from "./shipping-cost";
 import * as Crypto from "expo-crypto";
 import type {Collection,Form,RecordRow} from "./local-db";
 
