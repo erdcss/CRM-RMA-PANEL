@@ -24,6 +24,14 @@ const orders: AdminOrder[] = [
     shipping_address:{city:"Ankara",district:"Çankaya",addressLine:"Örnek adres"},
     items:[{id:"demo-102",name:"Örnek Çelik Cezve",sku:"DEMO-102",quantity:1,unitsPerBox:2,totalUnits:2,unitPrice:590,total:1180}],
   },
+  {
+    id:"900003",order_number:"DEMO-2026-003",customer_name:"Örnek Bayi C",
+    customer_email:"bayi-c@example.com",created_at:"2026-10-15T11:00:00.000Z",
+    status:"awaiting_bank_confirmation",payment_method:"bank_transfer",payment_status:"customer_reported_paid",
+    shipping_method:"cargo",total_amount:1020,item_count:12,
+    billing_details:{companyName:"Örnek Bayi C"},
+    items:[{id:"demo-103",name:"Örnek Ürün",sku:"DEMO-103",quantity:2,unitsPerBox:6,totalUnits:12,unitPrice:85,total:1020}],
+  },
 ];
 
 const products: B2BProduct[] = [
@@ -52,7 +60,7 @@ const dashboard:DashboardOverview = {
   sessionUsers:3,liveUsers:1,conversionRate:0,orderCount:0,
   approvedTodayOrderCount:0,
   activeReturns:0,openSupport:1,lowStock:1,todayRevenue:0,
-  recentOrders:orders,recentApprovedOrders:orders,recentReturns:[],
+  recentOrders:orders.filter(o=>o.status==='approved'),recentApprovedOrders:orders.filter(o=>o.status==='approved'),recentReturns:[],
 };
 
 const support: SupportItem[] = [

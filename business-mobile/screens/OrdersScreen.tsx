@@ -10,31 +10,32 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { apiRead, peekBusinessRead } from "../lib/api";
+import { apiRead, peekBusinessRead, BUSINESS_ORDERS_PATH } from "../lib/api";
 import type { AdminOrder } from "../types";
-import { C, money, shortDate, statusMeta, isApprovedBusinessOrder } from "../ui/theme";
-import { Badge, EmptyState, MiniStat, PageHeader } from "./common";
+import { C, money, shortDate, statusMeta } from "../ui/theme";
+import { Badge, EmptyState, PageHeader } from "./common";
+import { classifyBusinessOrder, type BusinessOrderFilter } from "../lib/business-order-filter";
 import { orderImageUri } from "../lib/order-image";
 import { normalizeOrderLine, sumKnown, paymentLabel, deliveryLabel, orderNumberValue } from "../lib/order-detail-data";
 
 export function OrdersScreen({
-  onOpenOrder,
+  onOpenOrder, filter, onFilterChange,
 }: {
   onOpenOrder: (id: string) => void;
+  filter: BusinessOrderFilter;
+  onFilterChange: (filter: BusinessOrderFilter) => void;
 }) {
-  const [orders, setOrders] = useState<AdminOrder[]>(() => (peekBusinessRead<AdminOrder[]>("/api/admin/orders") ?? []).filter(item => isApprovedBusinessOrder(item.status)));
+  const [orders, setOrders] = useState<AdminOrder[]>(() => (peekBusinessRead<AdminOrder[]>(BUSINESS_ORDERS_PATH) ?? []));
   const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(() => peekBusinessRead<AdminOrder[]>("/api/admin/orders") === undefined);
+  const [loading, setLoading] = useState(() => peekBusinessRead<AdminOrder[]>(BUSINESS_ORDERS_PATH) === undefined);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
   const load = useCallback(async (force = false) => {
     setError("");
     try {
-      const result = await apiRead<AdminOrder[]>("/api/admin/orders", force);
-      // Only confirmed/approved orders belong on this screen. Never display
-      // pending EFT, unpaid, cancelled or stock-review orders as approved.
-      setOrders(Array.isArray(result) ? result.filter((item) => isApprovedBusinessOrder(item.status)) : []);
+      const result = await apiRead<AdminOrder[]>(BUSINESS_ORDERS_PATH, force);
+      setOrders(Array.isArray(result) ? result : []);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Siparişler alınamadı");
     } finally {
@@ -47,9 +48,11 @@ export function OrdersScreen({
     void load();
   }, [load]);
 
+  const counts = useMemo(() => orders.reduce((acc,order)=>{const group=classifyBusinessOrder(order);if(group)acc[group]++;return acc;},{approved:0,bank_pending:0}),[orders]);
   const filtered = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase("tr-TR");
     return orders.filter((order) => {
+      if (classifyBusinessOrder(order)!==filter) return false;
       if (!needle) return true;
       const billing = order.billing_details || {};
       const shipping = order.shipping_address || {};
@@ -66,7 +69,7 @@ export function OrdersScreen({
         .toLocaleLowerCase("tr-TR");
       return haystack.includes(needle);
     });
-  }, [orders, query]);
+  }, [orders, query, filter]);
 
   return (
     <FlatList
@@ -92,7 +95,7 @@ export function OrdersScreen({
       ListHeaderComponent={<>
       <PageHeader
         title="Siparişler"
-        subtitle="Yalnızca onaylanan siparişler listelenir."
+        subtitle="Siparişleri durumuna göre görüntüleyin."
       />
 
       <View style={s.searchRow}>
@@ -108,8 +111,17 @@ export function OrdersScreen({
         </View>
       </View>
 
-      <View style={s.stats}>
-        <MiniStat icon="✓" title="Onaylanan Siparişler" value={orders.length} accent={C.green} />
+      <View style={s.stats} accessibilityRole="tablist">
+        {([{key:"approved",label:"Onaylanan",color:C.green},{key:"bank_pending",label:"Banka Onayı Bekleyen",color:C.orange}] as const).map(option=>{
+          const selected=filter===option.key;
+          return <TouchableOpacity key={option.key} accessibilityRole="tab" accessibilityState={{selected}}
+            accessibilityLabel={option.label+" ("+counts[option.key]+")"} activeOpacity={0.8}
+            onPress={()=>{onFilterChange(option.key);void load(true);}}
+            style={[s.filterButton,selected&&{borderColor:option.color,backgroundColor:option.key==="approved"?C.greenSoft:C.orangeSoft}]}>
+            <Text style={[s.filterLabel,selected&&{color:option.color}]}>{option.label}</Text>
+            <Text style={[s.filterCount,{color:option.color}]}>{counts[option.key]}</Text>
+          </TouchableOpacity>;
+        })}
       </View>
 
       {error ? <Text style={s.error}>{error}</Text> : null}
@@ -118,10 +130,10 @@ export function OrdersScreen({
       ListEmptyComponent={loading ? (
         <ActivityIndicator color={C.blue} size="large" style={s.loader} />
       ) : !error ? (
-        <EmptyState title="Onaylanan sipariş bulunamadı" text={query.trim() ? "Aramanıza uygun onaylanan sipariş yok." : "Henüz onaylanmış bir sipariş bulunmuyor."} />
+        <EmptyState title={filter==="bank_pending"?"Banka onayı bekleyen sipariş yok":"Onaylanan sipariş bulunamadı"} text={query.trim()?"Aramanıza uygun sipariş bulunamadı.":filter==="bank_pending"?"Ödeme bildirimini yapan ve banka kontrolü bekleyen siparişler burada görünür.":"Henüz onaylanmış bir sipariş bulunmuyor."} />
       ) : null}
       renderItem={({item: order}) => {
-            const meta = statusMeta(order.status);
+            const meta = classifyBusinessOrder(order)==="bank_pending"?{label:"Banka onayı bekliyor",fg:C.orange,bg:C.orangeSoft}:statusMeta(order.status);
             const billing = order.billing_details || {};
             const shipping = order.shipping_address || {};
             const customer =
@@ -149,7 +161,7 @@ export function OrdersScreen({
                     <Text style={s.orderNo}>{order.order_number || `#${order.id}`}</Text>
                     <Text style={s.orderDate}>{shortDate(order.created_at)}</Text>
                   </View>
-                  <Badge label={meta.label} fg={meta.fg} bg={meta.bg} />
+                  <View style={{maxWidth:"37%",flexShrink:1}}><Badge label={meta.label} fg={meta.fg} bg={meta.bg} /></View>
                 </View>
 
                 <View style={s.cardBody}>
@@ -202,7 +214,10 @@ const s = StyleSheet.create({
   },
   searchIcon: { color: C.text2, fontSize: 24, marginRight: 10 },
   searchInput: { flex: 1, color: C.text, fontSize: 14, fontWeight: "400" },
-  stats: { flexDirection: "row", gap: 10, marginBottom: 18 },
+  stats: { flexDirection: "row", gap: 8, marginBottom: 12 },
+  filterButton:{flex:1,minWidth:0,minHeight:52,borderWidth:1,borderColor:C.line,backgroundColor:C.panel,borderRadius:13,padding:9,flexDirection:"row",alignItems:"center",gap:7},
+  filterLabel:{flex:1,minWidth:0,color:C.text2,fontSize:12,fontWeight:"700"},
+  filterCount:{fontSize:17,fontWeight:"800"},
   error: { color: C.red, marginBottom: 14 },
   loader: { marginTop: 30 },
   list: { gap: 10 },
@@ -214,7 +229,7 @@ const s = StyleSheet.create({
     padding: 10,
   },
   cardTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
-  cardTitleBlock: { flex: 1, paddingRight: 10 },
+  cardTitleBlock: { flex: 1, minWidth:0, paddingRight: 6 },
   orderNo: { color: C.text, fontSize: 16, fontWeight: "600", letterSpacing: -0.3 },
   orderDate: { color: C.muted, fontSize: 11, marginTop: 5 },
   cardBody: { flexDirection: "row", alignItems: "center", marginTop: 10 },

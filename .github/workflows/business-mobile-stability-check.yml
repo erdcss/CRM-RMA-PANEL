@@ -29,7 +29,7 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Session-scoped read cache tests
         working-directory: business-mobile
-        run: node --experimental-strip-types --test scripts/read-cache.test.mjs lib/order-image.test.mjs lib/order-detail-data.test.mjs
+        run: node --experimental-strip-types --test scripts/read-cache.test.mjs lib/order-image.test.mjs lib/order-detail-data.test.mjs lib/business-order-filter.test.mjs
       - name: Typecheck
         working-directory: business-mobile
         run: npx tsc --noEmit --project tsconfig.json

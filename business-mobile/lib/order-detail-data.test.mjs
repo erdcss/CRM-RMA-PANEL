@@ -32,3 +32,9 @@ test("shipping and payment labels do not invent unknown methods", () => {
   assert.equal(paymentLabel("unknown"), "Belirtilmedi");
   assert.equal(paymentStatusLabel("customer_reported_paid"), "Havale kontrolü bekleniyor");
 });
+
+test("explicit package data is recovered only from exactly divisible recorded quantities",()=>{
+  assert.deepEqual(normalizeOrderLine({boxes:2,totalUnits:12,unitPrice:85}),{boxes:2,unitsPerBox:6,totalUnits:12,price:85,total:1020});
+  assert.equal(normalizeOrderLine({unitsPerBox:6,totalUnits:12}).boxes,2);
+  assert.equal(normalizeOrderLine({boxes:3,totalUnits:10}).unitsPerBox,null);
+});

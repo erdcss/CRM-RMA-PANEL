@@ -27,6 +27,7 @@ import { BusinessCustomerCenterScreen } from "./screens/BusinessCustomerCenterSc
 import { MoreScreen } from "./screens/MoreScreen";
 import { OrderDetailScreen } from "./screens/OrderDetailScreen";
 import { SupplierOrderDetailScreen } from "./screens/SupplierOrderDetailScreen";
+import type { BusinessOrderFilter } from "./lib/business-order-filter";
 import { OrdersScreen } from "./screens/OrdersScreen";
 import { ProductAddScreen } from "./screens/ProductAddScreen";
 import { AiProductStudioScreen } from "./screens/AiProductStudioScreen";
@@ -56,6 +57,7 @@ function applicationPushScreen(type: string, data: Record<string, unknown>): Scr
 export default function App() {
   const branding = useMobileBranding();
   const [screen, setScreen] = useState<Screen>({ name: "login" });
+  const [orderFilter,setOrderFilter]=useState<BusinessOrderFilter>("approved");
   const [user, setUser] = useState<BusinessAuthUser | null>(null);
   const [showSplash, setShowSplash] = useState(true);
   const [sessionReady, setSessionReady] = useState(false);
@@ -225,6 +227,7 @@ export default function App() {
         ) : screen.name === "orders" ? (
           <AdminShell reviewer={user?.role === "business_reviewer"} active="orders" onTab={openTab}>
             <OrdersScreen
+              filter={orderFilter} onFilterChange={setOrderFilter}
               onOpenOrder={(id) => setScreen({ name: "orderDetail", id })}
             />
           </AdminShell>
