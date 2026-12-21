@@ -1,6 +1,8 @@
-request=business-widget-testflight-20261222-01
+request=business-widget-testflight-20261222-02
 source=pending-applications-widget-and-order-catalog-updates
 workflow=caliskan-business-ios-testflight
 bundle=com.caliskangroup.business
 requestedSource=a2cb69bd3f1a49dd750d49e726f5edb802946439
 requireNiimbot=true
+
+appleAppGroupAssigned=true
