@@ -375,14 +375,19 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     linking=true;
     try{
       await ensureAttempts();
-      const attempt=(await pool.query(`SELECT uuid::text,${reviewSql()} AS legacy FROM edm_b2b_send_attempts WHERE order_id=$1`,[id])).rows[0];
-      if(attempt&&attempt.uuid.toLowerCase()!==uuid.toLowerCase())return res.status(409).json({error:"Bu sipariş için kayıtlı gönderim ETTN kullanın."});
+      const attempt=(await pool.query(`SELECT uuid::text,state,invoice_number,${reviewSql()} AS legacy FROM edm_b2b_send_attempts WHERE order_id=$1`,[id])).rows[0];
+      // A document issued by hand in the EDM portal has its own ETTN. It may replace
+      // an uncertain attempt only when that attempt's ETTN is confirmed absent at EDM.
+      const replaceAttempt=req.body?.replaceAttempt===true&&!!attempt&&attempt.uuid.toLowerCase()!==uuid.toLowerCase();
+      if(attempt&&attempt.uuid.toLowerCase()!==uuid.toLowerCase()&&!replaceAttempt)return res.status(409).json({error:"Bu sipariş için kayıtlı gönderim ETTN kullanın. EDM portalından elle kesilen belgeyi bağlamak için portal belgesi seçeneğini işaretleyin."});
+      if(replaceAttempt&&(attempt.state!=="unknown"||attempt.invoice_number))return res.status(409).json({error:"Kayıtlı gönderim denemesi belirsiz durumda değil; portal belgesi bağlanmadı."});
       const row=(await pool.query("SELECT o.id::text,o.order_number,o.status,o.payment_status,o.total_amount,d.id AS draft_id,d.payload,d.total_minor "+sourceSql+draftJoin+" WHERE o.id::text=$1 AND d.id IS NOT NULL AND "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+")",[id])).rows[0];
       if(!row)return res.status(409).json({error:"Ödenmiş ve taslağı olan, başka faturası bulunmayan sipariş gerekli."});
       if((await pool.query("SELECT 1 FROM edm_b2b_official_links WHERE order_id=$1 OR uuid=$2::uuid",[id,uuid])).rowCount)return res.status(409).json({error:"Sipariş veya ETTN zaten bir resmi belgeye bağlanmış."});
       const expected={orderNumber:row.order_number,taxId:row.payload?.recipient?.taxId,profile:row.payload?.profile,totalMinor:Number(row.total_minor)};
       if(minor(row.total_amount)!==expected.totalMinor)return res.status(409).json({error:"Sipariş tutarı taslakla eşleşmiyor."});
       const direction=expected.profile==="EARSIVFATURA"?"OUT-EARCHIVE":"OUT-EINVOICE";
+      if(replaceAttempt&&!await missingAtEdm(attempt.uuid,expected.profile))return res.status(409).json({error:"Belirsiz denemenin ETTN'si EDM'de bulundu veya durumu kesinleşmedi. Mükerrer fatura riskine karşı portal belgesi bağlanmadı; EDM portalını kontrol edin."});
       let statusMessage="",statusNumber="",statusMissing=false;
       if(attempt){
         try{
@@ -414,10 +419,16 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
         await db.query("BEGIN");
         const current=(await db.query("SELECT o.id::text,o.order_number,o.total_amount,d.id AS draft_id,d.payload,d.total_minor "+sourceSql+draftJoin+" WHERE o.id::text=$1 AND "+nonFailed+" AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+") FOR UPDATE OF o",[id])).rows[0];
         if(!current||current.draft_id!==row.draft_id||current.order_number!==expected.orderNumber||minor(current.total_amount)!==expected.totalMinor||Number(current.total_minor)!==expected.totalMinor||current.payload?.recipient?.taxId!==expected.taxId||current.payload?.profile!==expected.profile){await db.query("ROLLBACK");return res.status(409).json({error:"Sipariş veya taslak işlem sırasında değişti."});}
-        const pendingAttempt=(await db.query("SELECT uuid::text FROM edm_b2b_send_attempts WHERE order_id=$1",[id])).rows[0];
-        if(pendingAttempt&&pendingAttempt.uuid.toLowerCase()!==uuid.toLowerCase()){await db.query("ROLLBACK");return res.status(409).json({error:"Kayıtlı gönderim ETTN değişti; belge bağlanmadı."});}
+        const pendingAttempt=(await db.query("SELECT uuid::text,state FROM edm_b2b_send_attempts WHERE order_id=$1 FOR UPDATE",[id])).rows[0];
+        const expectedAttempt=replaceAttempt?attempt.uuid:uuid;
+        if(pendingAttempt&&(pendingAttempt.uuid.toLowerCase()!==expectedAttempt.toLowerCase()||(replaceAttempt&&pendingAttempt.state!=="unknown"))){await db.query("ROLLBACK");return res.status(409).json({error:"Kayıtlı gönderim ETTN değişti; belge bağlanmadı."});}
         const inserted=await db.query("INSERT INTO edm_b2b_official_links(order_id,draft_id,uuid,invoice_number,archive,pdf) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING order_id",[id,row.draft_id,uuid,xml.number,documentArchived,pdf.bytes]);
         if(!inserted.rowCount){await db.query("ROLLBACK");return res.status(409).json({error:"Belge zaten bağlanmış."});}
+        if(replaceAttempt){
+          // Close the uncertain attempt so no resend can ever be offered for this order.
+          const closed=await db.query("UPDATE edm_b2b_send_attempts SET state='superseded',provider_status=$3 WHERE order_id=$1 AND uuid=$2 AND state='unknown' AND invoice_number IS NULL",[id,attempt.uuid,"EDM portalından kesilen "+xml.number+" numaralı belge bağlandı; bu deneme kapatıldı."]);
+          if(closed.rowCount!==1){await db.query("ROLLBACK");return res.status(409).json({error:"Belirsiz deneme kapatılamadı; belge bağlanmadı."});}
+        }
         await db.query("COMMIT");
         return res.json({linked:true,number:xml.number,uuid:xml.uuid});
       }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
