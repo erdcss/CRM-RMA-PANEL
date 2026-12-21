@@ -108,6 +108,8 @@ export type B2BProduct = {
   min_order_qty?: number | null;
   image_data?: string | null;
   images?: string[] | string;
+  image_deferred?: boolean;
+  image_version?: string | null;
   description?: string | null;
   collection_name?: string | null;
   tags?: string[] | null;

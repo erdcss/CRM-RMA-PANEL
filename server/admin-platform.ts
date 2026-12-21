@@ -4,6 +4,7 @@ import type { PoolClient } from "pg";
 import { supplierOrderView } from "./supplier-privacy";
 import { generateAdminOrderA5Pdf } from "./admin-order-a5-pdf";
 import { pool } from "./db";
+import { BUSINESS_PRODUCT_CATALOG_SQL, selectBusinessProductImage } from "./business-product-catalog";
 import {ensurePrivateProductSchema,parseAssignedCustomerId,approvedCustomerExists} from "./b2b-private-products";
 import { ensureB2BCustomerUsageSchema } from "./b2b-customer-insights";
 import { APPROVED_B2B_ORDER_SQL, BANK_APPROVAL_PENDING_SQL } from "./b2b-approved-order-filter";
@@ -1691,6 +1692,11 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
     }
 
     try {
+      if (req.query.view === "business-list" && req.query.images === "deferred") {
+        res.setHeader("Cache-Control", "private, no-store");
+        const result = await pool.query(BUSINESS_PRODUCT_CATALOG_SQL);
+        return res.json(result.rows);
+      }
       if (req.query.view === "business-list") {
         // Mobile cards only need the searchable identity, price/stock and one
         // image. Keep the original full response for web/legacy consumers.
@@ -1743,6 +1749,24 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
     } catch (error) {
       console.error("Admin B2B products load failed:", error);
       res.status(500).json({ error: "Ürünler alınamadı" });
+    }
+  });
+
+  app.get("/api/admin/b2b-products/:id/card-image", requireAdmin, async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    if (!pool) return res.status(503).json({ error: "Veritabanı bağlantısı yok" });
+    const id = String(req.params.id);
+    if (!id || id.length > 140) return res.status(400).json({ error: "Geçersiz ürün" });
+    try {
+      await ensureB2BProductSchema();
+      // Parameter type inferred from indexed integer, UUID or text ID column.
+      const result = await pool.query("SELECT image_data, images FROM b2b_products WHERE id = $1 LIMIT 1", [id]);
+      const product = result.rows[0];
+      if (!product) return res.status(404).json({ error: "Ürün bulunamadı" });
+      return res.json({ image: selectBusinessProductImage(product.images, product.image_data) });
+    } catch (error) {
+      console.error("Business product card image failed:", error);
+      return res.status(500).json({ error: "Ürün görseli alınamadı" });
     }
   });
 

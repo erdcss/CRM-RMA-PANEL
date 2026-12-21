@@ -45,17 +45,33 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 
 // Only explicitly opted-in list/dashboard reads are shared. Details, messages,
 // financial operations and other sensitive requests keep the existing live API.
-export const BUSINESS_PRODUCTS_PATH = "/api/admin/b2b-products?view=business-list";
+export const BUSINESS_PRODUCTS_PATH = "/api/admin/b2b-products?view=business-list&images=deferred";
 export const BUSINESS_ORDERS_PATH = "/api/admin/orders?view=business-list";
 const cachedReads = new Set([
   BUSINESS_PRODUCTS_PATH, BUSINESS_ORDERS_PATH, "/api/admin/dashboard-overview", "/api/admin/orders",
   "/api/admin/b2b-applications",
 ]);
+// Only catalog metadata can stay visible while a newer request is in flight.
+// Stock/prices are refreshed by apiRead using the usual 10-second freshness.
+export function productCardImageOrigin() { return API; }
 export function peekBusinessRead<T>(path: string): T | undefined {
-  return cachedReads.has(path) ? businessReadCache.peek<T>(getBusinessToken(), path) : undefined;
+  return cachedReads.has(path) ? businessReadCache.peek<T>(getBusinessToken(), path, path === BUSINESS_PRODUCTS_PATH ? 5 * 60 * 1000 : undefined) : undefined;
 }
 export function apiRead<T>(path: string, force = false): Promise<T> {
   if (!cachedReads.has(path)) return apiFetch<T>(path);
-  return businessReadCache.read<T>(getBusinessToken(), path, () => apiFetch<T>(path), force);
+  return businessReadCache.read<T>(getBusinessToken(), path, async () => {
+    if (path !== BUSINESS_PRODUCTS_PATH) return apiFetch<T>(path);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      const result = await apiFetch<T>(path, {signal: controller.signal});
+      if (controller.signal.aborted) throw new Error("Ürün yükleme zaman aşımına uğradı. Tekrar deneyin.");
+      if (!Array.isArray(result)) throw new Error("Ürün listesi alınamadı. Tekrar deneyin.");
+      return result;
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error("Ürün yükleme zaman aşımına uğradı. Tekrar deneyin.");
+      throw error;
+    } finally { clearTimeout(timer); }
+  }, force);
 }
 

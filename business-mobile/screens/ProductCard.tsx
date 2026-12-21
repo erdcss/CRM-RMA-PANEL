@@ -3,6 +3,8 @@ import { Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { B2BProduct } from "../types";
 import { C, money } from "../ui/theme";
+import { apiFetch, productCardImageOrigin } from "../lib/api";
+import { orderImageUri } from "../lib/order-image";
 
 export function isLowStock(product: B2BProduct): boolean {
   const stock = Number(product.stock ?? 0);
@@ -23,37 +25,64 @@ export function productImage(product: B2BProduct): string | null {
   const candidate = first || product.image_data;
   if (typeof candidate !== "string") return null;
   const url = candidate.trim();
-  return /^(https?:\/\/|data:image\/)/i.test(url) ? url : null;
+  return orderImageUri(url, productCardImageOrigin());
+}
+
+// The image component never blocks the product card or requests images for
+// rows outside the visible viewport. Cancel requests when rows leave it.
+function ProductCardImage({product, visible}: {product: B2BProduct; visible: boolean}) {
+  const [remote, setRemote] = useState<string | null | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+  const id = String(product.id);
+  const direct = product.image_deferred ? null : productImage(product);
+  const uri = product.image_deferred ? remote : direct;
+  useEffect(() => {
+    if (!visible || !product.image_deferred || remote !== undefined) return;
+    const controller = new AbortController();
+    let active = true;
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    void apiFetch<{image: unknown}>("/api/admin/b2b-products/" + encodeURIComponent(id) + "/card-image", {signal: controller.signal})
+      .then(result => {
+        if (active && !controller.signal.aborted) setRemote(orderImageUri(result?.image, productCardImageOrigin()));
+      })
+      .catch(() => { /* Keep the product usable and retry on next visibility. */ })
+      .finally(() => clearTimeout(timeout));
+    return () => { active = false; clearTimeout(timeout); controller.abort(); };
+  }, [visible, product.image_deferred, id, remote]);
+  useEffect(() => setFailed(false), [uri, visible]);
+
+  return (
+    <View style={s.imageBox}>
+      {visible && uri && !failed ? (
+        <Image source={{uri}} style={s.image} resizeMode="contain" resizeMethod="resize" onError={() => setFailed(true)} />
+      ) : (
+        <Ionicons name="cube-outline" size={32} color={C.muted} />
+      )}
+    </View>
+  );
 }
 
 export const ProductCard = memo(function ProductCard({
   product,
-  onPress,
+  onEdit,
+  imageVisible,
 }: {
   product: B2BProduct;
-  onPress: () => void;
+  onEdit: (id: string) => void;
+  imageVisible: boolean;
 }) {
-  const uri = productImage(product);
-  const [imageFailed, setImageFailed] = useState(false);
-  useEffect(() => setImageFailed(false), [uri]);
   const low = isLowStock(product);
   const stock = Number(product.stock ?? 0);
   return (
     <TouchableOpacity
       style={s.card}
-      onPress={onPress}
+      onPress={() => onEdit(String(product.id))}
       activeOpacity={0.76}
       accessibilityRole="button"
       accessibilityLabel={(product.name || "Ürün") + ", düzenle"}
       accessibilityHint="Ürün bilgilerini ve görsellerini düzenleme ekranında açar"
     >
-      <View style={s.imageBox}>
-        {uri && !imageFailed ? (
-          <Image source={{ uri }} style={s.image} resizeMode="contain" onError={() => setImageFailed(true)} />
-        ) : (
-          <Ionicons name="cube-outline" size={32} color={C.muted} />
-        )}
-      </View>
+      <ProductCardImage key={String(product.id) + ":" + String(product.image_version ?? "")} product={product} visible={imageVisible} />
       <View style={s.main}>
         <Text numberOfLines={2} style={s.name}>{product.name || "İsimsiz ürün"}</Text>
         <Text numberOfLines={1} style={s.meta}>

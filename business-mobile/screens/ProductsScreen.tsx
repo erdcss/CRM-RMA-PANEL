@@ -12,11 +12,13 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { apiRead, peekBusinessRead, BUSINESS_PRODUCTS_PATH } from "../lib/api";
 import type { B2BProduct } from "../types";
+import { useVisibleProducts } from "../lib/use-visible-products";
 import { C } from "../ui/theme";
 import { isLowStock, ProductCard } from "./ProductCard";
 import { EmptyState, MiniStat, PageHeader } from "./common";
 
 export function ProductsScreen({ onAdd, onAiAdd, onEdit }: { onAdd: () => void; onAiAdd?: () => void; onEdit: (id: string) => void }) {
+  const {visibleIds, onViewableItemsChanged, viewabilityConfig} = useVisibleProducts();
   const [products, setProducts] = useState<B2BProduct[]>(() => peekBusinessRead<B2BProduct[]>(BUSINESS_PRODUCTS_PATH) ?? []);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "low">("all");
@@ -68,12 +70,15 @@ export function ProductsScreen({ onAdd, onAiAdd, onEdit }: { onAdd: () => void; 
     <FlatList
       data={loading ? [] : filtered}
       keyExtractor={(product) => String(product.id)}
-      initialNumToRender={8}
-      maxToRenderPerBatch={8}
-      windowSize={7}
+      initialNumToRender={6}
+      maxToRenderPerBatch={6}
+      windowSize={5}
+      onViewableItemsChanged={onViewableItemsChanged}
+      viewabilityConfig={viewabilityConfig}
+      extraData={visibleIds}
       keyboardShouldPersistTaps="handled"
       ItemSeparatorComponent={() => <View style={{height: 10}} />}
-      renderItem={({item}) => <ProductCard product={item} onPress={() => onEdit(String(item.id))} />}
+      renderItem={({item}) => <ProductCard product={item} onEdit={onEdit} imageVisible={visibleIds.has(String(item.id))} />}
       style={s.page}
       contentContainerStyle={s.content}
       refreshControl={
