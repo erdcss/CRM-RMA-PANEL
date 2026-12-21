@@ -41,7 +41,7 @@ export function buildB2BInvoiceUbl(input:{uuid:string;date:string;time:string;or
    sumNet+=l.netMinor;sumTax+=l.taxMinor;sumBefore+=l.originalNetMinor;sumDiscount+=l.discountNetMinor;
    const group=taxGroups.get(l.vat)||{net:0,tax:0};group.net+=l.netMinor;group.tax+=l.taxMinor;taxGroups.set(l.vat,group);
    const allowance=l.discountNetMinor?agg("AllowanceCharge",tag("ChargeIndicator","false")+tag("AllowanceChargeReason","Havale/EFT iskontosu")+amount("Amount",l.discountNetMinor)+amount("BaseAmount",l.originalNetMinor)):"";
-   return agg("InvoiceLine",tag("ID",String(i+1))+'<cbc:InvoicedQuantity unitCode="BX">'+l.quantity+"</cbc:InvoicedQuantity>"+amount("LineExtensionAmount",l.netMinor)+allowance+agg("TaxTotal",amount("TaxAmount",l.taxMinor)+taxSubtotal(l.netMinor,l.taxMinor,l.vat))+agg("Item",tag("Name",l.name))+agg("Price",'<cbc:PriceAmount currencyID="TRY">'+l.unitPrice+"</cbc:PriceAmount>"));
+   return agg("InvoiceLine",tag("ID",String(i+1))+'<cbc:InvoicedQuantity unitCode="C62">'+l.quantity+"</cbc:InvoicedQuantity>"+amount("LineExtensionAmount",l.netMinor)+allowance+agg("TaxTotal",amount("TaxAmount",l.taxMinor)+taxSubtotal(l.netMinor,l.taxMinor,l.vat))+agg("Item",tag("Name",l.name))+agg("Price",'<cbc:PriceAmount currencyID="TRY">'+l.unitPrice+"</cbc:PriceAmount>"));
  }).join("");
  if(sumNet!==totals.netMinor||sumTax!==totals.taxMinor||sumBefore!==totals.netBeforeMinor||sumDiscount!==totals.discountNetMinor)throw Error("Satır ve belge toplamları eşleşmiyor.");
  let internetHeader="",internetNote="",internetReferences="";
