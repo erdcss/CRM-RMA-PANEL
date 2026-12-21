@@ -451,7 +451,22 @@ try {
   await pool.query("UPDATE dukkan_invoices SET shipping_type='Kargo' WHERE id=$1",[savedReceipt.id]);
   const legacyPdf=await call("GET",base+"/invoices/"+savedReceipt.id+"/pdf-data");assert.equal(legacyPdf.invoice.shipping_cost_payer,null);assert.equal(legacyPdf.invoice.shipping_cost_amount,null);
   console.log("PASS: freight payer, amount validation, no cari change, idempotent expense, margin, PDF data, evidence and legacy unknown");
+  // Freight card tax fields, migration compatibility and tenant isolation.
+  const freightCards=base+"/freight-companies";
+  const oldCard=await call("POST",freightCards,{name:"Eski Ambar",address:"Mevcut adres"},201);
+  assert.equal(oldCard.tax_number,"");assert.equal(oldCard.tax_office,"");
+  await call("POST",freightCards,{name:"Geçersiz Ambar",taxNumber:"123"},400);
+  const freightCard=await call("POST",freightCards,{name:"Test Vergili Ambar",taxNumber:"0012345678",taxOffice:"Örnek Vergi Dairesi",legalName:"Örnek Lojistik A.Ş.",address:"Örnek Mahalle, İstanbul"},201);
+  assert.equal(freightCard.tax_number,"0012345678");assert.equal(freightCard.tax_office,"Örnek Vergi Dairesi");
+  const savedCard=await call("PATCH",freightCards+"/"+freightCard.id,{name:"Test Vergili Ambar",address:"Örnek Mahalle, İstanbul",phone:"123"});
+  assert.equal(savedCard.tax_number,"0012345678");assert.equal(savedCard.tax_office,"Örnek Vergi Dairesi");assert.equal(savedCard.legal_name,"Örnek Lojistik A.Ş.");
+  const listCards=await call("GET",freightCards);assert.ok(listCards.some((r:any)=>r.id===freightCard.id&&r.tax_number==="0012345678"));
+  const changedTax=await call("PATCH",freightCards+"/"+freightCard.id,{name:"Test Vergili Ambar",taxNumber:"1234567890"});
+  assert.equal(changedTax.tax_number,"1234567890");assert.equal(changedTax.tax_office,"");assert.equal(changedTax.legal_name,"");
+  console.log("PASS: freight VKN, tax office, legal title, legacy client preservation");
   activeUser=outsider;
+  await call("GET",freightCards,undefined,403);
+  await call("PATCH",freightCards+"/"+freightCard.id,{name:"Yetkisiz"},403);
   await call("GET",expensePath,undefined,403);
   await call("POST",evidencePath,evidence,403);
   await call("GET",evidencePath+"/"+document.id,undefined,403);
