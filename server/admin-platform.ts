@@ -8,8 +8,10 @@ import type { PoolClient } from "pg";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { supplierOrderView } from "./supplier-privacy";
-import { generateSupplierOrderPdf } from "./supplier-order-pdf";
+import { generateAdminOrderA5Pdf } from "./admin-order-a5-pdf";
 import { pool } from "./db";
+import { BUSINESS_PRODUCT_CATALOG_SQL, selectBusinessProductImage } from "./business-product-catalog";
+import { PENDING_APPLICATION_COUNT_SQL } from "./business-pending-applications";
 import {ensurePrivateProductSchema,parseAssignedCustomerId,approvedCustomerExists} from "./b2b-private-products";
 import { ensureB2BCustomerUsageSchema } from "./b2b-customer-insights";
 import { APPROVED_B2B_ORDER_SQL, ADMIN_PAID_B2B_ORDER_SQL, ADMIN_BANK_REVIEW_B2B_ORDER_SQL, ADMIN_MANAGEABLE_B2B_ORDER_SQL, ISTANBUL_TODAY_B2B_ORDER_SQL, DASHBOARD_ORDER_CUSTOMER_FIELDS_SQL, DASHBOARD_ORDER_CUSTOMER_JOINS_SQL } from "./b2b-approved-order-filter";
@@ -656,8 +658,8 @@ async function hydrateAdminOrderDetail(row: any) {
   }
 
   const items = Array.isArray(row.items) ? row.items.map((item: any) => ({ ...item })) : [];
-  const ids = Array.from(
-    new Set(items.map((item: any) => String(item?.productId || "").trim()).filter(Boolean)),
+  const ids: string[] = Array.from(
+    new Set<string>(items.map((item: any) => String(item?.productId ?? item?.id ?? "").trim()).filter(Boolean)),
   );
   const productRows = ids.length
     ? await pool.query(
@@ -667,7 +669,18 @@ async function hydrateAdminOrderDetail(row: any) {
         [ids],
       )
     : { rows: [] as any[] };
-  const imageById = new Map<string, string | null>();
+  const imageById = new Map<string, string | null>(); 
+  const missingMarketplaceIds=ids.filter(id=>/^mp-[1-9]\d*$/.test(id));
+  if(missingMarketplaceIds.length){
+    // Only product media, never customer data. Older installations may not yet have marketplace tables.
+    const marketplaceImages=await pool.query(
+      `SELECT 'mp-' || p.id::text AS id, v.content->>'imageUrl' AS image
+       FROM mp_products p JOIN mp_product_versions v ON v.product_id=p.id AND v.is_live=TRUE
+       WHERE p.id::text=ANY($1::text[])`,
+      [missingMarketplaceIds.map(id=>id.slice(3))],
+    ).catch(()=>({rows:[] as any[]}));
+    for(const product of marketplaceImages.rows)if(typeof product.image==="string")imageById.set(String(product.id),product.image);
+  }
   for (const product of productRows.rows) {
     const image =
       typeof product.image_data === "string" && product.image_data.trim()
@@ -683,7 +696,7 @@ async function hydrateAdminOrderDetail(row: any) {
     image:
       typeof item?.image === "string" && item.image.trim()
         ? item.image
-        : imageById.get(String(item?.productId || "")) || null,
+        : imageById.get(String(item?.productId ?? item?.id ?? "")) || null,
   }));
 
   let billing = row.billing_details && Object.keys(row.billing_details || {}).length
@@ -1746,6 +1759,18 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
     }
   });
 
+  app.get("/api/admin/business-widget/pending-applications", requireAdmin, async (_req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    if (!pool) return res.status(503).json({error:"Veritabanı bağlantısı yok"});
+    try {
+      const result=await pool.query(PENDING_APPLICATION_COUNT_SQL);
+      return res.json({count:Number(result.rows[0].count)});
+    } catch(error) {
+      console.error("Pending Business widget count failed:",error);
+      return res.status(500).json({error:"Başvuru sayısı alınamadı"});
+    }
+  });
+
   app.get("/api/admin/b2b-products", requireAdmin, async (req, res) => {
     if (!pool) return res.json([]);
     try { await ensureB2BProductSchema(); } catch (error) {
@@ -1754,6 +1779,11 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
     }
 
     try {
+      if (req.query.view === "business-list" && req.query.images === "deferred") {
+        res.setHeader("Cache-Control", "private, no-store");
+        const result = await pool.query(BUSINESS_PRODUCT_CATALOG_SQL);
+        return res.json(result.rows);
+      }
       if (req.query.view === "business-list") {
         // Mobile cards only need the searchable identity, price/stock and one
         // image. Keep the original full response for web/legacy consumers.
@@ -1806,6 +1836,24 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
     } catch (error) {
       console.error("Admin B2B products load failed:", error);
       res.status(500).json({ error: "Ürünler alınamadı" });
+    }
+  });
+
+  app.get("/api/admin/b2b-products/:id/card-image", requireAdmin, async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    if (!pool) return res.status(503).json({ error: "Veritabanı bağlantısı yok" });
+    const id = String(req.params.id);
+    if (!id || id.length > 140) return res.status(400).json({ error: "Geçersiz ürün" });
+    try {
+      await ensureB2BProductSchema();
+      // Parameter type inferred from indexed integer, UUID or text ID column.
+      const result = await pool.query("SELECT image_data, images FROM b2b_products WHERE id = $1 LIMIT 1", [id]);
+      const product = result.rows[0];
+      if (!product) return res.status(404).json({ error: "Ürün bulunamadı" });
+      return res.json({ image: selectBusinessProductImage(product.images, product.image_data) });
+    } catch (error) {
+      console.error("Business product card image failed:", error);
+      return res.status(500).json({ error: "Ürün görseli alınamadı" });
     }
   });
 
@@ -2223,6 +2271,23 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
       : ADMIN_MANAGEABLE_B2B_ORDER_SQL;
 
     try {
+      if (req.query.view === "business-list") {
+        const result=await pool.query(`
+          SELECT id, order_number, customer_email, status, item_count, total_amount,
+                 payment_method, payment_provider, payment_status, card_last4,
+                 card_association, shipping_method, shipping_details, billing_details,
+                 shipping_address, items, cancel_requested_at, created_at, fulfillment_status, fulfillment_updated_at
+          FROM b2b_orders
+          WHERE (${ADMIN_BANK_REVIEW_B2B_ORDER_SQL})
+             OR id IN (
+               SELECT id FROM b2b_orders WHERE (${APPROVED_B2B_ORDER_SQL})
+                 AND LOWER(TRIM(COALESCE(payment_status,''))) <> 'customer_reported_paid'
+               ORDER BY created_at DESC LIMIT 250
+             )
+          ORDER BY created_at DESC
+        `);
+        return res.json(result.rows);
+      }
       const result = await pool.query(`
         SELECT id, order_number, customer_email, status, item_count, total_amount,
                payment_method, payment_provider, payment_status, card_last4,
@@ -2294,12 +2359,20 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
         customer_company:billing.companyName||null,
         delivery_address:[address.addressLine,address.district,address.city].filter(Boolean).join(", "),
         items:Array.isArray(order.items)?order.items.map((item:any)=>({
-          productId:item.productId||item.id,sku:item.sku,name:item.name||item.title,
-          boxes:item.quantity||item.qty||1,unitsPerBox:1,
-          price:item.price,total:item.total||item.totalPrice||item.price,
+          productId:item.productId??item.id,sku:item.sku,name:item.name||item.title,
+          quantity:item.quantity,qty:item.qty,boxes:item.boxes,
+          unitsPerBox:item.unitsPerBox??item.units_per_box,totalUnits:item.totalUnits??item.total_units,
+          unitPrice:item.unitPrice,price:item.price,total:item.total,totalPrice:item.totalPrice,
         })):[],
       });
-      const file=generateSupplierOrderPdf(safe,variant);
+      const billingAddress=supplierOrderView({delivery_address:[billing.addressLine,billing.district,billing.city,billing.postalCode].filter(Boolean).join(", ")}).delivery_address;
+      const details=order.shipping_details||{};
+      const deliveryRaw=order.shipping_method==="cargo"?details.carrier||address.carrier:
+        order.shipping_method==="freight"?details.companyName||address.freightCompany:
+        order.shipping_method==="pickup"?details.pickupTime||address.pickupTime:null;
+      const deliveryInfo=supplierOrderView({delivery_address:deliveryRaw}).delivery_address;
+      const logo=(await brandingMap().catch(()=>null))?.b2b_logo;
+      const file=generateAdminOrderA5Pdf(safe,variant,{billingAddress,deliveryInfo,logo});
       const ticket=randomBytes(32).toString("hex");
       for(const [key,val] of adminPdfTickets)if(Date.now()>val.expires)adminPdfTickets.delete(key);
       if(adminPdfTickets.size>80){const first=adminPdfTickets.keys().next().value;if(first)adminPdfTickets.delete(first);}
