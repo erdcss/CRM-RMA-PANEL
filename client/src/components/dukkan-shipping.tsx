@@ -1,3 +1,4 @@
+import {isShippingCostType} from "@shared/dukkan-shipping-cost";
 import {jsPDF} from "jspdf";
 import {exportFreightReceipt} from "@/lib/dukkan-freight-receipt";
 import {useEffect,useMemo,useState} from "react";
@@ -9,7 +10,7 @@ import {DukkanFreightPicker} from "./dukkan-logistics";
 const standard=["Kargo","Ambar","Nakliye"];
 const ADD="__custom__";
 const field="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-[#142b4e] outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100";
-export function DukkanShippingType({base,value,onChange,disabled,packageCount,onPackageCountChange,freightCompanyId,onFreightCompanyChange,freightCompanyName}:{base:string;value:string;onChange:(s:string)=>void;disabled?:boolean;packageCount?:string;onPackageCountChange?:(s:string)=>void;freightCompanyId?:string;onFreightCompanyChange?:(s:string)=>void;freightCompanyName?:string}){
+export function DukkanShippingType({base,value,onChange,disabled,packageCount,onPackageCountChange,freightCompanyId,onFreightCompanyChange,freightCompanyName,shippingCost}:{base:string;value:string;onChange:(s:string)=>void;disabled?:boolean;packageCount?:string;onPackageCountChange?:(s:string)=>void;freightCompanyId?:string;onFreightCompanyChange?:(s:string)=>void;freightCompanyName?:string;shippingCost?:{payer:string;amount:string;onChange:(payer:string,amount:string)=>void;required?:boolean}}){
   const [custom,setCustom]=useState(false),[draft,setDraft]=useState(""),[options,setOptions]=useState<string[]>([]);
   useEffect(()=>{let active=true;setOptions([]);fetch(base+"/shipping-types",{credentials:"include",cache:"no-store"}).then(r=>r.ok?r.json():[]).then(r=>{if(active&&Array.isArray(r))setOptions(r.filter(v=>typeof v==="string"&&!standard.includes(v)));}).catch(()=>{});return()=>{active=false;};},[base]);
   const extras=[...new Set([...options,...(value&&!standard.includes(value)?[value]:[])])];
@@ -26,6 +27,17 @@ export function DukkanShippingType({base,value,onChange,disabled,packageCount,on
     </div>
     {value.trim().toLocaleLowerCase("tr-TR")==="ambar"&&onFreightCompanyChange&&<DukkanFreightPicker base={base} value={freightCompanyId||""} savedName={freightCompanyName} onChange={onFreightCompanyChange} disabled={disabled}/>}
     {value&&onPackageCountChange&&<label className="mt-3 block max-w-xs text-xs font-bold">Toplam Koli Miktarı<input type="number" min={1} max={999999} step={1} inputMode="numeric" placeholder="Koli adedi" className={field+" mt-1"} value={packageCount||""} onChange={e=>onPackageCountChange(e.target.value)} disabled={disabled}/></label>}
+    {shippingCost&&isShippingCostType(value)&&<div className="mt-3 grid gap-3 sm:grid-cols-2">
+      <label className="block text-xs font-bold">Nakliye ücretini kim karşılıyor?
+        <select aria-label="Nakliye ücretini kim karşılıyor?" className={field+" mt-1"} value={shippingCost.payer} required={shippingCost.required} disabled={disabled} onChange={e=>shippingCost.onChange(e.target.value,e.target.value==="company"?shippingCost.amount:"")}>
+          <option value="">Karşılayan tarafı seçin</option><option value="buyer">Alıcı karşılıyor</option><option value="company">Çalışkan karşılıyor</option>
+        </select>
+      </label>
+      {shippingCost.payer==="company"&&<label className="block text-xs font-bold">Nakliye tutarı (TL)
+        <input aria-label="Nakliye tutarı (TL)" type="text" inputMode="decimal" maxLength={12} required className={field+" mt-1"} placeholder="0,00" value={shippingCost.amount} disabled={disabled} onChange={e=>{const v=e.target.value;if(/^\d{0,9}(?:[.,]\d{0,2})?$/.test(v))shippingCost.onChange("company",v);}}/>
+        <span className="mt-1 block font-normal text-slate-500">Müşterinin fatura toplamına ve cari borcuna eklenmez.</span>
+      </label>}
+    </div>}
     <p className="mt-2 text-xs text-slate-500">Gönderim tipi ve koli miktarı faturaya kaydedilir. Barkod etiketi kayıtlı fatura numarasıyla hazırlanır.</p>
   </div>;
 }

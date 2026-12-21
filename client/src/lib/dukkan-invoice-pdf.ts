@@ -1,3 +1,4 @@
+import {shippingCostNote} from "@shared/dukkan-shipping-cost";
 import {invoiceBalanceRows,type InvoiceDayPayment} from "@shared/dukkan-invoice-balance-rows";
 import { jsPDF } from "jspdf";
 import {isCaliskanGroup,loadB2BPrintLogo} from "./dukkan-b2b-print-logo";
@@ -9,6 +10,7 @@ export type SalesInvoicePdfData={
   invoice:{
     id:number;invoice_no:string;kind:"sale"|"sale_return"|"purchase"|"purchase_return";issued_at:string;
     party_name:string;party_tax_number?:string|null;party_phone?:string|null;
+    shipping_type?:string|null;package_count?:number|null;freight_snapshot?:{name?:string}|null;shipping_carrier_name?:string|null;shipping_cost_payer?:string|null;shipping_cost_amount?:string|number|null;
     store_name:string;subtotal:string|number|null;tax_total:string|number|null;grand_total:string|number;
     party_balance?:string|number|null;party_previous_balance?:string|number|null;party_invoice_balance?:string|number|null;party_same_day_payments?:InvoiceDayPayment[];
   };
@@ -97,6 +99,7 @@ function drawModernSalesPage(ctx:CanvasRenderingContext2D,data:SalesInvoicePdfDa
     right(money(data.invoice.grand_total),1151,footY+138,23,"#ffffff",800);
     balanceRows.forEach((row,i)=>{const y=footY+193+i*32;text(row.label,650,y,17,ink,700,315);right(row.value==null?"—":money(row.value),1152,y,20,ink,700);});
   }else text("Kalemler sonraki sayfada devam ediyor.",78,footY+44,19,subtle);
+  if(page===pages-1&&data.invoice.kind==="sale"){const note=shippingCostNote(data.invoice);if(note){text("SEVKİYAT / NAKLİYE",90,footY+42,17,ink,700,510);const words=note.split(" · ");words.forEach((v,i)=>text(v,90,footY+70+i*27,16,subtle,400,510));}}
   if(config.footerNote)text(config.footerNote,75,1683,15,subtle,400,1070);
   rect(74,1706,1092,2,line);
   text(archived?"Arşiv kaydı — cari ekstre kaynaklıdır; resmî fatura yerine geçmez.":"Dahili ön muhasebe belgesi — GİB e-Fatura / e-Arşiv yerine geçmez.",75,1734,15,subtle);
@@ -214,7 +217,7 @@ export async function renderDukkanInvoicePdf(data:SalesInvoicePdfData,options?:{
   const classic=kind==="sale"&&config.layout==="classic";
   const logo=classic&&!options?.skipBrowserLogo&&isCaliskanGroup(data.invoice.store_name)?await loadB2BPrintLogo():null;
   const paymentCount=Math.max(0,invoiceBalanceRows(data.invoice).length-2);
-  const perPage=classic?Math.max(1,CLASSIC_SALES_LINES_PER_PAGE-Math.ceil(paymentCount*36/26)):kind==="sale"?Math.max(1,Math.min(14,Math.floor((1430-32*paymentCount-607)/58)+1)):Math.max(1,Math.min(16,Math.floor((1490-32*(paymentCount+2)-620)/54)+1));
+  const perPage=classic?Math.max(1,CLASSIC_SALES_LINES_PER_PAGE-Math.ceil(paymentCount*36/26)-(data.invoice.kind==="sale"&&shippingCostNote(data.invoice)?4:0)):kind==="sale"?Math.max(1,Math.min(14,Math.floor((1430-32*paymentCount-607)/58)+1)):Math.max(1,Math.min(16,Math.floor((1490-32*(paymentCount+2)-620)/54)+1));
   const pages=Math.max(1,Math.ceil(data.lines.length/perPage));
   const pdf=new jsPDF({orientation:"portrait",unit:"mm",format:config.paperSize,compress:true,putOnlyUsedFonts:true});
   await (options?.registerFonts||registerInvoiceFonts)(pdf);

@@ -1,3 +1,4 @@
+import {shippingCostFormPayload,shippingCostNote} from "@shared/dukkan-shipping-cost";
 import {DukkanMoneyInput} from "@/components/dukkan-money-input";
 import {exportDukkanInvoicePdf,renderDukkanInvoicePdf,showDukkanInvoicePrint} from "@/lib/dukkan-invoice-pdf";
 import "@/styles/dukkan-invoice-lines.css";
@@ -59,6 +60,8 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const [date,setDate]=useState("");
   const [time,setTime]=useState("");
   const [shippingType,setShippingType]=useState("");
+  const [shippingCostPayer,setShippingCostPayer]=useState("");
+  const [shippingCostAmount,setShippingCostAmount]=useState("");
   const [packageCount,setPackageCount]=useState("");
   const [freightCompanyId,setFreightCompanyId]=useState("");
   const [shippingLabel,setShippingLabel]=useState<"label"|"freight"|null>(null);
@@ -90,7 +93,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
   const fromDoc=useCallback((doc:DocumentData,productRows:Entry[],target:Mode)=>{
     const inv=doc.invoice;
     setPartyId(str(inv.party_id));
-    setShippingType(str(inv.shipping_type));setPackageCount(target==="copy"?"":str(inv.package_count));setFreightCompanyId(str(inv.freight_company_id));
+    setShippingType(str(inv.shipping_type));setPackageCount(target==="copy"?"":str(inv.package_count));setFreightCompanyId(str(inv.freight_company_id));setShippingCostPayer(target==="copy"?"":str(inv.shipping_cost_payer));setShippingCostAmount(target==="copy"?"":str(inv.shipping_cost_amount));
     const now=new Date();
     const localToday=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
     setDate(target==="copy"?localToday:str(inv.issued_at).slice(0,10));
@@ -206,7 +209,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
         }));
         if(submitLines.some(l=>!l.productId))throw Error("Her ürün için stoktaki karşılığını seçin. Kaynağı eşleşmeyen arşiv ürünlerini kontrol edin.");
         const payload:Entry={partyId:Number(partyId),kind:str(current.kind),
-          date,lines:submitLines,shippingType,freightCompanyId:!purchaseDocument&&current.kind==="sale"&&shippingType.trim().toLocaleLowerCase("tr-TR")==="ambar"&&freightCompanyId?Number(freightCompanyId):null,packageCount:shippingType&&packageCount?Number(packageCount):null,...(purchaseDocument&&time?{time}:{})};
+          date,lines:submitLines,shippingType,...shippingCostFormPayload(str(current.kind),shippingType,shippingCostPayer,shippingCostAmount,mode==="copy"),freightCompanyId:!purchaseDocument&&current.kind==="sale"&&shippingType.trim().toLocaleLowerCase("tr-TR")==="ambar"&&freightCompanyId?Number(freightCompanyId):null,packageCount:shippingType&&packageCount?Number(packageCount):null,...(purchaseDocument&&time?{time}:{})};
         if(mode==="edit")payload.expectedRevision=Number(current.revision);
         else payload.requestKey=crypto.randomUUID();
         saved=await api(mode==="edit"?standardPath:base+"/invoices",{
@@ -297,7 +300,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
           <span>Bu kayıt cari ekstresinden aktarılmış bir arşiv belgesidir. Ürün stoklarına işlememiştir. Düzenleme ve silme mevcut cari kaydı etkiler; kaynak dosya geçmişi denetim için korunur. KDV bilgileri kaynaktan doğrulanamayabilir.</span>
         </div>}
         {current.b2b_order_id&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">B2B siparişi: {current.source_document_no||current.b2b_order_id}. Doğrulanmış tahsilat korunur. Düzenleme yalnızca Dükkan faturasını değiştirir; kopya bağımsız satış olarak kaydedilir.</p>}
-        {current.shipping_type&&<p className="mt-3 text-sm font-semibold">Gönderim: {current.shipping_type}{current.package_count?` · ${current.package_count} Koli`:""}</p>}
+        {current.shipping_type&&<p className="mt-3 text-sm font-semibold">{(current.kind==="sale"&&shippingCostNote(current))||("Gönderim: "+current.shipping_type+(current.package_count?" · "+current.package_count+" Koli":""))}</p>}
         <p className="mt-3 text-xs text-slate-500">{details.disclaimer||"Dahili ön muhasebe belgesidir, resmî e-Fatura değildir."}</p>
       </div>
       <div className="mb-5 flex flex-wrap gap-2">
@@ -367,7 +370,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
             {purchaseDocument&&!isArchiveEdit&&<label className="text-xs font-semibold">Fatura saati<input className={field+" mt-1"} type="time" value={time} onChange={e=>setTime(e.target.value)}/></label>}
             <div className="flex flex-col justify-end gap-1 text-xs"><span className="font-semibold">Belge numarası</span><span className="rounded-xl bg-slate-50 p-3">{mode==="copy"?"Kaydetme sırasında yeni numara oluşturulur":current.invoice_no}</span></div>
           </div>
-          {!isArchiveEdit&&<DukkanShippingType base={base} value={shippingType} onChange={v=>{setShippingType(v);if(v.trim().toLocaleLowerCase("tr-TR")!=="ambar")setFreightCompanyId("");}} freightCompanyId={freightCompanyId} freightCompanyName={current.freight_snapshot?.name} onFreightCompanyChange={!purchaseDocument&&current.kind==="sale"?setFreightCompanyId:undefined} packageCount={packageCount} onPackageCountChange={setPackageCount} disabled={busy}/>}
+          {!isArchiveEdit&&<DukkanShippingType base={base} value={shippingType} onChange={v=>{if(v!==shippingType){setShippingCostPayer("");setShippingCostAmount("");}setShippingType(v);if(v.trim().toLocaleLowerCase("tr-TR")!=="ambar")setFreightCompanyId("");}} freightCompanyId={freightCompanyId} freightCompanyName={current.freight_snapshot?.name} onFreightCompanyChange={!purchaseDocument&&current.kind==="sale"?setFreightCompanyId:undefined} packageCount={packageCount} onPackageCountChange={setPackageCount} shippingCost={current.kind==="sale"?{payer:shippingCostPayer,amount:shippingCostAmount,onChange:(payer,amount)=>{setShippingCostPayer(payer);setShippingCostAmount(amount);},required:mode==="copy"}:undefined} disabled={busy}/>}
           {isArchiveEdit&&<div className="mt-4 grid gap-4 md:grid-cols-2">
             <label className="text-xs font-semibold">Cari ekstresindeki toplam tutar (TL)
               <DukkanMoneyInput className={field+" mt-1"} required min="0" value={amount} onValueChange={v=>setAmount(v)}/>

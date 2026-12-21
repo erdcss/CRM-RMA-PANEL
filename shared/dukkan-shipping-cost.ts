@@ -64,3 +64,10 @@ export function shippingCostNote(record: StoredShippingCost & {package_count?: u
     parts.push("Tutar: "+Number(record.shipping_cost_amount).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2})+" TL");
   return parts.join(" · ");
 }
+
+/** Convert form strings to the canonical API payload; inactive fields never leak into a sale. */
+export function shippingCostFormPayload(kind:string,shippingType:unknown,payer:unknown,amount:unknown,required=false) {
+  const relevant=kind==="sale"&&isShippingCostType(shippingType);
+  const cost=normalizeShippingCost(kind,shippingType,relevant?{shippingCostPayer:payer||null,shippingCostAmount:payer==="company"?amount:null}:{},{required});
+  return {shippingCostPayer:cost.payer,shippingCostAmount:cost.amount};
+}

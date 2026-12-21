@@ -1,3 +1,5 @@
+import {DukkanShippingExpenses} from "@/components/dukkan-shipping-expenses";
+import {shippingCostFormPayload} from "@shared/dukkan-shipping-cost";
 import {DukkanMoneyInput} from "@/components/dukkan-money-input";
 import {exportDukkanInvoicePdf,renderDukkanInvoicePdf,showDukkanInvoicePrint} from "@/lib/dukkan-invoice-pdf";
 import "@/styles/dukkan-invoice-lines.css";
@@ -566,7 +568,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     if(!storeId||busy||!isWriter||!["sales","purchases"].includes(section)||editingInvoiceId||(section==="purchases"&&!canAccount))return;
     setBusy(true);setError("");setNotice("");
     try{
-      const payload={kind:section==="purchases"?"purchase":"sale",partyId:draft.partyId?Number(draft.partyId):null,partyHint:"",date:draft.date||purchaseInvoiceNow().date,shippingType:draft.shippingType||"",freightCompanyId:section==="sales"&&String(draft.shippingType||"").trim().toLocaleLowerCase("tr-TR")==="ambar"&&draft.freightCompanyId?Number(draft.freightCompanyId):null,packageCount:draft.shippingType&&draft.packageCount?Number(draft.packageCount):null,lines:lines.filter(l=>l.productId||Number(l.unitPrice||0)!==0||Number(l.quantity||1)!==1).map(l=>({productId:l.productId?Number(l.productId):null,sourceLabel:String(products.find(p=>String(p.id)===l.productId)?.name||""),quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),taxRate:Number(l.taxRate)}))};
+      const payload={kind:section==="purchases"?"purchase":"sale",partyId:draft.partyId?Number(draft.partyId):null,partyHint:"",date:draft.date||purchaseInvoiceNow().date,shippingType:draft.shippingType||"",...shippingCostFormPayload(section==="purchases"?"purchase":"sale",draft.shippingType,draft.shippingCostPayer,draft.shippingCostAmount),freightCompanyId:section==="sales"&&String(draft.shippingType||"").trim().toLocaleLowerCase("tr-TR")==="ambar"&&draft.freightCompanyId?Number(draft.freightCompanyId):null,packageCount:draft.shippingType&&draft.packageCount?Number(draft.packageCount):null,lines:lines.filter(l=>l.productId||Number(l.unitPrice||0)!==0||Number(l.quantity||1)!==1).map(l=>({productId:l.productId?Number(l.productId):null,sourceLabel:String(products.find(p=>String(p.id)===l.productId)?.name||""),quantity:Number(l.quantity),unitPrice:Number(l.unitPrice),taxRate:Number(l.taxRate)}))};
       if(draft.kind&&draft.kind!==payload.kind)throw Error("Taslak kaydı normal alış veya satış faturaları için kullanılabilir.");
       await api(base+"/sales-drafts",{method:"POST",body:JSON.stringify(payload)});
       setShowForm(false);setDraft({});setLines([{...NEW_LINE}]);
@@ -588,7 +590,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
         body.packageCount=body.shippingType&&body.packageCount?Number(body.packageCount):null;
         body.freightCompanyId=section==="sales"&&String(body.shippingType||"").trim().toLocaleLowerCase("tr-TR")==="ambar"&&body.freightCompanyId?Number(body.freightCompanyId):null;
         if(section==="sales"&&body.kind!=="sale_return"&&String(body.shippingType||"").trim().toLocaleLowerCase("tr-TR")==="ambar"&&!body.freightCompanyId)throw Error("Gönderim için kayıtlı ambar firması seçin.");
-        path="/invoices";body.kind=body.kind||(section==="sales"?"sale":"purchase");
+        path="/invoices";body.kind=body.kind||(section==="sales"?"sale":"purchase");Object.assign(body,shippingCostFormPayload(body.kind,body.shippingType,draft.shippingCostPayer,draft.shippingCostAmount,!editingInvoiceId));
         if(section==="sales"&&!editingInvoiceId)body.date=body.date||purchaseInvoiceNow().date;
         if(section==="purchases"){body.date=body.date||purchaseInvoiceNow().date;if(!body.time)delete body.time;}
         if(section==="sales"&&editingInvoiceId)body.expectedRevision=editingInvoiceRevision;
@@ -1028,6 +1030,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
               </button>)}
            </div>}
           {section==="reports"&&canAccount&&<DukkanDailyReports key={storeId} base={base} storeName={String(currentStore?.name||"")} refresh={refresh}/>}
+      {section==="reports"&&canAccount&&<DukkanShippingExpenses key={storeId+"-shipping"} base={base} refresh={refresh}/>}
           {section==="reports"&&canAccount&&<h2 className="mb-3 text-sm font-bold text-slate-600">Genel durum · Tüm dönemler / Güncel bakiyeler</h2>}
           {canAccount&&(section==="overview"||section==="reports")&&<div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
             {[
@@ -1326,7 +1329,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                   </span>
                 </label>
               </div>}
-              {["sales","purchases"].includes(section)&&<DukkanShippingType base={base} value={draft.shippingType||""} onChange={v=>setDraft(old=>({...old,shippingType:v,freightCompanyId:v.trim().toLocaleLowerCase("tr-TR")==="ambar"?old.freightCompanyId:""}))} freightCompanyId={section==="sales"&&draft.kind!=="sale_return"?String(draft.freightCompanyId||""):undefined} onFreightCompanyChange={section==="sales"&&draft.kind!=="sale_return"?v=>put("freightCompanyId",v):undefined} packageCount={draft.packageCount||""} onPackageCountChange={v=>put("packageCount",v)} disabled={busy}/>}
+              {["sales","purchases"].includes(section)&&<DukkanShippingType base={base} value={draft.shippingType||""} onChange={v=>setDraft(old=>({...old,shippingType:v,shippingCostPayer:v===old.shippingType?old.shippingCostPayer:"",shippingCostAmount:v===old.shippingType?old.shippingCostAmount:"",freightCompanyId:v.trim().toLocaleLowerCase("tr-TR")==="ambar"?old.freightCompanyId:""}))} freightCompanyId={section==="sales"&&draft.kind!=="sale_return"?String(draft.freightCompanyId||""):undefined} onFreightCompanyChange={section==="sales"&&draft.kind!=="sale_return"?v=>put("freightCompanyId",v):undefined} packageCount={draft.packageCount||""} onPackageCountChange={v=>put("packageCount",v)} shippingCost={section==="sales"&&draft.kind!=="sale_return"?{payer:draft.shippingCostPayer||"",amount:draft.shippingCostAmount||"",onChange:(payer,amount)=>setDraft(old=>({...old,shippingCostPayer:payer,shippingCostAmount:amount})),required:!editingInvoiceId}:undefined} disabled={busy}/>}
               {["sales","purchases"].includes(section)&&<p className="mt-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-900">{editingInvoiceId?"Mevcut fatura numarası korunur. Düzenleme stok ve cari hareketlerine yansır.":"Fatura Numarası: Kaydettiğinizde sistem tarafından benzersiz 14 haneli rakam atanacaktır."}</p>}
               {["sales","purchases","orders"].includes(section)&&<div className="mt-5">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-3">

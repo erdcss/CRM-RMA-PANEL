@@ -1,3 +1,4 @@
+import {shippingCostNote} from "@shared/dukkan-shipping-cost";
 import {invoiceBalanceRows} from "@shared/dukkan-invoice-balance-rows";
 import {resolveInvoiceForm} from "@shared/dukkan-invoice-forms";
 import {isCaliskanGroup} from "./dukkan-b2b-print-logo";
@@ -104,7 +105,7 @@ export function drawClassicSalesPage(ctx:CanvasRenderingContext2D,data:SalesInvo
  // Keep optional notes and the applicable internal-document warning close to the content,
  // leaving the remaining page blank. Never silently turn a return or archive into a sale.
  y+=12;
- for(const note of [config.headerNote,config.footerNote]){
+ for(const note of [config.headerNote,config.footerNote,page===pages-1&&data.invoice.kind==="sale"?shippingCostNote(data.invoice):""]){
   if(!note)continue;const rows=wrap(note,R-X-10,14);rows.forEach(row=>{text(row,X+4,y+14,14,false,R-X-10);y+=17;});
  }
  // Archived documents retain their "Arşiv Ekstre Tutarı" label in the summary.
