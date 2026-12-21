@@ -36,6 +36,25 @@ async function downloadDocument(params:DocumentParams){
 }
 const directionOptions: {value:Direction;label:string}[]=[{value:"IN",label:"Gelen faturalar"},{value:"OUT",label:"Tüm giden faturalar"},{value:"OUT-EINVOICE",label:"Giden e-Fatura"},{value:"OUT-EARCHIVE",label:"Giden e-Arşiv"}];
 function dateInTurkey(d:Date){return new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Istanbul",year:"numeric",month:"2-digit",day:"2-digit"}).format(d);}
+function CheckUserPanel({configured,mode}:{configured:boolean;mode:Mode}){
+  const [taxId,setTaxId]=useState("");
+  const lookup=useMutation({mutationFn:(id:string)=>request<{mode:Mode;taxId:string;registered:boolean;mailboxes:{alias:string;title:string}[];checkedAt:string}>("/api/admin/edm/check-user","POST",{taxId:id,expectedMode:mode})});
+  const result=lookup.data?.taxId===taxId&&lookup.data?.mode===mode?lookup.data:undefined;
+  return <Card><CardHeader><CardTitle>e-Fatura mükellefiyet kontrolü / CheckUser</CardTitle><p className="text-sm text-muted-foreground">EDM kayıtlı kullanıcı ve posta kutusu sorgusu. Fatura gönderilmez, müşteri kaydı değiştirilmez.</p></CardHeader><CardContent className="space-y-3">
+    <Badge variant="outline">{mode==="production"?"CANLI":"TEST"}</Badge>
+    <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(configured&&!lookup.isPending&&/^\d{10,11}$/.test(taxId)&&window.confirm("EDM mükellefiyet sorgusu yapılsın mı?"))lookup.mutate(taxId);}}>
+      <label className="block text-sm font-medium">VKN / TCKN<input className="mt-1 block w-full max-w-sm rounded-md border bg-background px-3 py-2 text-base" inputMode="numeric" autoComplete="off" maxLength={11} disabled={lookup.isPending} value={taxId} onChange={e=>{lookup.reset();setTaxId(e.target.value.replace(/[^0-9]/g,""));}}/></label>
+      <Button type="submit" disabled={!configured||lookup.isPending||!/^\d{10,11}$/.test(taxId)}>{lookup.isPending?"Sorgulanıyor…":"Mükellefiyet sorgula"}</Button>
+    </form>
+    {lookup.isError&&<p role="alert" className="text-sm text-destructive">{lookup.error.message}</p>}
+    {result&&<div role="status" className="rounded-lg border p-3 space-y-2 text-sm">
+      <p className="font-semibold">{result.registered?"EDM kayıtlı kullanıcı bulundu":"EDM aktif kayıtlı kullanıcı bulunamadı"}</p>
+      <p>{result.registered?(result.mailboxes.length?"e-Fatura için aktif posta kutusu bulundu.":"Aktif posta kutusu bulunamadı; fatura türünü göndermeden önce doğrulayın."):"e-Arşiv uygunluğu ayrıca kontrol edilmelidir."}</p>
+      {result.mailboxes.map(m=><div key={m.alias} className="rounded border p-2 break-all"><strong>{m.title||"Posta kutusu"}</strong><p>{m.alias}</p></div>)}
+      <p className="text-xs text-muted-foreground">Sorgu zamanı: {new Date(result.checkedAt).toLocaleString("tr-TR",{timeZone:"Europe/Istanbul"})}</p>
+    </div>}
+  </CardContent></Card>;
+}
 function TurmobLivePanel({configured}:{configured:boolean}){
   const [taxId,setTaxId]=useState("");
   return <Card><CardHeader><CardTitle>TÜRMOB / Canlı VKN-TCKN sorgulama</CardTitle><p className="text-sm text-muted-foreground">Canlı EDM hesabı kullanılır. Yeni sorgu 1 kontör harcayabilir. Sonuç yalnızca ön izlemedir; müşteri kaydı veya fatura oluşturulmaz.</p></CardHeader><CardContent className="space-y-3">
@@ -116,6 +135,7 @@ export function EdmWorkspace({view="all"}:{view?:"all"|"sales"|"purchases"|"stoc
     </CardContent></Card>}
     {view==="all"&&<TurmobTestPanel configured={Boolean(status.data?.turmobTestConfigured)}/>}
     {view==="all"&&<TurmobLivePanel configured={Boolean(status.data?.turmobLiveEnabled)}/>}
+    {view==="all"&&status.data&&<CheckUserPanel key={status.data.mode} configured={status.data.configured} mode={status.data.mode}/>}
     {view!=="all"&&status.isError&&<p role="alert" className="text-sm text-destructive">EDM bağlantı durumu alınamadı. Muhasebe → EDM e-Belge ekranını kontrol edin.</p>}
     {view==="sales"&&<><Button type="button" onClick={()=>setShowDraft(v=>!v)}>{showDraft?"Taslağı kapat":"Yeni resmi fatura hazırla"}</Button>{showDraft&&<EdmOfficialDraft key={status.data?.mode||"test"} mode={status.data?.mode||"test"} configured={Boolean(status.data?.configured)}/>}</>}
     <Card><CardHeader><CardTitle>EDM Fatura Listesi</CardTitle><p className="text-sm text-muted-foreground">{status.data?.mode==="production"?"Şirketin EDM hesabındaki belgeler. Mağazaya göre ayrıştırılmaz.":"EDM test belgeleri; gerçek şirket faturaları değildir."} Cari ve fiili stok kayıtları değişmez.</p></CardHeader>
