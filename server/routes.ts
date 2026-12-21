@@ -40,7 +40,7 @@ import { registerB2BLocationAdmin } from "./b2b-location-admin";
 import { registerB2BStockAlertRoutes, startB2BStockAlertWorker } from "./b2b-stock-alerts";
 import { createMobileSignupEnrollment, claimMobileSignupEnrollment } from "./b2b-push-enrollment";
 import { registerB2BBankPaymentApproval } from "./b2b-bank-payment-approval";
-import { registerB2BInvoiceDocumentRoutes } from "./b2b-invoice-documents";
+import { registerB2BInvoiceDocumentRoutes, B2B_INVOICE_AUTO_SCHEMA_SQL } from "./b2b-invoice-documents";
 import { registerB2BShortageRoutes } from "./b2b-shortages";
 import { registerB2BLedgerRoutes } from "./b2b-ledger";
 import { registerB2BAdminCustomerCenter } from "./b2b-admin-customer-center";
@@ -815,6 +815,7 @@ async function ensureB2BAccountTables() {
     ALTER TABLE b2b_invoices ADD COLUMN IF NOT EXISTS download_url TEXT;
     ALTER TABLE b2b_invoices ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
     CREATE INDEX IF NOT EXISTS b2b_invoices_user_idx ON b2b_invoices(user_id, created_at DESC);
+    ${B2B_INVOICE_AUTO_SCHEMA_SQL}
 
     CREATE TABLE IF NOT EXISTS b2b_support_tickets (
       id BIGSERIAL PRIMARY KEY,
@@ -5851,7 +5852,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!pool) return res.json([]);
     const user = (res.locals as any).b2bUser;
     const result = await pool.query(
-      `SELECT id, invoice_number, order_number, total_amount, download_url, created_at
+      `SELECT id, invoice_number, order_number, total_amount, download_url, created_at, source
        FROM b2b_invoices
        WHERE user_id = $1
        ORDER BY created_at DESC`,

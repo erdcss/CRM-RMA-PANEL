@@ -1,15 +1,24 @@
-import { INVOICE_DOCUMENT_SCHEMA_SQL } from "./b2b-order-reference-schema";
+import { INVOICE_DOCUMENT_SCHEMA_SQL, B2B_INVOICE_AUTO_SCHEMA_SQL } from "./b2b-order-reference-schema";
+export { B2B_INVOICE_AUTO_SCHEMA_SQL };
 import type { Express, RequestHandler } from "express";
 import { createHash } from "node:crypto";
 import { pool } from "./db";
 import { notifyB2BEvent } from "./b2b-notification-center";
 
+
 let initialized:Promise<void>|null=null;
 async function ensureDocuments() {
   if(!pool) throw new Error("Veritabanı kullanılamıyor");
-  if(!initialized)initialized=pool.query(INVOICE_DOCUMENT_SCHEMA_SQL).then(()=>undefined).catch(e=>{initialized=null;throw e;});
+  if(!initialized)initialized=pool.query(INVOICE_DOCUMENT_SCHEMA_SQL).then(()=>pool!.query(B2B_INVOICE_AUTO_SCHEMA_SQL)).then(()=>undefined).catch(e=>{initialized=null;throw e;});
   return initialized;
 }
+
+// An uploaded document and a mirrored file are both served by invoice id.
+const invoiceFileSql=`SELECT COALESCE(d.document,f.document) AS document,COALESCE(d.file_name,f.file_name) AS file_name
+  FROM b2b_invoices i
+  LEFT JOIN b2b_invoice_documents d ON d.invoice_id=i.id
+  LEFT JOIN b2b_invoice_files f ON f.invoice_id=i.id
+  WHERE i.id::text=$1 AND ($2::int IS NULL OR i.user_id=$2) AND COALESCE(d.invoice_id,f.invoice_id) IS NOT NULL LIMIT 1`;
 
 const maxPdfBytes=5*1024*1024;
 function sendPdf(res:any,content:Buffer,filename:string){
@@ -53,7 +62,7 @@ export function registerB2BInvoiceDocumentRoutes(
       return res.status(503).json({error:"Fatura depolaması hazırlanamadı"});
     }
     const client=await pool.connect();
-    let event:{userId:number;orderNumber:string;total:number;dedupe:string}|null=null;
+    let event:{userId:number;orderNumber:string;invoiceNumber:string;total:number;dedupe:string}|null=null;
     try{
       await client.query("BEGIN");
       const lookup=await client.query(`
@@ -102,7 +111,7 @@ export function registerB2BInvoiceDocumentRoutes(
           [invoiceId,order.id,bytes,checksum,`fatura-${invoiceNumber}.pdf`],
         );
       }
-      event={userId,orderNumber:String(order.order_number),total:Number(order.total_amount||0),
+      event={userId,orderNumber:String(order.order_number),invoiceNumber,total:Number(order.total_amount||0),
         dedupe:`invoice_issued:${order.id}:${checksum}`};
       await client.query("COMMIT");
       // Send once per new/replaced PDF, not on repeated identical uploads.
@@ -110,6 +119,7 @@ export function registerB2BInvoiceDocumentRoutes(
         const notification=event;
         void notifyB2BEvent(notification.userId,"invoice_issued",{
           orderNumber:notification.orderNumber,
+          invoiceNumber:notification.invoiceNumber,
           amount:notification.total.toLocaleString("tr-TR",{style:"currency",currency:"TRY"}),
           date:new Date().toLocaleDateString("tr-TR",{timeZone:"Europe/Istanbul"}),
         },notification.dedupe).catch(e=>console.error("Invoice alert failure",e));
@@ -135,13 +145,18 @@ export function registerB2BInvoiceDocumentRoutes(
     try{
       await ensureDocuments();
       const user=(res.locals as any).b2bUser;
-      const q=await pool!.query(
-        `SELECT d.document,d.file_name FROM b2b_invoice_documents d
-        JOIN b2b_invoices i ON i.id=d.invoice_id
-        WHERE i.id::text=$1 AND i.user_id=$2 LIMIT 1`,
-        [String(req.params.id),user.id],
-      );
+      const userId=Number(user?.id);
+      if(!Number.isSafeInteger(userId)||userId<1)return res.status(401).json({error:"Oturum gerekli"});
+      const q=await pool!.query(invoiceFileSql,[String(req.params.id),userId]);
       return q.rows[0]?sendPdf(res,q.rows[0].document,q.rows[0].file_name):res.status(404).json({error:"Fatura bulunamadı"});
     }catch(error){console.error("B2B invoice download",error);return res.status(500).json({error:"Fatura açılamadı"});}
+  });
+
+  app.get("/api/admin/b2b/invoices/:id/file",requireAdmin,async(req,res)=>{
+    try{
+      await ensureDocuments();
+      const q=await pool!.query(invoiceFileSql,[String(req.params.id),null]);
+      return q.rows[0]?sendPdf(res,q.rows[0].document,q.rows[0].file_name):res.status(404).json({error:"Fatura PDF dosyası bulunamadı"});
+    }catch(error){console.error("Admin B2B invoice download",error);return res.status(500).json({error:"Fatura açılamadı"});}
   });
 }

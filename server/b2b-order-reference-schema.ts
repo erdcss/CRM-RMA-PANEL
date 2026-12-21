@@ -64,3 +64,19 @@ export const INVOICE_DOCUMENT_SCHEMA_SQL = orderReferenceSchema("b2b_invoice_doc
     );
   `);
 
+// Invoices mirrored from Dükkan sales invoices and EDM official documents.
+// source='manual' rows are admin uploads; only those count as "invoiced" for EDM.
+export const B2B_INVOICE_AUTO_SCHEMA_SQL=`
+    ALTER TABLE b2b_invoices ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual';
+    ALTER TABLE b2b_invoices ADD COLUMN IF NOT EXISTS source_ref TEXT;
+    ALTER TABLE b2b_invoices ADD COLUMN IF NOT EXISTS source_revision TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS b2b_invoices_source_ref_unique
+      ON b2b_invoices(source,source_ref) WHERE source_ref IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS b2b_invoice_files (
+      invoice_id BIGINT PRIMARY KEY REFERENCES b2b_invoices(id) ON DELETE CASCADE,
+      document BYTEA NOT NULL,
+      sha256 TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+`;
