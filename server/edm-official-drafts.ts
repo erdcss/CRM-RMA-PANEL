@@ -1,3 +1,4 @@
+import {validCarrierVkn} from "../shared/edm-carrier-vkn";
 import {shippingCostNote} from "../shared/dukkan-shipping-cost";
 import type {Express,RequestHandler} from "express";
 import type {Pool} from "pg";
@@ -28,6 +29,17 @@ export const paid=(row:any)=>["SUCCESS","bank_confirmed"].includes(String(row.pa
 export const paidOrderSql="o.payment_status IN ('SUCCESS','bank_confirmed') AND COALESCE(o.status,'') !~* 'cancel|iptal|refund|return|failed'";
 const minor=(v:unknown)=>{const s=String(v??"");if(!/^\d{1,12}(?:\.\d{1,2})?$/.test(s))return -1;const [whole,fraction=""]=s.split(".");return Number(whole)*100+Number(fraction.padEnd(2,"0"));};
 const str=(v:unknown,max:number)=>typeof v==="string"?v.trim().slice(0,max):"";
+export function carrierFromFreightCard(card:any){
+ const carrierName=typeof card?.legal_name==="string"?card.legal_name.trim():"";
+ const carrierTaxId=typeof card?.tax_number==="string"?card.tax_number.trim():"";
+ return carrierName.length>0&&carrierName.length<=200&&validCarrierVkn(carrierTaxId)?{carrierName,carrierTaxId}:null;
+}
+async function freightCarrier(db:Pick<Pool,"query">,id:string){
+ const tables=(await db.query("SELECT to_regclass('dukkan_invoices') AS invoices,to_regclass('dukkan_freight_companies') AS freight")).rows[0];
+ if(!tables?.invoices||!tables?.freight)return null;
+ const rows=(await db.query("SELECT f.legal_name,f.tax_number FROM dukkan_invoices i JOIN dukkan_freight_companies f ON f.id=i.freight_company_id AND f.store_id=i.store_id WHERE i.b2b_order_id=$1 AND i.kind='sale' AND i.status='posted' AND lower(btrim(i.shipping_type))='ambar' LIMIT 2",[id])).rows;
+ return rows.length===1?carrierFromFreightCard(rows[0]):null;
+}
 export function orderDraftSource(row:any){
   const billing=row.billing_details&&typeof row.billing_details==="object"?row.billing_details:{};
   const items=Array.isArray(row.items)?row.items:[];
@@ -88,7 +100,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
   const reviewSql=(alias:""|"a."="")=>`(${alias}state='unknown' AND ${alias}invoice_number IS NULL AND (
     (${alias}provider_status IS NULL AND ${alias}created_at < now()-interval '24 hours')
     OR ${alias}provider_status LIKE '%(SOAP_FAULT / LoadInvoice / wsdl / HTTP 500 / EDM 11062)' 
-    OR ${alias}provider_status = 'EDM SOAP isteğini reddetti. Sorgu kriterleri veya web servis yetkisi kontrol edilmeli. (SOAP_FAULT / LoadInvoice / wsdl / HTTP 500 / EDM 11047)'))`;
+    OR ${alias}provider_status LIKE '%(SOAP_FAULT / LoadInvoice / wsdl / HTTP 500 / EDM 11047)'))`;
   const ensureAttempts=()=>attemptsReady??=(ensureLinks().then(()=>pool.query("CREATE TABLE IF NOT EXISTS edm_b2b_send_attempts (order_id TEXT PRIMARY KEY, draft_id UUID UNIQUE NOT NULL, uuid UUID UNIQUE NOT NULL, state TEXT NOT NULL, invoice_number TEXT, provider_status TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());")).catch(e=>{attemptsReady=undefined;throw e;}));
   // Persist the immutable ETTN before any call. No automatic resend, even on timeout.
   let linking=false,sending=false;
@@ -130,7 +142,8 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
       const completed=row.checkout_trace?.completedAt;
       const verifiedCardDate=row.payment_status==="SUCCESS"&&row.checkout_trace?.result==="SUCCESS"&&typeof completed==="string"&&Number.isFinite(Date.parse(completed))?new Date(completed).toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"}):"";
       const invoiceDate=new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"});
-      const internetDefaults={invoiceDate,paymentDate:verifiedCardDate&&verifiedCardDate<=invoiceDate?verifiedCardDate:"",carrierName:row.shipping_method==="cargo"?str(shipping.carrier,200):row.shipping_method==="freight"?str(shipping.companyName,200):"",carrierTaxId:"",shippingMethod:str(row.shipping_method,30)};
+      const registeredCarrier=await freightCarrier(pool,id);
+      const internetDefaults={invoiceDate,paymentDate:verifiedCardDate&&verifiedCardDate<=invoiceDate?verifiedCardDate:"",carrierName:row.shipping_method==="cargo"?str(shipping.carrier,200):row.shipping_method==="freight"?str(shipping.companyName,200):"",carrierTaxId:"",shippingMethod:str(row.shipping_method,30),...registeredCarrier};
       // Display the saved snapshot, not mutable current-order line values.
       if(draft){
         const p=draft.payload, saved=p.totals;
@@ -230,6 +243,8 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
         const internal=internalExists?(await db.query("SELECT to_jsonb(i) AS invoice FROM dukkan_invoices i WHERE to_jsonb(i)->>'b2b_order_id'=$1 AND i.kind='sale' AND i.status='posted' ORDER BY i.id DESC LIMIT 1",[id])).rows[0]?.invoice:null;
         const shippingType=internal?.shipping_type||(row.shipping_method==="freight"?"Ambar":row.shipping_method==="cargo"?"Kargo":null);
         const shippingNote=shippingCostNote({...internal,shipping_type:shippingType,shipping_carrier_name:internal?.shipping_carrier_name||row.shipping_details?.carrier||row.shipping_details?.companyName||input.data.internet?.carrierName});
+        const registeredCarrier=await freightCarrier(db,id);
+        if(selectedProfile==="EARSIVFATURA"&&registeredCarrier&&(input.data.internet?.carrierTaxId!==registeredCarrier.carrierTaxId||input.data.internet?.carrierName.trim()!==registeredCarrier.carrierName)){await db.query("ROLLBACK");return res.status(422).json({error:"Taşıyıcı bilgileri kayıtlı ambar kartıyla eşleşmiyor. Ambar kartını kontrol edip fatura ekranını yenileyin."});}
         try{prepared=buildB2BInvoiceUbl({uuid,date,time,orderDate,orderNumber:row.order_number,issuer,recipient:{...p.recipient,firstName:input.data.buyerFirstName||undefined,lastName:input.data.buyerLastName||undefined},profile:selectedProfile,totals,paymentMethod:row.payment_method,internet:input.data.internet,shippingNote});}
         catch{await db.query("ROLLBACK");return res.status(422).json({error:"UBL hazırlığı tamamlanamadı. Satıcı, alıcı, tarih, ödeme ve taşıyıcı bilgilerini kontrol edin."});}
         const inserted=recovery?await db.query(`UPDATE edm_b2b_send_attempts SET state='attempting',provider_status='MANUAL_RECOVERY'
