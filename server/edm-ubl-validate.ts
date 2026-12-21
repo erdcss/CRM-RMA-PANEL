@@ -75,6 +75,15 @@ export function validateB2BInvoiceXml(xml:string,expected:{uuid:string;profile:s
     }
   };
   checkOrder(root,"Invoice","Invoice");
+  // EDM support (11047): ext:UBLExtensions/UBLExtension/ExtensionContent must be the first child.
+  const EXT="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2";
+  const first=root.children[0];
+  const extContent=first&&first.name==="UBLExtensions"&&first.ns===EXT?first.children.find(c=>c.name==="UBLExtension"&&c.ns===EXT)?.children.find(c=>c.name==="ExtensionContent"&&c.ns===EXT):undefined;
+  if(!extContent)err("UBL_EXTENSIONS","Invoice'un ilk elemanı ext:UBLExtensions > ext:UBLExtension > ext:ExtensionContent olmalıdır (EDM imza alanı).","Invoice/UBLExtensions");
+  const rootDecl=xml.match(/<(?:[\w.-]+:)?Invoice\b[^>]*>/)?.[0]||"";
+  for(const [prefix,uri] of [["cbc",UBL.cbc],["cac",UBL.cac],["ext",EXT],["ds","http://www.w3.org/2000/09/xmldsig#"],["xades","http://uri.etsi.org/01903/v1.3.2#"],["xsi","http://www.w3.org/2001/XMLSchema-instance"]] as const)
+    if(!rootDecl.includes('xmlns:'+prefix+'="'+uri+'"'))err("ROOT_NAMESPACE",`Invoice kök elemanında xmlns:${prefix} tanımı eksik.`,"Invoice/@xmlns:"+prefix);
+  if(!/xsi:schemaLocation="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2 UBL-Invoice-2\.1\.xsd"/.test(rootDecl))err("ROOT_SCHEMA_LOCATION","Invoice kök elemanında xsi:schemaLocation tanımı eksik.","Invoice/@xsi:schemaLocation");
   const one=(name:string,ns=UBL.cbc)=>{const a=kids(root,name,ns);if(a.length!==1)err("SCHEMA_CARDINALITY",`Invoice/${name} tam olarak bir kez bulunmalıdır.`,"Invoice/"+name);return a[0];};
   if(txt(one("UBLVersionID"))!=="2.1")err("UBL_VERSION","UBLVersionID 2.1 olmalıdır.","Invoice/UBLVersionID");
   if(txt(one("CustomizationID"))!=="TR1.2")err("CUSTOMIZATION","CustomizationID TR1.2 olmalıdır.","Invoice/CustomizationID");

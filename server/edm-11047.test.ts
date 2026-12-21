@@ -134,3 +134,13 @@ test("LoadInvoice follows EDM v4.2.1: placeholder ID in UBL, serial generated at
     for(const k of keys){if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];}
   }
 });
+test("UBL root carries EDM's required namespaces and an empty UBLExtensions block first",()=>{
+  const x=build();
+  const root=x.xml.match(/<Invoice\b[^>]*>/)![0];
+  for(const ns of ['xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"','xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"','xmlns:xades="http://uri.etsi.org/01903/v1.3.2#"','xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"','xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2"','xmlns:ds="http://www.w3.org/2000/09/xmldsig#"','xsi:schemaLocation="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2 UBL-Invoice-2.1.xsd"','xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"'])assert.ok(root.includes(ns),ns);
+  assert.match(x.xml,/<Invoice\b[^>]*><ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent\/><\/ext:UBLExtension><\/ext:UBLExtensions><cbc:UBLVersionID>2\.1</);
+  const missing=x.xml.replace("<ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent/></ext:UBLExtension></ext:UBLExtensions>","");
+  assert.ok(validateB2BInvoiceXml(missing,expected(x),x.internetHeader).some(i=>i.code==="UBL_EXTENSIONS"));
+  const noXades=x.xml.replace(' xmlns:xades="http://uri.etsi.org/01903/v1.3.2#"',"");
+  assert.ok(validateB2BInvoiceXml(noXades,expected(x),x.internetHeader).some(i=>i.code==="ROOT_NAMESPACE"));
+});
