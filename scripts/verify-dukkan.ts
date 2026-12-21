@@ -32,7 +32,7 @@ await pool.query(`CREATE TABLE IF NOT EXISTS b2b_products (
 await pool.query(`CREATE TABLE IF NOT EXISTS b2b_orders (
   id TEXT PRIMARY KEY, order_number TEXT, created_at TIMESTAMPTZ DEFAULT NOW(),
   status TEXT, payment_method TEXT, payment_status TEXT,
-  billing_details JSONB, items JSONB DEFAULT '[]'::jsonb
+  billing_details JSONB, shipping_details JSONB, shipping_method TEXT, items JSONB DEFAULT '[]'::jsonb
 )`);
 
 const users=await pool.query(
@@ -420,7 +420,41 @@ try {
   assert.equal(await aiStock(),-2);assert.equal(await aiBalance(),1440);
   await call("DELETE",base+"/invoices/"+negativeSale.id,{expectedRevision:1});
   assert.equal(await aiStock(),8);assert.equal(await aiBalance(),240);
+  // Freight payer, evidence, margins and customer-ledger isolation: disposable DB only.
+  const freightSale={partyId:Number(other.id),kind:"sale",shippingType:"Kargo",shippingCarrierName:"Test Kargo",packageCount:3,lines:[{productId:aiProduct.id,quantity:1,unitPrice:100,taxRate:20}],requestKey:randomUUID()};
+  await call("POST",base+"/invoices",freightSale,422);
+  await call("POST",base+"/invoices",{...freightSale,shippingCostPayer:"company",shippingCostAmount:-1},422);
+  await call("POST",base+"/invoices",{...freightSale,shippingCostPayer:"buyer",shippingCostAmount:1},422);
+  assert.equal(await aiBalance(),240);assert.equal(await aiStock(),8);
+  const companyPaid={...freightSale,shippingCostPayer:"company",shippingCostAmount:"35,50"};
+  const freightInvoice=await call("POST",base+"/invoices",companyPaid,201);
+  assert.equal(Number(freightInvoice.grand_total),120);assert.equal(await aiBalance(),360);assert.equal(await aiStock(),7);
+  assert.equal(String((await call("POST",base+"/invoices",companyPaid,201)).id),String(freightInvoice.id));
+  const freightPdf=await call("GET",base+"/invoices/"+freightInvoice.id+"/pdf-data");
+  assert.equal(freightPdf.invoice.shipping_cost_payer,"company");assert.equal(Number(freightPdf.invoice.shipping_cost_amount),35.5);
+  assert.equal(freightPdf.invoice.shipping_carrier_name,"Test Kargo");assert.equal(freightPdf.invoice.package_count,3);
+  const expensePath=base+"/report/shipping-expenses";
+  let expenses=await call("GET",expensePath);
+  assert.equal(expenses.length,1);assert.equal(Number(expenses[0].gross_margin),60);assert.equal(Number(expenses[0].margin_after_shipping),24.5);
+  const evidencePath=base+"/invoices/"+freightInvoice.id+"/shipping-expense-document";
+  const evidence={documentNo:"TEST-BELGE-1",documentDate:"2026-12-21",supplierName:"Test Kargo",pdf:Buffer.from("%PDF-1.4\n%%EOF\n").toString("base64")};
+  await call("POST",evidencePath,{...evidence,pdf:Buffer.from("not pdf").toString("base64")},422);
+  const document=await call("POST",evidencePath,evidence,201);
+  assert.equal(String((await call("POST",evidencePath,evidence,201)).id),String(document.id));
+  expenses=await call("GET",expensePath);assert.equal(String(expenses[0].document_id),String(document.id));
+  await call("PATCH",base+"/invoices/"+freightInvoice.id,{...companyPaid,expectedRevision:0,shippingCostAmount:20});
+  assert.equal(await aiBalance(),360);assert.equal(await aiStock(),7);
+  expenses=await call("GET",expensePath);assert.equal(expenses.length,1);assert.equal(Number(expenses[0].margin_after_shipping),40);assert.match(expenses[0].document_status,/Tutar değişti/);
+  await call("PATCH",base+"/invoices/"+freightInvoice.id,{...companyPaid,expectedRevision:1,shippingCostPayer:"buyer",shippingCostAmount:null});
+  assert.equal((await call("GET",expensePath)).length,0);assert.equal(await aiBalance(),360);assert.equal(await aiStock(),7);
+  const buyerPdf=await call("GET",base+"/invoices/"+freightInvoice.id+"/pdf-data");assert.equal(buyerPdf.invoice.shipping_cost_payer,"buyer");assert.equal(buyerPdf.invoice.shipping_cost_amount,null);
+  await pool.query("UPDATE dukkan_invoices SET shipping_type='Kargo' WHERE id=$1",[savedReceipt.id]);
+  const legacyPdf=await call("GET",base+"/invoices/"+savedReceipt.id+"/pdf-data");assert.equal(legacyPdf.invoice.shipping_cost_payer,null);assert.equal(legacyPdf.invoice.shipping_cost_amount,null);
+  console.log("PASS: freight payer, amount validation, no cari change, idempotent expense, margin, PDF data, evidence and legacy unknown");
   activeUser=outsider;
+  await call("GET",expensePath,undefined,403);
+  await call("POST",evidencePath,evidence,403);
+  await call("GET",evidencePath+"/"+document.id,undefined,403);
   await call("POST",base+"/invoices",{...directReceipt,requestKey:randomUUID()},403);
   await call("POST",statementImportPath,{...selectedPayload,partyId:Number(target.id),confirmIdentityMismatch:true},403);
   await call("POST",base+"/parties/bulk-delete",{partyIds:[blank3.id],confirmation:"SİL"},403);
