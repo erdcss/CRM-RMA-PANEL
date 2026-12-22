@@ -1,6 +1,6 @@
-request=business-native-widget-render-fix-20261222
-source=fix-black-widget-native-swiftui-and-live-count
+request=business-live-widget-20261222
+source=secure-native-live-count-silent-push
 workflow=caliskan-business-ios-testflight
 bundle=com.caliskangroup.business
-requestedSource=270f843b7b9083822673c9bd3da77fcc459ff729
+requestedSource=bdd231bbdaa671bd1204d42c7eae47de3437ac5a
 requireNiimbot=true
