@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {canShowPendingApplications,parsePendingApplicationCount,isPendingApplicationsWidgetUrl} from "./pending-widget-model.ts";
+import {canShowPendingApplications,parsePendingApplicationCount,isPendingApplicationsWidgetUrl,pendingWidgetTimeline,UNAVAILABLE_WIDGET_COUNT} from "./pending-widget-model.ts";
 test("only actual admins and a valid numeric count, including zero",()=>{
   assert.equal(canShowPendingApplications("super_admin"),true);
   assert.equal(canShowPendingApplications("admin"),true);
@@ -13,4 +13,18 @@ test("widget opens only its exact internal route",()=>{
   assert.equal(isPendingApplicationsWidgetUrl("caliskanbusiness-dev://pending-applications"),true);
   assert.equal(isPendingApplicationsWidgetUrl("https://admin.ecalisgan.com"),false);
   assert.equal(isPendingApplicationsWidgetUrl("caliskanbusiness://pending-applications?other=1"),false);
+});
+
+test("19, zero and unavailable publish property-list-safe timeline entries",()=>{
+  const now=Date.UTC(2026,11,22);
+  for(const count of [19,0]){
+    const timeline=pendingWidgetTimeline(count,"caliskanbusiness",now);
+    assert.equal(timeline[0].props.count,count);
+    assert.equal(timeline[1].props.count,UNAVAILABLE_WIDGET_COUNT);
+    assert.equal(timeline[1].date.getTime(),now+6*60*60*1000);
+    assert.ok(timeline.every(e=>Object.values(e.props).every(v=>typeof v==="string"||typeof v==="number")));
+  }
+  const missing=pendingWidgetTimeline(null,"caliskanbusiness",now);
+  assert.equal(missing.length,1);
+  assert.equal(missing[0].props.count,-1);
 });

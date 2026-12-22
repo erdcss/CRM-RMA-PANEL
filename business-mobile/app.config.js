@@ -19,6 +19,7 @@ module.exports = ({ config }) => {
           ios:{supportedFamilies:["systemSmall"],contentMarginsDisabled:true}}]
       }],
       "expo-background-task",
+      "./plugins/with-native-pending-widget.js",
     ],
     ios: {
       ...config.ios,
