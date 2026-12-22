@@ -25,7 +25,8 @@
         "expo-notifications",
         {
           "color": "#2563EB",
-          "defaultChannel": "default"
+          "defaultChannel": "default",
+          "enableBackgroundRemoteNotifications": true
         }
       ],
       [

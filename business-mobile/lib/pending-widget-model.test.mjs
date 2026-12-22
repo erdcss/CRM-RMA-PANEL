@@ -28,3 +28,12 @@ test("19, zero and unavailable publish property-list-safe timeline entries",()=>
   assert.equal(missing.length,1);
   assert.equal(missing[0].props.count,-1);
 });
+
+test("only a scoped credential is carried forward, unavailable/logout clears access",()=>{
+ const credential="a".repeat(64);
+ const t=pendingWidgetTimeline(19,"caliskanbusiness",0,credential);
+ assert.equal(t[0].props.credential,credential);
+ assert.equal(t[1].props.credential,credential);
+ assert.equal(pendingWidgetTimeline(null,"caliskanbusiness",0)[0].props.credential,undefined);
+ assert.equal(pendingWidgetTimeline(1,"caliskanbusiness",0,"admin-token")[0].props.credential,undefined);
+});

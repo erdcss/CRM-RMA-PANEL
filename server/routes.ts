@@ -11,6 +11,7 @@ import { registerBusinessAiProductRoutes } from "./business-ai-products";
 import { pool } from "./db";
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import { registerAdminPlatformRoutes } from "./admin-platform";
+import { registerBusinessWidgetLive } from "./business-widget-live";
 import {ensurePrivateProductSchema} from "./b2b-private-products";
 import {
   registerB2BTimedCampaignRoutes,
@@ -3472,6 +3473,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   registerProductAIRoutes(app, requireAdmin);
   await registerAdminPlatformRoutes(app, requireAdmin);
+  await registerBusinessWidgetLive(app, requireAdmin, sessionUserId).catch(error=>console.error('Widget live setup failed',error));
   await registerB2BTimedCampaignRoutes(app, requireAdmin);
   // Only active users explicitly assigned to a Dükkan store can sign in here.
   // This does not grant access to the general Çalışkan Admin panel.
