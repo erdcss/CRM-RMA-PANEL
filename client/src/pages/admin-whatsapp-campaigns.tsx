@@ -46,7 +46,7 @@ function CampaignPanel(){
   const [success,setSuccess]=useState("");
   const [title,setTitle]=useState("");
   const [templateName,setTemplateName]=useState("");
-  const [approvedTemplates,setApprovedTemplates]=useState<{name:string;language:string;sendable:boolean;welcomeEligible:boolean;body:string;count:number;image:boolean}[]>([]);
+  const [approvedTemplates,setApprovedTemplates]=useState<{name:string;language:string;category:string;sendable:boolean;reason?:string;welcomeEligible:boolean;body:string;count:number;image:boolean;slots:{label:string;max:number}[]}[]>([]);
   const [welcomeDraft,setWelcomeDraft]=useState("");
   const [values,setValues]=useState<string[]>([]);
   const [activeSlot,setActiveSlot]=useState(0);
@@ -64,10 +64,11 @@ function CampaignPanel(){
   const [templateLoading,setTemplateLoading]=useState(false);
   const [language,setLanguage]=useState("tr");
   const [segment,setSegment]=useState("all");
-  const selectedTemplate=approvedTemplates.find(x=>x.name===templateName&&x.language===language);
+  const selectedTemplate=approvedTemplates.find(x=>x.sendable&&x.name===templateName&&x.language===language);
+  const templateWarning=!selectedTemplate?"":selectedTemplate.name==="hello_world"?"hello_world Meta'nın örnek şablonudur; gerçek işletme numarasından gönderimi Meta reddedebilir.":selectedTemplate.category==="UTILITY"?"Bu bir bilgilendirme (Utility) şablonudur. Metnin seçtiğiniz hedef kitlenin tamamı için doğru olduğundan emin olun.":"";
   useEffect(()=>{void loadB2BHomepageCategories().then(setTree).catch(()=>setCatalogError("Kategoriler alınamadı."));},[]);
   useEffect(()=>{let live=true;const timer=window.setTimeout(()=>{setProductLoading(true);void fetch("/api/admin/b2b-whatsapp-inbox/products?q="+encodeURIComponent(productSearch),{credentials:"include",cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||"Ürünler alınamadı.");if(live)setProducts(d.products||[]);}).catch(e=>{if(live)setCatalogError(e.message);}).finally(()=>{if(live)setProductLoading(false);});},250);return()=>{live=false;window.clearTimeout(timer);};},[productSearch]);
-  const insert=(text:string)=>setValues(old=>old.map((v,i)=>i===activeSlot?[v,text].filter(Boolean).join(" ").slice(0,700):v));
+  const insert=(text:string)=>setValues(old=>old.map((v,i)=>i===activeSlot?[v,text].filter(Boolean).join(" ").slice(0,selectedTemplate?.slots[i]?.max??700):v));
   async function saveWelcome(){
     if(!welcomeDraft||busy)return;
     if(!await confirm("Seçilen onaylı tanıtım şablonu, otomasyon açıksa sıradaki izinli başvurulara gönderilebilir.","Tanıtım şablonunu kaydet","Onayla"))return;
@@ -85,7 +86,7 @@ function CampaignPanel(){
   }
   async function loadTemplates(){
     setTemplateLoading(true);setTemplateError("");
-    try{const response=await fetch(API+"/templates",{credentials:"include",cache:"no-store"});const data=await response.json();if(!response.ok)throw Error(data.error||"Şablonlar alınamadı");setApprovedTemplates((data.templates||[]).filter((x:any)=>x.sendable===true));if(data.hasMore)setTemplateError("İlk 100 şablon listeleniyor.");}
+    try{const response=await fetch(API+"/templates",{credentials:"include",cache:"no-store"});const data=await response.json();if(!response.ok)throw Error(data.error||"Şablonlar alınamadı");setApprovedTemplates(data.templates||[]);if(data.hasMore)setTemplateError("İlk 100 şablon listeleniyor.");}
     catch(e){setTemplateError(e instanceof Error?e.message:"Şablonlar alınamadı");setApprovedTemplates([]);}
     finally{setTemplateLoading(false);}
   }
@@ -166,13 +167,13 @@ function CampaignPanel(){
       <section className="rounded-xl border bg-background p-5 space-y-4">
         <div>
           <h2 className="font-bold text-lg">Yeni WhatsApp kampanyası</h2>
-          <p className="text-sm text-muted-foreground">Kampanya içeriği önce Meta WhatsApp Manager'da Marketing şablonu olarak onaylatılmalıdır. Onaylı şablonun metin alanlarını ve varsa görsel başlığını doldurun. Ürün ve kategori bağlantıları, emojiler yalnızca izin verilen değişken alanlarına eklenir.</p>
+          <p className="text-sm text-muted-foreground">Kampanya içeriği önce Meta WhatsApp Manager'da onaylatılmalıdır. Onaylı şablonun metin alanlarını ve varsa görsel başlığını doldurun. Ürün ve kategori bağlantıları, emojiler yalnızca izin verilen değişken alanlarına eklenir.</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1.5 text-sm"><span className="font-semibold">Kampanya adı</span>
             <Input value={title} onChange={e=>setTitle(e.target.value)} maxLength={120} placeholder="Kasım ayı yeni ürün fırsatları"/></label>
           <label className="space-y-1.5 text-sm"><span className="font-semibold">Meta şablon adı</span>
-            <select className="h-10 w-full rounded-md border bg-background px-3" value={templateName?templateName+"|"+language:""} onChange={e=>{const [n,l]=e.target.value.split("|");setTemplateName(n||"");setLanguage(l||"tr");setValues(Array(approvedTemplates.find(x=>x.name===n&&x.language===l)?.count||0).fill(""));setActiveSlot(0);setImageData("");setImageProductId("");}}><option value="">{templateLoading?"Yükleniyor...":"Onaylı şablon seç"}</option>{approvedTemplates.map(x=><option key={x.name+"|"+x.language} value={x.name+"|"+x.language}>{x.name} ({x.language})</option>)}</select><Button size="sm" variant="outline" type="button" disabled={templateLoading} onClick={()=>void loadTemplates()}>Şablonları yenile</Button>{templateError&&<span className="block text-xs text-muted-foreground">{templateError}</span>}</label>
+            <select className="h-10 w-full rounded-md border bg-background px-3" value={templateName?templateName+"|"+language:""} onChange={e=>{const [n,l]=e.target.value.split("|");setTemplateName(n||"");setLanguage(l||"tr");setValues(Array(approvedTemplates.find(x=>x.name===n&&x.language===l)?.count||0).fill(""));setActiveSlot(0);setImageData("");setImageProductId("");}}><option value="">{templateLoading?"Yükleniyor...":"Onaylı şablon seç"}</option>{approvedTemplates.map(x=><option key={x.name+"|"+x.language} value={x.name+"|"+x.language} disabled={!x.sendable}>{x.name} ({x.language}){x.sendable?"":" — "+x.reason}</option>)}</select><Button size="sm" variant="outline" type="button" disabled={templateLoading} onClick={()=>void loadTemplates()}>Şablonları yenile</Button>{templateError&&<span className="block text-xs text-muted-foreground">{templateError}</span>}{templateWarning&&<span role="note" className="block text-xs text-amber-700">{templateWarning}</span>}</label>
           <label className="space-y-1.5 text-sm"><span className="font-semibold">Şablon dili</span>
             <Input value={language} readOnly/></label>
           <label className="space-y-1.5 text-sm"><span className="font-semibold">Hedef kitle</span>
@@ -186,8 +187,8 @@ function CampaignPanel(){
         {selectedTemplate&&<div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-3 rounded-xl border p-4">
             <h3 className="font-bold">Kampanya içeriği</h3>
-            {values.map((value,i)=><label key={i} className="block space-y-1 text-sm"><span>Şablon alanı {i+1}</span><Input value={value} onFocus={()=>setActiveSlot(i)} onChange={e=>setValues(old=>old.map((v,j)=>j===i?e.target.value:v))} maxLength={700}/></label>)}
-            {selectedTemplate.count>0?<><label className="block text-xs font-medium">Eklenecek metin alanı<select className="mt-1 w-full rounded-md border bg-background p-2" value={activeSlot} onChange={e=>setActiveSlot(Number(e.target.value))}>{values.map((_,i)=><option key={i} value={i}>Alan {i+1}</option>)}</select></label><div className="flex flex-wrap gap-1">{["🔥","🎁","📦","⚡","🛒","✅","⭐","💥","❄️","☕"].map(emoji=><Button key={emoji} size="sm" variant="outline" type="button" onClick={()=>insert(emoji)}>{emoji}</Button>)}</div>
+            {values.map((value,i)=><label key={i} className="block space-y-1 text-sm"><span>{selectedTemplate.slots[i]?.label||"Şablon alanı "+(i+1)}</span><Input value={value} onFocus={()=>setActiveSlot(i)} onChange={e=>setValues(old=>old.map((v,j)=>j===i?e.target.value:v))} maxLength={selectedTemplate.slots[i]?.max??700}/></label>)}
+            {selectedTemplate.count>0?<><label className="block text-xs font-medium">Eklenecek metin alanı<select className="mt-1 w-full rounded-md border bg-background p-2" value={activeSlot} onChange={e=>setActiveSlot(Number(e.target.value))}>{values.map((_,i)=><option key={i} value={i}>{selectedTemplate.slots[i]?.label||"Alan "+(i+1)}</option>)}</select></label><div className="flex flex-wrap gap-1">{["🔥","🎁","📦","⚡","🛒","✅","⭐","💥","❄️","☕"].map(emoji=><Button key={emoji} size="sm" variant="outline" type="button" onClick={()=>insert(emoji)}>{emoji}</Button>)}</div>
             <div className="space-y-2 rounded-lg border p-3"><p className="font-semibold text-sm">Kategori / alt kategori</p><select aria-label="Ana kategori" value={category} onChange={e=>{setCategory(e.target.value);setSubcategory("");}} className="w-full rounded-md border bg-background p-2 text-sm"><option value="">Kategori seç</option>{tree?.categories.map(c=><option key={c} value={c}>{findB2BCategoryCard(tree,c)?.label||c}</option>)}</select><select aria-label="Alt kategori" value={subcategory} onChange={e=>setSubcategory(e.target.value)} className="w-full rounded-md border bg-background p-2 text-sm"><option value="">Alt kategori seç (isteğe bağlı)</option>{findB2BCategoryCard(tree??undefined,category)?.subcategories?.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><Button size="sm" disabled={!category} onClick={()=>{const card=findB2BCategoryCard(tree??undefined,category);const child=card?.subcategories?.find(c=>c.id===subcategory);insert((child?.name||card?.label||category)+" https://b2b.ecalisgan.com"+(subcategory?b2bSubcategoryHref(category,subcategory):b2bCategoryHref(category)));}}>Bağlantıyı ekle</Button></div></>:<p className="text-xs text-muted-foreground">Bu şablonun metni sabittir. Emoji, ürün veya kategori bağlantısı eklemek için değişkenli onaylı şablon seçin.</p>}
             {(selectedTemplate.count>0||selectedTemplate.image)&&<div className="space-y-2 rounded-lg border p-3"><p className="font-semibold text-sm">Ürün seç</p><Input value={productSearch} onChange={e=>setProductSearch(e.target.value)} placeholder="Ürün adı / stok kodu"/>{catalogError&&<p className="text-xs text-red-600">{catalogError}</p>}{productLoading?<p className="text-xs">Yükleniyor...</p>:<div className="max-h-52 overflow-y-auto space-y-2">{products.map(p=><div key={p.id} className="flex flex-wrap items-center gap-2 border-b pb-2">{p.hasImage&&<img src={"/api/admin/b2b-whatsapp-inbox/product-image/"+encodeURIComponent(p.id)} className="h-12 w-12 object-contain rounded border" alt=""/>}<span className="min-w-0 flex-1 text-xs">{p.name}</span>{selectedTemplate.count>0&&<Button size="sm" variant="outline" onClick={()=>insert(p.name+" "+p.url)}>Ekle</Button>}{selectedTemplate.image&&p.hasImage&&<Button size="sm" variant="outline" onClick={()=>{setImageProductId(p.id);setImageData("");}}>Görseli seç</Button>}</div>)}</div>}</div>}
             {selectedTemplate.image&&<div className="rounded-lg border p-3 space-y-2"><p className="text-sm font-bold">Kampanya görseli</p><Input type="file" accept="image/jpeg,image/png,image/webp" disabled={imageBusy} onChange={e=>void uploadImage(e.target.files?.[0])}/>{(imageData||imageProductId)&&<Button size="sm" variant="outline" onClick={()=>{setImageData("");setImageProductId("");}}>Görseli kaldır</Button>}</div>}
