@@ -10,7 +10,6 @@ import { ArrowLeft, CreditCard, FileDown, MapPin, PackageSearch, Route } from "l
 import { Button } from "@/components/ui/button";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useBranding } from "@/hooks/use-branding";
 
 async function loadJson<T>(url: string): Promise<T> {
   const response = await fetch(url, { credentials: "include" });
@@ -99,7 +98,7 @@ export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCrea
   const [bankStatementChecked, setBankStatementChecked] = useState(false);
   const [bankApprovalBusy, setBankApprovalBusy] = useState(false);
   const { toast } = useToast();
-  const { data: branding } = useBranding();
+  const [exporting,setExporting]=useState(false);
   const { data: current, isLoading: detailLoading, isError, error, refetch } = useQuery<any>({
     queryKey: ["/api/admin/orders/detail", selectedId],
     queryFn: () => loadJson(`/api/admin/orders/${encodeURIComponent(selectedId)}`),
@@ -135,6 +134,21 @@ export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCrea
     } finally {
       setBankApprovalBusy(false);
     }
+  }
+
+
+  async function exportOrder(variant:"standard"|"simple"){
+    if(!selectedId||exporting)return;
+    setExporting(true);
+    try{
+      const response=await apiRequest("POST",`/api/admin/orders/${encodeURIComponent(selectedId)}/pdf-link`,{variant});
+      const {url}=await response.json();
+      const target=new URL(url);
+      if(target.protocol!=="https:"||target.hostname!=="admin.ecalisgan.com"||!/^\/api\/admin\/orders\/pdf\/[0-9a-f]{64}$/.test(target.pathname))throw new Error("PDF bağlantısı doğrulanamadı");
+      window.location.assign(target.toString());
+    }catch(error){
+      toast({title:"PDF dışa aktarılamadı",description:error instanceof Error?error.message:"Tekrar deneyin.",variant:"destructive"});
+    }finally{setExporting(false);}
   }
 
 
@@ -206,14 +220,12 @@ export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCrea
                                     : "—"}
                                 </div>
                               </div>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => printA5Order(current, branding?.b2b_logo || "")}
-                              >
-                                <FileDown className="mr-2 h-4 w-4" />
-                                A5 Yazdır / PDF
-                              </Button>
+                              <div className="flex flex-wrap gap-2">
+                                <Button type="button" variant="outline" disabled={exporting} onClick={()=>void exportOrder("standard")}>
+                                  <FileDown className="mr-2 h-4 w-4" /> A5 Standart PDF
+                                </Button>
+                                <Button type="button" variant="outline" disabled={exporting} onClick={()=>void exportOrder("simple")}>A5 Sade Liste</Button>
+                              </div>
                             </div>
 
                             {storeId&&<DukkanB2BInvoicePanel key={storeId+":"+selectedId} storeId={storeId} orderId={selectedId} onCreated={onInvoiceCreated}/>}
@@ -398,113 +410,3 @@ function AddressCard({
     </div>
   );
 }
-
-function printA5Order(order: any, logo: string) {
-  const popup = window.open("", "_blank", "width=900,height=1100");
-  if (!popup) return;
-
-  const items = Array.isArray(order.items) ? order.items : [];
-  const billing = order.billing_details || {};
-  const shipping = order.shipping_address || {};
-  const delivery = deliveryName(order.shipping_method);
-  const deliveryInfo = deliverySummary(order);
-  const itemRows = items
-    .map(
-      (item: any) => `
-        <tr>
-          <td>
-            <strong>${escapeHtml(String(item.name || "Ürün"))}</strong>
-            <div class="muted">${escapeHtml(String(item.sku || ""))}</div>
-          </td>
-          <td>${Number(item.quantity || 0)} koli</td>
-          <td>${Number(item.unitsPerBox || 0)} adet</td>
-          <td>${Number(item.totalUnits || 0)} adet</td>
-        </tr>`,
-    )
-    .join("");
-
-  popup.document.write(`<!doctype html>
-<html lang="tr">
-<head>
-<meta charset="utf-8" />
-<title>${escapeHtml(String(order.order_number || "Sipariş"))}</title>
-<style>
-  /* Suppress browser-generated URL and page numbers; preserve document spacing. */
-  @page { size: A5 portrait; margin: 0; }
-  .print-content { padding: 10mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 10.5pt; }
-  header { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; border-bottom:2px solid #111; padding-bottom:8px; margin-bottom:12px; }
-  .logo { max-width: 42mm; max-height: 18mm; object-fit: contain; object-position:left; }
-  h1 { margin:0; font-size:16pt; }
-  .muted { color:#667085; font-size:8.5pt; margin-top:2px; }
-  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px; }
-  .box { border:1px solid #d0d5dd; border-radius:6px; padding:7px; }
-  .box b { display:block; margin-bottom:4px; }
-  table { width:100%; border-collapse:collapse; margin-top:8px; }
-  th, td { border-bottom:1px solid #d0d5dd; padding:6px 4px; text-align:left; vertical-align:top; }
-  th { font-size:8pt; color:#667085; }
-  .total { text-align:right; font-size:13pt; font-weight:700; margin-top:10px; }
-  .footer { margin-top:14px; border-top:1px solid #d0d5dd; padding-top:6px; color:#667085; font-size:8pt; }
-</style>
-</head>
-<body>
-<main class="print-content">
-<header>
-  <div>
-    ${logo ? `<img class="logo" src="${escapeHtml(logo)}" alt="Çalışkan B2B" />` : `<strong>ÇALIŞKAN B2B</strong>`}
-  </div>
-  <div style="text-align:right">
-    <h1>Sipariş</h1>
-    <div>${escapeHtml(String(order.order_number || "—"))}</div>
-    <div class="muted">${order.created_at ? new Date(order.created_at).toLocaleString("tr-TR") : ""}</div>
-  </div>
-</header>
-
-<div class="grid">
-  <div class="box">
-    <b>Fatura Adresi</b>
-    <strong>${escapeHtml(String(billing.companyName || "—"))}</strong>
-    <div>VKN: ${escapeHtml(String(billing.taxNumber || "—"))}</div>
-    <div>${escapeHtml(addressText(billing))}</div>
-  </div>
-  <div class="box">
-    <b>Teslimat: ${escapeHtml(delivery)}</b>
-    <div>${escapeHtml(deliveryInfo)}</div>
-    <strong>${escapeHtml(String(shipping.recipient || "—"))}</strong>
-    <div>${escapeHtml(addressText(shipping))}</div>
-    <div>${escapeHtml(String(shipping.phone || ""))}</div>
-  </div>
-</div>
-
-<table>
-  <thead>
-    <tr>
-      <th>Ürün</th>
-      <th>Koli</th>
-      <th>Koli içi</th>
-      <th>Toplam adet</th>
-    </tr>
-  </thead>
-  <tbody>${itemRows}</tbody>
-</table>
-
-<div class="total">Toplam: ${escapeHtml(money(Number(order.total_amount || 0)))}</div>
-<div class="footer">Sipariş hazırlık çıktısı · Çalışkan B2B</div>
-</main>
-<script>window.onload=()=>setTimeout(()=>window.print(),250);</script>
-</body>
-</html>`);
-  popup.document.close();
-}
-
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#039;",
-  }[char] || char));
-}
-

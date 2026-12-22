@@ -215,3 +215,27 @@ export async function sendPushToUsers(userIds: number[], payload: PushPayload, o
   const outcome = await sendExpoMessages(tokens, payload);
   return { ...outcome, tokenCount: tokens.length };
 }
+
+/** Headless iOS push: no alert, badge, sound, or customer data. */
+export async function sendBusinessWidgetRefresh(){
+  if(!pool)return;
+  const devices=await pool.query(`SELECT DISTINCT t.expo_token FROM mobile_push_tokens t JOIN users u ON u.id=t.user_id
+    WHERE t.app='business' AND t.platform='ios' AND t.active=TRUE AND t.session_active IS DISTINCT FROM FALSE
+      AND u.is_active=1 AND u.role IN ('admin','super_admin')`);
+  const tokens=devices.rows.map(row=>String(row.expo_token||"")).filter(Boolean);
+  for(let i=0;i<tokens.length;i+=100){
+    const chunk=tokens.slice(i,i+100);
+    const headers:Record<string,string>={"Content-Type":"application/json",Accept:"application/json"};
+    const accessToken=process.env.EXPO_ACCESS_TOKEN?.trim();
+    if(accessToken)headers.Authorization="Bearer "+accessToken;
+    const response=await fetch("https://exp.host/--/api/v2/push/send",{
+      method:"POST",headers,signal:AbortSignal.timeout(10000),
+      body:JSON.stringify(chunk.map(to=>({to,_contentAvailable:true,priority:"normal",data:{type:"pending_applications_changed"}})))
+    });
+    if(!response.ok)throw new Error("Widget silent push HTTP "+response.status);
+    const result=await response.json() as {data?:Array<{status?:string;details?:{error?:string}}>};
+    for(const [index,ticket] of (result.data||[]).entries()){
+      if(ticket.details?.error==="DeviceNotRegistered"&&chunk[index])await disableMobilePushToken(chunk[index]);
+    }
+  }
+}
