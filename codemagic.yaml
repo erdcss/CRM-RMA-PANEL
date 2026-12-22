@@ -303,6 +303,8 @@ workflows:
           set -e
           cd business-mobile
           npx expo prebuild --platform ios --clean --no-install
+          cmp widgets/native/PendingApplicationsWidget.swift ios/ExpoWidgetsTarget/PendingApplicationsWidget.swift
+          swiftc -frontend -parse ios/ExpoWidgetsTarget/PendingApplicationsWidget.swift
           cd ios
           pod install
           grep -q 'NiimbotPrinter' Podfile.lock || { echo 'NIIMBOT pod missing from Business native build'; exit 1; }

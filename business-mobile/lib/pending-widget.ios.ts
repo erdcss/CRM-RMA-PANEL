@@ -2,7 +2,7 @@ import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
 import Constants from "expo-constants";
 import {getBusinessSession, getBusinessToken, restoreBusinessSession} from "./auth";
-import {PENDING_APPLICATIONS_PATH, canShowPendingApplications, parsePendingApplicationCount} from "./pending-widget-model";
+import {PENDING_APPLICATIONS_PATH, canShowPendingApplications, parsePendingApplicationCount, pendingWidgetTimeline} from "./pending-widget-model";
 
 const TASK = "caliskan.business.pending-applications.refresh";
 const API = (process.env.EXPO_PUBLIC_API_URL || "https://admin.ecalisgan.com").replace(/\/$/,"");
@@ -21,11 +21,15 @@ async function publish(count: number | null, epoch: number) {
   if(epoch !== generation) return;
   // Refresh the expiry even when a legitimate zero is returned. Only the count,
   // never an admin credential or customer identity, enters widget shared storage.
-  if (count === null) widget.updateSnapshot({count:null,scheme:scheme()});
-  else widget.updateTimeline([
-    {date:new Date(),props:{count,scheme:scheme()}},
-    {date:new Date(Date.now()+6*60*60*1000),props:{count:null,scheme:scheme()}},
-  ]);
+  const timeline = pendingWidgetTimeline(count,scheme());
+  widget.updateTimeline(timeline);
+  // Check the persisted timeline before treating the publication as successful.
+  const stored = await widget.getTimeline();
+  if(epoch !== generation) return;
+  if(stored.length !== timeline.length || stored[0]?.props?.count !== timeline[0].props.count ||
+     stored[0]?.props?.scheme !== timeline[0].props.scheme) {
+    throw new Error("Widget zaman çizelgesi kaydedilemedi");
+  }
   previous = count;
   lastPublishedAt = Date.now();
 }
@@ -80,9 +84,9 @@ export async function startPendingWidget() {
   enabled=true;
   const epoch=generation;
   // Reset the old account's timeline before reading a new session.
-  if(previous === undefined) await publish(null,epoch).catch(()=>undefined);
+  if(previous === undefined) await publish(null,epoch).catch(error=>console.warn("Business widget initial state:",error));
   if(epoch!==generation || !enabled) return;
-  void refreshPendingWidget().catch(()=>undefined);
+  void refreshPendingWidget().catch(error=>console.warn("Business widget refresh:",error));
   try {
     if(!await TaskManager.isTaskRegisteredAsync(TASK) && epoch===generation && enabled)
       await BackgroundTask.registerTaskAsync(TASK,{minimumInterval:15});
