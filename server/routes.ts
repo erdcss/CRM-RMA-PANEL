@@ -14,6 +14,7 @@ import { registerBusinessAiProductRoutes } from "./business-ai-products";
 import { pool } from "./db";
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import { registerAdminPlatformRoutes } from "./admin-platform";
+import { registerBusinessWidgetLive } from "./business-widget-live";
 import {ensureB2BFulfillmentSchema,registerB2BFulfillmentRoutes} from "./b2b-order-fulfillment";
 import {customerOrderStatus} from "../shared/b2b-order-fulfillment";
 import {ensurePrivateProductSchema} from "./b2b-private-products";
@@ -3553,6 +3554,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   registerProductAIRoutes(app, requireAdmin);
   await registerAdminPlatformRoutes(app, requireAdmin);
+  await registerBusinessWidgetLive(app, requireAdmin, sessionUserId).catch(error=>console.error('Widget live setup failed',error));
   registerB2BFulfillmentRoutes(app,requireAdmin,sessionUserId,dispatchB2BMail);
   await registerB2BTimedCampaignRoutes(app, requireAdmin);
   // Only active users explicitly assigned to a Dükkan store can sign in here.
