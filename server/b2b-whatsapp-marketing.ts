@@ -3,6 +3,7 @@ import type {Express, Request, RequestHandler} from "express";
 import {createHmac, timingSafeEqual} from "node:crypto";
 import {pool} from "./db";
 import {staticMarketingTemplate} from "./b2b-automation-rules";
+import {describeCampaignTemplate,validCampaignValues,buildCampaignComponents} from "./b2b-campaign-template";
 import {automationEnabled} from "./b2b-automation-center";
 import {applyApprovalWhatsAppWebhook} from "./b2b-approval-whatsapp";
 import {ingestWhatsAppInbox,registerWhatsAppInboxRoutes} from "./b2b-whatsapp-inbox";
@@ -31,26 +32,6 @@ function config(){
 }
 function validTemplate(name:string){return /^[a-z][a-z0-9_]{2,127}$/.test(name);}
 function validLang(lang:string){return /^[a-z]{2}(?:_[A-Z]{2})?$/.test(lang);}
-// Support only approved positional body parameters and optional image header.
-function campaignShape(t:any):{body:string;count:number;image:boolean}|null{
-  if(t?.status!=="APPROVED"||t?.category!=="MARKETING"||!Array.isArray(t.components)||t.parameter_format==="NAMED")return null;
-  let body="",count=0,image=false,seenBody=false,seenHeader=false;
-  for(const x of t.components){
-    if(x.type==="BODY"&&!seenBody&&typeof x.text==="string"){
-      seenBody=true;body=x.text;
-      const slots=[...new Set(Array.from(body.matchAll(/\{\{(\d+)\}\}/g),(m:RegExpMatchArray)=>Number(m[1])))].sort((a,b)=>a-b);
-      if(slots.length>20||slots.some((n,i)=>n!==i+1)||body.replace(/\{\{\d+\}\}/g,"").includes("{{"))return null;
-      count=slots.length;
-    }else if(x.type==="HEADER"&&!seenHeader){
-      seenHeader=true;
-      if(x.format==="IMAGE")image=true;
-      else if(x.format!=="TEXT"||typeof x.text!=="string"||x.text.includes("{{"))return null;
-    }else if(x.type==="FOOTER"&&typeof x.text==="string"&&!x.text.includes("{{")){}
-    else if(x.type==="BUTTONS"&&Array.isArray(x.buttons)&&x.buttons.every((b:any)=>(b.type==="URL"&&typeof b.url==="string"&&!b.url.includes("{{"))||b.type==="PHONE_NUMBER")){}
-    else return null;
-  }
-  return seenBody?{body,count,image}:null;
-}
 async function metaTemplates(name?:string){
   const cfgValue=config(),waba=(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID||"").trim();
   if(!cfgValue||!/^\d{5,25}$/.test(waba))throw Error("WhatsApp Cloud API veya işletme hesabı ID eksik.");
@@ -346,7 +327,7 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
   });
   app.get(base+"/templates",requireAdmin,async(_req,res)=>{
     res.setHeader("Cache-Control","no-store");
-    try{const result=await metaTemplates();return res.json({templates:result.templates.flatMap(t=>{const shape=campaignShape(t);return shape?[{name:t.name,language:t.language,sendable:true,welcomeEligible:t.language==="tr"&&staticMarketingTemplate(t),...shape}]:[]}),hasMore:result.hasMore});}
+    try{const result=await metaTemplates();return res.json({templates:result.templates.filter(t=>t?.status==="APPROVED").map(t=>{const {shape,reason}=describeCampaignTemplate(t);return {name:t.name,language:t.language,category:t.category,sendable:!!shape,reason,welcomeEligible:t.language==="tr"&&staticMarketingTemplate(t),...(shape||{body:"",count:0,image:false,slots:[]})};}),hasMore:result.hasMore});}
     catch(e){return res.status(502).json({error:e instanceof Error?e.message:"Şablonlar alınamadı."});}
   });
   app.put(base+"/welcome-template",requireAdmin,async(req,res)=>{
@@ -371,12 +352,12 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
     try{
       await ensureMarketingSchema();
       const templates=await metaTemplates(template);
-      const shape=campaignShape(templates.templates.find(t=>t.name===template&&t.language===lang));
-      if(!shape)return res.status(409).json({error:"Onaylı ve desteklenen Marketing şablonu seçin."});
+      const {shape,reason}=describeCampaignTemplate(templates.templates.find(t=>t.name===template&&t.language===lang));
+      if(!shape)return res.status(409).json({error:"Bu şablon kullanılamıyor: "+reason+"."});
       const values=req.body?.values??[];
       const imageData=req.body?.imageData??"";
       const imageProductId=req.body?.imageProductId??"";
-      if(!Array.isArray(values)||values.length!==shape.count||values.some((v:any)=>typeof v!=="string"||!v.trim()||v.length>700||/[\r\n\t]| {5}/.test(v)))return res.status(400).json({error:"Şablonun tüm metin alanlarını tek satır halinde doldurun."});
+      if(!validCampaignValues(shape,values))return res.status(400).json({error:"Şablonun tüm alanlarını tek satır halinde ve karakter sınırını aşmadan doldurun."});
       if(typeof imageData!=="string"||imageData.length>2500000||typeof imageProductId!=="string"||imageProductId.length>128||(!shape.image&&(imageData||imageProductId))||(shape.image&&Boolean(imageData)===Boolean(imageProductId)))return res.status(400).json({error:"Görsel başlıklı şablon için tek görsel seçin."});
       if(imageData&&!/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(imageData))return res.status(400).json({error:"Geçerli JPG, PNG veya WebP görseli seçin."});
       if(imageProductId&&!await productImageAsset(imageProductId))return res.status(400).json({error:"Yayındaki ürünün görseli bulunamadı."});
@@ -405,17 +386,17 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
       const cfg=config()!;
       const saved=draft.rows[0];
       const result=await metaTemplates(saved.template_name);
-      const shape=campaignShape(result.templates.find(t=>t.name===saved.template_name&&t.language===saved.language));
+      const {shape}=describeCampaignTemplate(result.templates.find(t=>t.name===saved.template_name&&t.language===saved.language));
       if(!shape)return res.status(409).json({error:"Meta şablonu artık onaylı veya desteklenen durumda değil."});
       const content=saved.content||{},values=content.values||[];
-      if(!Array.isArray(values)||values.length!==shape.count)return res.status(409).json({error:"Şablon alanları değişmiş. Yeni taslak hazırlayın."});
-      const components:any[]=[];
+      if(!validCampaignValues(shape,values))return res.status(409).json({error:"Şablon alanları değişmiş. Yeni taslak hazırlayın."});
+      let imageHeader:unknown;
       if(shape.image){
         const asset=content.imageProductId?await productImageAsset(content.imageProductId):await resolveAsset(content.imageData);
         if(!asset)return res.status(409).json({error:"Kampanya görseli bulunamadı."});
-        components.push({type:"header",parameters:[await productImageHeader(asset,cfg)]});
+        imageHeader=await productImageHeader(asset,cfg);
       }
-      if(values.length)components.push({type:"body",parameters:values.map((v:string)=>({type:"text",text:v}))});
+      const components=buildCampaignComponents(shape,values,imageHeader);
       const client=await pool!.connect();
       try{
         await client.query("BEGIN");

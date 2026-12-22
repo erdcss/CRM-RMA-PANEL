@@ -2,6 +2,7 @@ import type { Express, RequestHandler } from "express";
 import { pool } from "./db";
 import {productImageAsset} from "./b2b-whatsapp-product-media";
 import {staticMarketingTemplate} from "./b2b-automation-rules";
+import {buildTemplateComponents,readTemplateForm,templateVariables} from "./b2b-template-editor";
 import {automationDefaults,automationEnabled,automationState,automationOverview,setAutomation,publicProducts,buildSalesDraft,localIntent,claimAutomation,finishAutomation,type AutomationKey} from "./b2b-automation-center";
 import { normalizeWaId, waTimestamp, isWaWindowOpen, waBody } from "./b2b-whatsapp-inbox-helpers";
 
@@ -79,7 +80,7 @@ function diagnostic(g:Awaited<ReturnType<typeof graph>>):string{
   const e=g.result?.error;
   const code=Number(e?.code), sub=Number(e?.error_subcode);
   const label=g.code+(Number.isSafeInteger(sub)&&sub>0?" / alt kod "+sub:"");
-  let detail=typeof e?.message==="string"?e.message.slice(0,800):"";
+  let detail=[e?.message,e?.error_user_msg].filter(x=>typeof x==="string").join(" — ").slice(0,800);
   for(const key of ["WHATSAPP_ACCESS_TOKEN","WHATSAPP_APP_SECRET","WHATSAPP_WEBHOOK_VERIFY_TOKEN"]){
     const secret=process.env[key]?.trim();
     if(secret)detail=detail.split(secret).join("[gizli]");
@@ -242,8 +243,48 @@ export function registerWhatsAppInboxRoutes(app:Express,requireAdmin:RequestHand
       const g=await graph(c,"/message_templates?fields=id,name,status,category,language,components&limit=100",undefined,waba);
       if(!g.ok)return res.status(502).json({error:diagnostic(g)});
       if(!Array.isArray(g.result?.data))return res.status(502).json({error:"Meta şablon listesi okunamadı"});
-      return res.json({templates:g.result.data.map((t:any)=>({id:String(t.id||""),name:String(t.name||""),status:String(t.status||""),category:String(t.category||""),language:String(t.language||""),sendable:staticMarketingTemplate(t)})),hasMore:!!g.result?.paging?.next});
+      return res.json({templates:g.result.data.map((t:any)=>({id:String(t.id||""),name:String(t.name||""),status:String(t.status||""),category:String(t.category||""),language:String(t.language||""),sendable:staticMarketingTemplate(t),...editState(t)})),hasMore:!!g.result?.paging?.next});
     }catch{return res.status(502).json({error:"Şablonlar alınamadı"});}
+  });
+  // Creating or editing sends the text to Meta review; no customer message is sent here.
+  app.post(base+"/templates",requireAdmin,async(req,res)=>{
+    const c=cfg(),waba=(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID||"").trim();
+    if(!c||!/^\d{5,25}$/.test(waba))return res.status(409).json({error:"WhatsApp işletme hesabı ayarı eksik"});
+    if(!req.is("application/json"))return res.status(415).json({error:"JSON gerekli"});
+    const name=String(req.body?.name||"").trim(),category=req.body?.category;
+    if(!/^[a-z][a-z0-9_]{2,127}$/.test(name))return res.status(400).json({error:"Şablon adı küçük İngilizce harf, rakam ve alt çizgiden oluşmalı."});
+    if(category!=="MARKETING"&&category!=="UTILITY")return res.status(400).json({error:"Kategori seçin."});
+    const built=buildTemplateComponents(req.body?.form);
+    if(!built.components)return res.status(400).json({error:built.error});
+    try{
+      const g=await graph(c,"/message_templates",{name,category,language:"tr",components:built.components},waba);
+      if(!g.ok||!g.result?.id)return res.status(502).json({error:g.ok?"Meta kaydı doğrulamadı; listeyi yenileyin.":diagnostic(g)});
+      return res.status(201).json({ok:true,status:String(g.result.status||"PENDING")});
+    }catch{return res.status(502).json({error:"Meta yanıtı alınamadı. Tekrar göndermeden önce listeyi yenileyin."});}
+  });
+  app.post(base+"/templates/:id",requireAdmin,async(req,res)=>{
+    const c=cfg(),waba=(process.env.WHATSAPP_BUSINESS_ACCOUNT_ID||"").trim(),id=String(req.params.id);
+    if(!c||!/^\d{5,25}$/.test(waba))return res.status(409).json({error:"WhatsApp işletme hesabı ayarı eksik"});
+    if(!req.is("application/json"))return res.status(415).json({error:"JSON gerekli"});
+    if(!/^\d{5,25}$/.test(id))return res.status(400).json({error:"Geçersiz şablon"});
+    const built=buildTemplateComponents(req.body?.form);
+    if(!built.components)return res.status(400).json({error:built.error});
+    try{
+      // The id must belong to our own account; never edit an arbitrary Graph object.
+      const list=await graph(c,"/message_templates?fields=id,name,status,category,language,components&limit=100",undefined,waba);
+      if(!list.ok)return res.status(502).json({error:diagnostic(list)});
+      const current=(Array.isArray(list.result?.data)?list.result.data:[]).find((t:any)=>String(t.id)===id);
+      if(!current)return res.status(404).json({error:"Şablon bulunamadı. Listeyi yenileyin."});
+      const state=editState(current);
+      if(!state.form)return res.status(409).json({error:state.editReason});
+      const count=templateVariables(built.components.find(x=>x.type==="BODY").text)!.length;
+      if(count!==state.form.examples.length&&await fixedVariables(current.name))return res.status(409).json({error:"Bu şablonu otomatik mesajlar kullanıyor; değişken sayısı "+state.form.examples.length+" olarak kalmalı."});
+      const running=await pool!.query("SELECT 1 FROM b2b_wa_marketing_campaigns WHERE template_name=$1 AND language=$2 AND status='running' LIMIT 1",[current.name,current.language]);
+      if(running.rowCount)return res.status(409).json({error:"Bu şablonla süren bir kampanya var. Kampanya bitince düzenleyin."});
+      const g=await graph(c,"",{components:built.components},id);
+      if(!g.ok||g.result?.success!==true)return res.status(502).json({error:g.ok?"Meta değişikliği doğrulamadı; listeyi yenileyin.":diagnostic(g)});
+      return res.json({ok:true});
+    }catch(e){console.error("WhatsApp template edit",e instanceof Error?e.message:"unknown");return res.status(502).json({error:"Sonuç doğrulanamadı. Tekrar göndermeden önce listeyi yenileyin."});}
   });
   app.get(base+"/messages",requireAdmin,async(req,res)=>{
     const contact=normalizeWaId(req.query.contact);
@@ -352,6 +393,16 @@ export function startWhatsAppSalesWorker(){
 
 // Only the CRM service owns the Meta credentials. Capture applications from
 // both storefront and mobile in the same transaction as the user change.
+function editState(t:any){
+  if(t?.name===alertTemplate)return {form:null,editReason:"Başvuru bildirimi bu metne bağlı; panelden değiştirilemez"};
+  const {form,reason}=readTemplateForm(t);
+  return {form,editReason:reason||""};
+}
+async function fixedVariables(name:string){
+  if(name===(process.env.WHATSAPP_APPROVAL_TEMPLATE_NAME||"").trim())return true;
+  const r=await pool!.query("SELECT value FROM platform_settings WHERE key='b2b_whatsapp_marketing_welcome_template' LIMIT 1");
+  return name===String(r.rows[0]?.value||process.env.WHATSAPP_MARKETING_WELCOME_TEMPLATE||"").trim();
+}
 const alertTo="905340432878";
 const alertTemplate="caliskan_yeni_firma_basvurusu_v1";
 const alertBody="Çalışkan B2B • Yeni üyelik başvurusu\nFirma: {{1}}\nTelefon: {{2}}\nBaşvuruyu yönetim panelinden inceleyebilirsiniz.";
