@@ -1,8 +1,6 @@
-request=business-widget-testflight-20261222-02
-source=pending-applications-widget-and-order-catalog-updates
+request=business-native-widget-render-fix-20261222
+source=fix-black-widget-native-swiftui-and-live-count
 workflow=caliskan-business-ios-testflight
 bundle=com.caliskangroup.business
-requestedSource=a2cb69bd3f1a49dd750d49e726f5edb802946439
+requestedSource=270f843b7b9083822673c9bd3da77fcc459ff729
 requireNiimbot=true
-
-appleAppGroupAssigned=true
