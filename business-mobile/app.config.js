@@ -14,9 +14,9 @@ module.exports = ({ config }) => {
       ["expo-widgets", {
         bundleIdentifier: isDevelopment ? "com.caliskangroup.business.dev.ExpoWidgetsTarget" : "com.caliskangroup.business.ExpoWidgetsTarget",
         groupIdentifier: isDevelopment ? "group.com.caliskangroup.business.dev" : "group.com.caliskangroup.business",
-        widgets: [{name:"PendingApplicationsWidget",displayName:"Bekleyen Başvurular",
-          description:"Onay bekleyen B2B firma başvurularının sayısı.",
-          ios:{supportedFamilies:["systemSmall"],contentMarginsDisabled:true}}]
+        widgets: [{name:"PendingApplicationsWidget",displayName:"Başvurular ve Günlük Satış",
+          description:"Bekleyen firma başvuruları. Kilit ekranında bugünkü satış tutarı da görünür.",
+          ios:{supportedFamilies:["systemSmall","accessoryRectangular"],contentMarginsDisabled:true}}]
       }],
       "expo-background-task",
       "./plugins/with-native-pending-widget.js",

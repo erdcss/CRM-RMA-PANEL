@@ -9,7 +9,27 @@ private let businessPendingKind = "PendingApplicationsWidget"
 struct BusinessPendingEntry: TimelineEntry {
   let date: Date
   let count: Int?
+  var sales: Double? = nil
   let scheme: String
+}
+
+private let businessMaxAge: TimeInterval = 6 * 60 * 60
+
+private var istanbulCalendar: Calendar {
+  var calendar = Calendar(identifier: .gregorian)
+  calendar.timeZone = TimeZone(identifier: "Europe/Istanbul") ?? TimeZone(secondsFromGMT: 3 * 60 * 60) ?? .current
+  return calendar
+}
+
+private func businessSalesText(_ sales: Double?) -> String {
+  guard let sales else { return "–" }
+  let millions = sales >= 1_000_000
+  let formatter = NumberFormatter()
+  formatter.locale = Locale(identifier: "tr_TR")
+  formatter.numberStyle = .decimal
+  formatter.maximumFractionDigits = millions ? 2 : 0
+  let text = formatter.string(from: NSNumber(value: millions ? sales / 1_000_000 : sales)) ?? "–"
+  return text + (millions ? " Mn ₺" : " ₺")
 }
 
 struct BusinessPendingTimelineProvider: TimelineProvider {
@@ -40,15 +60,37 @@ struct BusinessPendingTimelineProvider: TimelineProvider {
       let value = number?.intValue
       let count: Int? = value.flatMap { $0 >= 0 ? $0 : nil }
       let scheme = props["scheme"] as? String == "caliskanbusiness-dev" ? "caliskanbusiness-dev" : "caliskanbusiness"
-      return BusinessPendingEntry(date: Date(timeIntervalSince1970: time), count: count, scheme: scheme)
+      let amount = (props["sales"] as? NSNumber)?.doubleValue
+      let sales: Double? = amount.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+      return BusinessPendingEntry(date: Date(timeIntervalSince1970: time), count: count, sales: sales, scheme: scheme)
     }.sorted { $0.date < $1.date }
   }
 
   private func current(at now: Date, entries: [BusinessPendingEntry]) -> BusinessPendingEntry {
     guard let latest = entries.last(where: { $0.date <= now }) else { return missing(at: now) }
-    // Enforce the expiry even if WidgetKit reloads a previously persisted entry.
-    let count = now.timeIntervalSince(latest.date) <= 6 * 60 * 60 ? latest.count : nil
-    return BusinessPendingEntry(date: now, count: count, scheme: latest.scheme)
+    return display(latest, at: now)
+  }
+
+  // Enforce expiry even if WidgetKit reloads a persisted entry. Yesterday's sales
+  // must never be shown as today's.
+  private func display(_ entry: BusinessPendingEntry, at now: Date) -> BusinessPendingEntry {
+    let fresh = now.timeIntervalSince(entry.date) <= businessMaxAge
+    let today = istanbulCalendar.isDate(entry.date, inSameDayAs: now)
+    return BusinessPendingEntry(date: now, count: fresh ? entry.count : nil,
+      sales: fresh && today ? entry.sales : nil, scheme: entry.scheme)
+  }
+
+  // Now, then the moments at which the day's sales and the whole entry stop being valid.
+  private func timeline(for source: BusinessPendingEntry, at now: Date) -> [BusinessPendingEntry] {
+    var result = [display(source, at: now)]
+    let expiry = source.date.addingTimeInterval(businessMaxAge)
+    guard source.count != nil, expiry > now else { return result }
+    if let midnight = istanbulCalendar.date(byAdding: .day, value: 1, to: istanbulCalendar.startOfDay(for: now)),
+      midnight < expiry {
+      result.append(display(source, at: midnight))
+    }
+    result.append(BusinessPendingEntry(date: expiry, count: nil, scheme: source.scheme))
+    return result
   }
 
   private let timelineKey = "__expo_widgets_PendingApplicationsWidget_timeline"
@@ -71,7 +113,7 @@ struct BusinessPendingTimelineProvider: TimelineProvider {
       let count = cache["count"] as? Int, count >= 0,
       let updated = cache["updated"] as? Date, now.timeIntervalSince(updated) < 6 * 60 * 60
     else { return nil }
-    return BusinessPendingEntry(date: updated, count: count, scheme: defaultScheme)
+    return BusinessPendingEntry(date: updated, count: count, sales: cache["sales"] as? Double, scheme: defaultScheme)
   }
 
   private func fallback(at now: Date, token: String, entries: [BusinessPendingEntry]) -> BusinessPendingEntry {
@@ -100,15 +142,18 @@ struct BusinessPendingTimelineProvider: TimelineProvider {
         if let group = self.appGroup { UserDefaults(suiteName: group)?.removeObject(forKey: self.cacheKey) }
         completion(nil, true); return
       }
-      struct Payload: Decodable { let count: Int }
+      struct Payload: Decodable { let count: Int; let salesToday: Double? }
       guard http.statusCode == 200, let data,
         let value = try? JSONDecoder().decode(Payload.self, from: data), value.count >= 0
       else { completion(nil, false); return }
       let now = Date()
+      let sales: Double? = value.salesToday.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
       if let group = self.appGroup, self.credential() == token {
-        UserDefaults(suiteName: group)?.set(["credential": token, "count": value.count, "updated": now], forKey: self.cacheKey)
+        var cache: [String: Any] = ["credential": token, "count": value.count, "updated": now]
+        if let sales { cache["sales"] = sales }
+        UserDefaults(suiteName: group)?.set(cache, forKey: self.cacheKey)
       }
-      completion(BusinessPendingEntry(date: now, count: value.count, scheme: self.defaultScheme), false)
+      completion(BusinessPendingEntry(date: now, count: value.count, sales: sales, scheme: self.defaultScheme), false)
     }.resume()
   }
 
@@ -117,7 +162,7 @@ struct BusinessPendingTimelineProvider: TimelineProvider {
   func getSnapshot(in context: Context, completion: @escaping (BusinessPendingEntry) -> Void) {
     let now = Date()
     let entries = readEntries()
-    if let token = credential() { completion(fallback(at: now, token: token, entries: entries)) }
+    if let token = credential() { completion(display(fallback(at: now, token: token, entries: entries), at: now)) }
     else { completion(current(at: now, entries: entries)) }
   }
 
@@ -125,18 +170,73 @@ struct BusinessPendingTimelineProvider: TimelineProvider {
     let now = Date()
     let entries = readEntries()
     guard let token = credential() else {
-      let active = current(at: now, entries: entries)
-      completion(Timeline(entries: [active] + entries.filter { $0.date > now }, policy: .after(now.addingTimeInterval(15 * 60))))
+      let latest = entries.last(where: { $0.date <= now }) ?? missing(at: now)
+      completion(Timeline(entries: timeline(for: latest, at: now), policy: .after(now.addingTimeInterval(15 * 60))))
       return
     }
     liveEntry(token: token) { live, unauthorized in
       let now = Date()
       let active = unauthorized || self.credential() != token ? self.missing(at: now) :
         (live ?? self.fallback(at: now, token: token, entries: self.readEntries()))
-      let display = BusinessPendingEntry(date: now, count: active.count, scheme: active.scheme)
-      let expiry = active.date.addingTimeInterval(6 * 60 * 60)
-      let future = active.count != nil && expiry > now ? [self.missing(at: expiry)] : []
-      completion(Timeline(entries: [display] + future, policy: .after(now.addingTimeInterval(15 * 60))))
+      completion(Timeline(entries: self.timeline(for: active, at: now), policy: .after(now.addingTimeInterval(15 * 60))))
+    }
+  }
+}
+
+// Lock Screen: pending applications and today's paid sales in one widget.
+struct BusinessLockScreenView: View {
+  let entry: BusinessPendingEntry
+
+  private func row(_ title: String, _ value: String, spoken: String) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 4) {
+      Text(title)
+        .font(.system(size: 13, weight: .medium))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+      Spacer(minLength: 2)
+      Text(value)
+        .font(.system(size: 18, weight: .bold))
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .layoutPriority(1)
+        .widgetAccentable()
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(title + ": " + spoken)
+  }
+
+  private var content: some View {
+    VStack(spacing: 6) {
+      row("Başvuru", entry.count.map { String($0) } ?? "–",
+        spoken: entry.count.map { String($0) } ?? "henüz alınamadı")
+      row("Bugün satış", businessSalesText(entry.sales),
+        spoken: entry.sales == nil ? "henüz alınamadı" : businessSalesText(entry.sales))
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .widgetURL(URL(string: entry.scheme + "://pending-applications"))
+  }
+
+  @ViewBuilder
+  var body: some View {
+    if #available(iOSApplicationExtension 17.0, *) {
+      content.containerBackground(Color.clear, for: .widget)
+    } else {
+      content
+    }
+  }
+}
+
+struct BusinessWidgetRootView: View {
+  @Environment(\.widgetFamily) private var family
+  let entry: BusinessPendingEntry
+
+  @ViewBuilder
+  var body: some View {
+    if family == .accessoryRectangular {
+      BusinessLockScreenView(entry: entry)
+    } else {
+      BusinessPendingWidgetView(entry: entry)
     }
   }
 }
@@ -177,11 +277,11 @@ struct BusinessPendingWidgetView: View {
 struct PendingApplicationsWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: businessPendingKind, provider: BusinessPendingTimelineProvider()) { entry in
-      BusinessPendingWidgetView(entry: entry)
+      BusinessWidgetRootView(entry: entry)
     }
-    .configurationDisplayName("Bekleyen Başvurular")
-    .description("Onay bekleyen B2B firma başvurularının sayısı.")
-    .supportedFamilies([.systemSmall])
+    .configurationDisplayName("Başvurular ve Günlük Satış")
+    .description("Bekleyen firma başvuruları. Kilit ekranında bugünkü satış tutarı da görünür.")
+    .supportedFamilies([.systemSmall, .accessoryRectangular])
     .contentMarginsDisabled()
   }
 }

@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GlassTabBar } from "./components/GlassTabBar";
-import { restoreBusinessSession, signOut, type BusinessAuthUser } from "./lib/auth";
+import { isBusinessSessionUnreadable, restoreBusinessSession, signOut, type BusinessAuthUser } from "./lib/auth";
 import { apiRead, BUSINESS_PRODUCTS_PATH } from "./lib/api";
 import { startPendingWidget, stopPendingWidget, refreshPendingWidget } from "./lib/pending-widget";
 import { canShowPendingApplications, isPendingApplicationsWidgetUrl } from "./lib/pending-widget-model";
@@ -70,7 +70,7 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true;
-    void restoreBusinessSession()
+    const restore = () => restoreBusinessSession()
       .then((session) => {
         if (!mounted || !session) return;
         setUser(session.user);
@@ -78,7 +78,12 @@ export default function App() {
       })
       .catch((error) => console.warn("Business session restoration failed:", error))
       .finally(() => { if (mounted) setSessionReady(true); });
-    return () => { mounted = false; };
+    void restore();
+    // iOS can start the app in the background while the phone is locked. Retry on open.
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active" && isBusinessSessionUnreadable()) void restore();
+    });
+    return () => { mounted = false; listener.remove(); };
   }, []);
 
   useEffect(() => {
@@ -178,6 +183,8 @@ export default function App() {
   useEffect(()=>{
     if(!sessionReady)return;
     if(!user || !canShowPendingApplications(user.role)){
+      // A locked keychain is not a logout: keep the widget and its background tasks.
+      if(!user && isBusinessSessionUnreadable())return;
       void stopPendingWidget();
       return;
     }
