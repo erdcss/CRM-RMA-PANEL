@@ -14,5 +14,6 @@ export function makeBusinessApplicationAlert(input: {
     data: supplier
       ? {type:"supplier_application",supplierId:String(input.id)}
       : {type:"b2b_application",applicationId:String(input.id)},
+    ...(supplier ? {} : {contentAvailable:true}),
   };
 }

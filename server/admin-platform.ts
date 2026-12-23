@@ -11,7 +11,7 @@ import { supplierOrderView } from "./supplier-privacy";
 import { generateAdminOrderA5Pdf } from "./admin-order-a5-pdf";
 import { pool } from "./db";
 import { BUSINESS_PRODUCT_CATALOG_SQL, selectBusinessProductImage } from "./business-product-catalog";
-import { PENDING_APPLICATION_COUNT_SQL } from "./business-pending-applications";
+import { readBusinessWidgetSummary, LIVE_PAID_B2B_ORDER_SQL, LIVE_PLACED_B2B_ORDER_SQL, TODAY_SALES_SQL } from "./business-widget-summary";
 import {ensurePrivateProductSchema,parseAssignedCustomerId,approvedCustomerExists} from "./b2b-private-products";
 import { ensureB2BCustomerUsageSchema } from "./b2b-customer-insights";
 import { APPROVED_B2B_ORDER_SQL, ADMIN_PAID_B2B_ORDER_SQL, ADMIN_BANK_REVIEW_B2B_ORDER_SQL, ADMIN_MANAGEABLE_B2B_ORDER_SQL, ISTANBUL_TODAY_B2B_ORDER_SQL, DASHBOARD_ORDER_CUSTOMER_FIELDS_SQL, DASHBOARD_ORDER_CUSTOMER_JOINS_SQL } from "./b2b-approved-order-filter";
@@ -34,35 +34,6 @@ import { getMobileHomeLayout, saveMobileHomeLayout, registerHomepageMediaRoutes,
 import { registerReelMediaRoutes, saveCompatibleReelVideo, migrateLegacyReelVideo } from "./reels-media";
 import {activateCaliskanMetaDataset,CALISKAN_META_PIXEL_ID} from "./b2b-meta-dataset";
 
-// Dashboard must count placed, non-test orders only. Payment initialization
-// records are checkout drafts, not sales. Bank transfers count as placed orders
-// but do not contribute to paid revenue until approved.
-const LIVE_PLACED_B2B_ORDER_SQL = `
-  LOWER(TRIM(COALESCE(status, ''))) IN
-    ('awaiting_bank_transfer', 'awaiting_bank_confirmation', 'paid', 'paid_stock_review', 'approved', 'confirmed', 'onaylandi')
-  AND COALESCE(total_amount, 0) > 0
-  AND NULLIF(TRIM(COALESCE(order_number, '')), '') IS NOT NULL
-  AND COALESCE(order_number, '') NOT ILIKE 'DEMO-%'
-  AND COALESCE(order_number, '') NOT ILIKE 'TEST-%'
-  AND COALESCE(order_number, '') NOT ILIKE 'SAMPLE-%'
-  -- CLK order numbers contain their original UTC date. Historical records
-  -- with re-dated created_at values cannot be new sales.
-  AND (
-    COALESCE(order_number, '') !~ '^CLK-[0-9]{14}-[0-9A-Fa-f]{6}$'
-    OR (
-      (created_at AT TIME ZONE 'UTC')::date
-      BETWEEN TO_DATE(SUBSTRING(order_number FROM 5 FOR 8), 'YYYYMMDD') - 1
-          AND TO_DATE(SUBSTRING(order_number FROM 5 FOR 8), 'YYYYMMDD') + 1
-    )
-  )
-  AND LOWER(TRIM(COALESCE(payment_status, ''))) NOT IN ('failure', 'initialize_failed')
-  AND LOWER(TRIM(COALESCE(payment_status, ''))) NOT LIKE '3ds_failed%'
-`;
-const LIVE_PAID_B2B_ORDER_SQL = `
-  ${LIVE_PLACED_B2B_ORDER_SQL}
-  AND LOWER(TRIM(COALESCE(status, ''))) IN
-    ('paid', 'paid_stock_review', 'approved', 'confirmed', 'onaylandi')
-`;
 // Assign an internal Code128 barcode in the same transaction as the product write.
 // A table write lock serializes allocation against concurrent catalog writes, including bulk imports.
 async function withAssignedProductBarcode<T>(
@@ -1763,8 +1734,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
     res.setHeader("Cache-Control", "private, no-store");
     if (!pool) return res.status(503).json({error:"Veritabanı bağlantısı yok"});
     try {
-      const result=await pool.query(PENDING_APPLICATION_COUNT_SQL);
-      return res.json({count:Number(result.rows[0].count)});
+      return res.json(await readBusinessWidgetSummary(pool));
     } catch(error) {
       console.error("Pending Business widget count failed:",error);
       return res.status(500).json({error:"Başvuru sayısı alınamadı"});
@@ -2737,14 +2707,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
           WHERE is_active = TRUE
             AND stock <= GREATEST(5, units_per_box)
         `),
-        pool.query(`
-          SELECT COALESCE(SUM(total_amount), 0)::numeric AS amount
-          FROM b2b_orders
-          WHERE (created_at AT TIME ZONE 'Europe/Istanbul')::date =
-                (NOW() AT TIME ZONE 'Europe/Istanbul')::date
-            AND ${LIVE_PAID_B2B_ORDER_SQL}
-            AND created_at <= NOW()
-        `),
+        pool.query(TODAY_SALES_SQL),
         pool.query(`
           WITH days AS (
             SELECT generate_series((NOW() AT TIME ZONE 'Europe/Istanbul')::date - 6,

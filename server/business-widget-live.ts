@@ -1,12 +1,12 @@
 import type {Express, Request, RequestHandler} from "express";
 import {createHash, randomBytes} from "node:crypto";
 import {pool} from "./db";
-import {PENDING_APPLICATION_COUNT_SQL} from "./business-pending-applications";
+import {readBusinessWidgetSummary, shouldPushWidgetRefresh, type BusinessWidgetSummary} from "./business-widget-summary";
 import {sendBusinessWidgetRefresh} from "./push-notifications";
 
 const hash = (token:string) => createHash("sha256").update(token).digest("hex");
 const valid = (value:unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-const count = async () => Number((await pool!.query(PENDING_APPLICATION_COUNT_SQL)).rows[0].count);
+const summary = () => readBusinessWidgetSummary(pool!);
 const noStore: RequestHandler = (_req,res,next) => {res.setHeader("Cache-Control","private, no-store");next();};
 export async function registerBusinessWidgetLive(app:Express, admin:RequestHandler, userId:(req:Request)=>number|undefined) {
   if(!pool)return;
@@ -27,7 +27,7 @@ export async function registerBusinessWidgetLive(app:Express, admin:RequestHandl
         token=randomBytes(32).toString("hex");
         await pool!.query("INSERT INTO business_widget_access(token_hash,user_id,expires_at) VALUES($1,$2,NOW()+INTERVAL '30 days')",[hash(token),id]);
       }
-      return res.json({count:await count(),credential:token});
+      return res.json({...await summary(),credential:token});
     } catch(error){console.error("Widget access failed",error);return res.sendStatus(503);}
   });
   app.get(base+"/count",noStore,async(req,res)=>{
@@ -37,7 +37,7 @@ export async function registerBusinessWidgetLive(app:Express, admin:RequestHandl
       const active=await pool!.query(`SELECT 1 FROM business_widget_access w JOIN users u ON u.id=w.user_id
         WHERE w.token_hash=$1 AND w.expires_at>NOW() AND u.is_active=1 AND u.role IN ('admin','super_admin')`,[hash(token)]);
       if(!active.rowCount)return res.sendStatus(401);
-      return res.json({count:await count()});
+      return res.json(await summary());
     }catch(error){console.error("Widget live count failed",error);return res.sendStatus(503);}
   });
   app.delete(base+"/access",noStore,async(req,res)=>{
@@ -48,15 +48,21 @@ export async function registerBusinessWidgetLive(app:Express, admin:RequestHandl
   });
   // Counts can change via web, mobile or other workflows. Observe the canonical query,
   // notify only on changes and never put business data in the silent push payload.
-  let previous:number|undefined;
+  let sent:BusinessWidgetSummary|undefined;
+  let lastPush=0;
   let busy=false;
   let lastCleanup=0;
   const tick=async()=>{
     if(busy)return;busy=true;
     try {
-      const current=await count();
-      if(previous!==undefined && current!==previous)await sendBusinessWidgetRefresh();
-      previous=current;
+      const current=await summary();
+      if(!sent)sent=current;
+      else if(shouldPushWidgetRefresh(sent,current,Date.now()-lastPush)){
+        // Recorded first: a push outage must not repeat the push every 15 seconds.
+        sent=current;
+        lastPush=Date.now();
+        await sendBusinessWidgetRefresh();
+      }
       if(Date.now()-lastCleanup>24*60*60*1000){
         await pool!.query("DELETE FROM business_widget_access WHERE expires_at<=NOW()");
         lastCleanup=Date.now();
