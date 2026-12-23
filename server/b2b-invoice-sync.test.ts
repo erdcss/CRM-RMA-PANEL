@@ -38,7 +38,7 @@ async function setup() {
   const notified: Array<{ userId: number; vars: Record<string, string>; dedupe: string }> = [];
   const rendered: number[] = [];
   const deps = {
-    db,
+    db, mirrorDukkan: true,
     dukkanData: async (_db: SyncDb, _store: number, invoiceId: number) =>
       ({ invoice: { id: invoiceId }, lines: [], template: {}, officialInvoice: false as const, disclaimer: "" }),
     renderDukkan: async (data: any) => { rendered.push(Number(data.invoice.id)); return pdfBytes("dukkan-" + data.invoice.id); },
@@ -156,4 +156,19 @@ test("the production renderer draws a Dükkan sales invoice as a PDF", async () 
   });
   assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
   assert.ok(pdf.length > 1000 && pdf.length < 5 * 1024 * 1024);
+});
+
+test("production shows official invoices only and withdraws internal documents", async () => {
+  const { pg, deps } = await setup();
+  try {
+    await pg.exec(`INSERT INTO dukkan_invoices(store_id,party_id,kind,invoice_no,grand_total,b2b_order_id) VALUES(1,10,'sale','7001',1200,'ord-a'),(1,20,'sale','7002',500,'ord-b')`);
+    assert.equal((await syncB2BInvoices(deps)).created, 2);
+    await pg.exec("INSERT INTO b2b_invoices(user_id,invoice_number,order_number,total_amount) VALUES(2,'MAN-7','OTHER',10)");
+    await pg.query("INSERT INTO edm_b2b_official_links(order_id,invoice_number,archive,pdf) VALUES('ord-a','CLB2026000000001',FALSE,$1)", [pdfBytes("edm")]);
+    const r = await syncB2BInvoices({ ...deps, mirrorDukkan: undefined });
+    assert.deepEqual([r.created, r.removed], [1, 2]);
+    const rows = (await pg.query<any>("SELECT source,invoice_number FROM b2b_invoices ORDER BY source")).rows;
+    assert.deepEqual(rows, [{ source: "edm", invoice_number: "CLB2026000000001" }, { source: "manual", invoice_number: "MAN-7" }]);
+    assert.equal((await pg.query<any>("SELECT COUNT(*)::int AS n FROM dukkan_invoices")).rows[0].n, 2);
+  } finally { await pg.close(); }
 });

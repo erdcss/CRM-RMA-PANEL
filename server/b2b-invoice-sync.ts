@@ -1,6 +1,6 @@
-// Mirrors invoices issued outside the B2B panel into the customer's account:
-// posted Dükkan sales invoices of a cari linked to a B2B account, and EDM
-// official documents linked to a B2B order. Each mirrored invoice keeps its
+// Mirrors EDM official documents linked to a B2B order into the customer's
+// account. Internal Dükkan sales documents are not GİB invoices, so production
+// does not show them there (see mirrorDukkan). Each mirrored invoice keeps its
 // PDF in b2b_invoice_files, so the storefront and the mobile app can serve it
 // with the existing /api/b2b/invoices/:id/file route. Invoices issued after the
 // first run raise one invoice_issued notification (inbox + Expo push).
@@ -17,6 +17,9 @@ export type InvoiceSyncDeps = {
   renderDukkan: (data: DukkanPdfData) => Promise<Buffer>;
   notify: (userId: number, vars: Record<string, string>, dedupe: string) => Promise<unknown>;
   log?: (message: string, error?: unknown) => void;
+  /** Also list internal Dükkan sales documents. Off in production: customers see
+   * official invoices only, and previously mirrored internal rows are removed. */
+  mirrorDukkan?: boolean;
   /** Most PDFs rendered per run; the rest follow on the next runs. */
   renderLimit?: number;
 };
@@ -84,7 +87,7 @@ export async function syncB2BInvoices(deps: InvoiceSyncDeps) {
   const baselineAt = new Date((await db.query("SELECT baseline_at FROM b2b_invoice_sync_state WHERE id=1")).rows[0]?.baseline_at ?? Date.now());
   const result = { created: 0, updated: 0, removed: 0, notified: 0, pending: 0 };
 
-  const hasDukkan = await tableExists(db, "dukkan_invoices") && await tableExists(db, "dukkan_b2b_party_links");
+  const hasDukkan = deps.mirrorDukkan === true && await tableExists(db, "dukkan_invoices") && await tableExists(db, "dukkan_b2b_party_links");
   const hasEdm = await tableExists(db, "edm_b2b_official_links");
   const dukkanRows = hasDukkan ? (await db.query(DUKKAN_SOURCE_SQL)).rows : [];
   const edmRows = hasEdm ? (await db.query(EDM_SOURCE_SQL)).rows : [];
