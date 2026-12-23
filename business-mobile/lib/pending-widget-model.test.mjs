@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {canShowPendingApplications,parsePendingApplicationCount,isPendingApplicationsWidgetUrl,pendingWidgetTimeline,UNAVAILABLE_WIDGET_COUNT} from "./pending-widget-model.ts";
+import {canShowPendingApplications,parsePendingApplicationCount,isPendingApplicationsWidgetUrl,pendingWidgetTimeline,parseSalesToday,canKeepWidgetTimeline,UNAVAILABLE_WIDGET_COUNT} from "./pending-widget-model.ts";
 test("only actual admins and a valid numeric count, including zero",()=>{
   assert.equal(canShowPendingApplications("super_admin"),true);
   assert.equal(canShowPendingApplications("admin"),true);
@@ -36,4 +36,21 @@ test("only a scoped credential is carried forward, unavailable/logout clears acc
  assert.equal(t[1].props.credential,credential);
  assert.equal(pendingWidgetTimeline(null,"caliskanbusiness",0)[0].props.credential,undefined);
  assert.equal(pendingWidgetTimeline(1,"caliskanbusiness",0,"admin-token")[0].props.credential,undefined);
+});
+
+test("daily sales accept zero and decimals, anything else is unavailable",()=>{
+ for(const salesToday of [0,1250.5,1e6])assert.equal(parseSalesToday({salesToday}),salesToday);
+ for(const salesToday of [undefined,null,-1,"10",NaN,Infinity])assert.equal(parseSalesToday({salesToday}),null);
+ const t=pendingWidgetTimeline(3,"caliskanbusiness",0,undefined,1250.5);
+ assert.deepEqual(t.map(e=>e.props.sales),[1250.5,-1]);
+ assert.equal(pendingWidgetTimeline(3,"caliskanbusiness",0)[0].props.sales,-1);
+ assert.equal(pendingWidgetTimeline(null,"caliskanbusiness",0,undefined,50)[0].props.sales,-1);
+});
+
+test("a cold start keeps only the signed-in account's own timeline",()=>{
+ const own="a".repeat(64);
+ assert.equal(canKeepWidgetTimeline(own,own),true);
+ assert.equal(canKeepWidgetTimeline("b".repeat(64),own),false);
+ assert.equal(canKeepWidgetTimeline(undefined,undefined),false);
+ assert.equal(canKeepWidgetTimeline(undefined,own),false);
 });

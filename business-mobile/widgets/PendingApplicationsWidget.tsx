@@ -1,7 +1,7 @@
 import {Text, VStack} from "@expo/ui/swift-ui";
 import {containerBackground, background, font, foregroundStyle, padding, lineLimit, minimumScaleFactor, monospacedDigit, multilineTextAlignment, widgetURL} from "@expo/ui/swift-ui/modifiers";
 import {createWidget} from "expo-widgets";
-type Props = {count: number; scheme: string; credential?:string};
+type Props = {count: number; sales: number; scheme: string; credential?:string};
 
 const PendingApplications = (props: Props) => {
   'widget';

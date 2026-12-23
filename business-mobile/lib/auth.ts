@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import * as SecureStore from "expo-secure-store";
+import { deleteBackgroundItem, readBackgroundItem, writeBackgroundItem } from "./background-secure-store";
 import { businessReadCache } from "./read-cache";
 
 const API = (process.env.EXPO_PUBLIC_API_URL || "https://admin.ecalisgan.com").replace(/\/$/, "");
@@ -20,10 +20,16 @@ type BusinessSession = {
 
 let currentSession: BusinessSession | null = null;
 const BUSINESS_SESSION_KEY = "caliskan.business.session.v1";
+let sessionUnreadable = false;
+
+/** True when the keychain could not be read (locked phone). This is not a logout. */
+export function isBusinessSessionUnreadable() {
+  return sessionUnreadable && !currentSession;
+}
 
 async function forgetStoredSession() {
   if (Platform.OS !== "web") {
-    await SecureStore.deleteItemAsync(BUSINESS_SESSION_KEY).catch((error) => {
+    await deleteBackgroundItem(BUSINESS_SESSION_KEY).catch((error) => {
       console.warn("Business secure session cleanup failed:", error);
     });
   }
@@ -38,8 +44,10 @@ export async function restoreBusinessSession(): Promise<BusinessSession | null> 
 
   let stored: string | null = null;
   try {
-    stored = await SecureStore.getItemAsync(BUSINESS_SESSION_KEY);
+    stored = await readBackgroundItem(BUSINESS_SESSION_KEY);
+    sessionUnreadable = false;
   } catch (error) {
+    sessionUnreadable = true;
     console.warn("Business secure session read failed:", error);
     return null;
   }
@@ -188,9 +196,10 @@ export async function signIn(email: string, password: string): Promise<BusinessS
 
   businessReadCache.clear();
   currentSession = { user, token };
+  sessionUnreadable = false;
   if (Platform.OS !== "web") {
     try {
-      await SecureStore.setItemAsync(BUSINESS_SESSION_KEY, JSON.stringify(currentSession));
+      await writeBackgroundItem(BUSINESS_SESSION_KEY, JSON.stringify(currentSession));
     } catch (error) {
       console.warn("Business session could not be saved securely:", error);
     }
@@ -209,6 +218,7 @@ export function getBusinessToken() {
 export async function signOut() {
   const token = currentSession?.token;
   currentSession = null;
+  sessionUnreadable = false;
   businessReadCache.clear();
   await forgetStoredSession();
 
