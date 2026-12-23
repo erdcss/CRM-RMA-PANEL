@@ -102,3 +102,23 @@ test("portal document that does not match the order total is not linked and the 
     assert.equal((await t.db.query("SELECT state FROM edm_b2b_send_attempts WHERE order_id='o1'")).rows[0].state,"unknown");
   }finally{await t.close();}
 });
+test("automatic reconciliation links a sent invoice by its saved ETTN without writing to EDM",async()=>{
+  const saved=[process.env.B2B_BACKGROUND_WORKERS_ENABLED,process.env.VITE_APP_MODE,process.env.APP_SERVICE_MODE];
+  process.env.B2B_BACKGROUND_WORKERS_ENABLED="true";delete process.env.VITE_APP_MODE;delete process.env.APP_SERVICE_MODE;
+  const realTimeout=globalThis.setTimeout;let first:(()=>void)|undefined;
+  globalThis.setTimeout=((fn:any,ms?:number,...args:any[])=>{if(ms===20_000){first=fn;return {unref(){}};}return realTimeout(fn,ms,...args);}) as any;
+  let t:Awaited<ReturnType<typeof setup>>|undefined;
+  try{
+    t=await setup("absent");
+    assert.ok(first,"reconciler starts with background workers enabled");
+    await t.db.query("UPDATE edm_b2b_send_attempts SET uuid=$1,provider_status='(SOAP_FORMAT / SendInvoice / wsdl)'",[portal]);
+    first!();
+    let rows:any[]=[];
+    for(let i=0;i<100&&!rows.length;i++){await new Promise(r=>realTimeout(r,20));rows=(await t.db.query("SELECT order_id,invoice_number FROM edm_b2b_official_links")).rows;}
+    assert.deepEqual(rows,[{order_id:"o1",invoice_number:number}]);
+    assert.ok(!t.calls.some(c=>c.startsWith("LoadInvoice")||c.startsWith("SendInvoice")));
+  }finally{
+    globalThis.setTimeout=realTimeout;await t?.close();
+    ["B2B_BACKGROUND_WORKERS_ENABLED","VITE_APP_MODE","APP_SERVICE_MODE"].forEach((k,i)=>{if(saved[i]===undefined)delete process.env[k];else process.env[k]=saved[i];});
+  }
+});

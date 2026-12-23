@@ -363,9 +363,9 @@ export async function sendProductionB2BInvoice(input:ReturnType<typeof import(".
   operation="SendInvoice";
   const sent=await call(contract,operation,session,'<INVOICE UUID="'+input.uuid+'" TRXID="0" xmlns="">'+headerFields+'</INVOICE>',"production");
   const rows=Array.from(sent.matchAll(/<((?:[\w.-]+:)?)INVOICE\b([^>]*?)>([\s\S]*?)<\/\1INVOICE\s*>/g));
-  if(value(sent,"RETURN_CODE")!=="0"||rows.length!==1||attr(rows[0][2],"UUID")?.toLowerCase()!==input.uuid.toLowerCase())throw new EdmError("SOAP_FORMAT","SendInvoice");
+  if(value(sent,"RETURN_CODE")!=="0"||rows.length!==1||attr(rows[0][2],"UUID")?.toLowerCase()!==input.uuid.toLowerCase())throw new EdmError("SOAP_FORMAT","SendInvoice",undefined,undefined,value(sent,"RETURN_CODE")!=="0"?"SEND_RETURN_CODE_MISSING":rows.length!==1?"SEND_ROWS_"+rows.length:"SEND_UUID_NOT_CONFIRMED");
   const number=attr(rows[0][2],"ID")||"";
-  if(!/^[A-Z0-9]{16}$/i.test(number)||number==="ABC2009123456789")throw new EdmError("SOAP_FORMAT","SendInvoice");
+  if(!/^[A-Z0-9]{16}$/i.test(number)||number==="ABC2009123456789")throw new EdmError("SOAP_FORMAT","SendInvoice",undefined,undefined,"SEND_NUMBER_MISSING");
   return {uuid:input.uuid,number,status:decodeXml(value(rows[0][3],"STATUS")||"")};
  }catch(e){
   if(e instanceof EdmB2BPreflightError&&operation!=="SendInvoice")throw e;

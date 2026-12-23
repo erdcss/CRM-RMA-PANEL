@@ -10,6 +10,7 @@ import {fetchProductionEdmDocument,fetchProductionEdmStatus,sendProductionB2BInv
 import {buildB2BInvoiceUbl,configuredIssuer,b2bSendEnabled,sendInputSchema,type SendInput} from "./edm-b2b-ubl";
 import {validateB2BInvoiceXml} from "./edm-ubl-validate";
 import {officialUuidValid,verifyB2BOfficialXml} from "./edm-official-link";
+import {startOfficialLinkReconciler} from "./edm-official-reconcile";
 import {resolveEdmCariRecipient} from "./dukkan-b2b-customers";
 
 const activeMode=()=>process.env.EDM_MODE==="production"?"production":"test";
@@ -368,10 +369,13 @@ const invoiceMatch="i.user_id=o.user_id AND i.order_number=o.order_number AND CO
     }catch{return res.status(500).json({error:"EDM durum sorgusu başlatılamadı."});}
     finally{linking=false;}
   });
-  app.post("/api/admin/edm/b2b-orders/:id/official-link",admin,async(req,res)=>{
-    res.set("Cache-Control","private, no-store");
+  // Shared by the admin button and the automatic reconciliation. Read-only at
+  // EDM: it never loads, sends or reissues an invoice.
+  const reply=(status:number)=>({json:(body:Record<string,any>)=>({status,body})});
+  const linkOfficialDocument=async(id:string,body:any):Promise<{status:number;body:Record<string,any>}>=>{
+    const req={body},res={status:reply,json:reply(200).json};
     if(activeMode()!=="production"||req.body?.confirmed!==true)return res.status(400).json({error:"Canlı EDM ve açık bağlantı onayı gerekli."});
-    const id=String(req.params.id),uuid=req.body?.uuid,archive=req.body?.archive;
+    const uuid=req.body?.uuid,archive=req.body?.archive;
     if(!orderIdPattern.test(id)||!officialUuidValid(uuid)||typeof archive!=="boolean")return res.status(400).json({error:"Geçerli ETTN ve arşiv seçimi gerekli."});
     if(linking||sending)return res.status(429).json({error:"Başka bir belge kontrolü devam ediyor."});
     linking=true;
@@ -436,6 +440,22 @@ const invoiceMatch="i.user_id=o.user_id AND i.order_number=o.order_number AND CO
       }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
     }catch(error){const reason=error instanceof EdmB2BProviderError?error.message:"Yerel belge doğrulama veya kayıt hatası.";console.warn("[EDM document reconciliation]",reason);return res.status(502).json({error:"EDM belgesi doğrulanamadı. "+reason+" Tekrar fatura göndermeyin."});}
     finally{linking=false;}
+  };
+  app.post("/api/admin/edm/b2b-orders/:id/official-link",admin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    const r=await linkOfficialDocument(String(req.params.id),req.body);
+    return res.status(r.status).json(r.body);
+  });
+  startOfficialLinkReconciler({
+    pending:async()=>{
+      await ensureAttempts();
+      return (await pool.query("SELECT a.order_id,a.uuid::text,a.state "+
+        "FROM edm_b2b_send_attempts a JOIN b2b_orders o ON o.id::text=a.order_id "+
+        "WHERE a.state IN ('accepted','unknown') AND a.created_at>now()-interval '60 days' AND "+nonFailed+
+        " AND NOT EXISTS(SELECT 1 FROM edm_b2b_official_links l WHERE l.order_id=a.order_id)"+
+        " AND NOT EXISTS(SELECT 1 FROM b2b_invoices i WHERE "+invoiceMatch+") ORDER BY a.created_at DESC LIMIT 50")).rows;
+    },
+    link:(id,uuid)=>linkOfficialDocument(id,{uuid,archive:false,confirmed:true}),
   });
   app.get("/api/admin/edm/b2b-orders/:id/official-pdf",admin,async(req,res)=>{
     res.set("Cache-Control","private, no-store");res.set("X-Content-Type-Options","nosniff");

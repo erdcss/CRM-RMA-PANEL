@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseMarkupPercent,parsePriceInput,productProfitPreview,suggestedSaleFromMarkup,vatPriceFromNet } from "./dukkan-profit-price";
+import { parseMarkupPercent,parsePriceInput,productProfitPreview,suggestedSaleFromMarkup,vatPriceFromNet,suggestedVatSaleFromMarkup,netProfitPreview,priceWithVat,priceWithoutVat } from "./dukkan-profit-price";
 
 test("quick markup 10/20/30 percent derives sale from purchase, not from current sale",()=>{
   assert.equal(suggestedSaleFromMarkup("100",10),110);
@@ -56,4 +56,29 @@ test("Explicit VAT price addition supports requested 8, 10 and 20 percent rates"
  for(const v of ["","0","-1","1.999","1e3","abc","99999999999"])assert.equal(vatPriceFromNet(v,20),null);
  assert.equal(vatPriceFromNet("375",18),null);
  assert.equal(vatPriceFromNet("1000000000",20),null);
+});
+
+test("markup with VAT saves a VAT-inclusive sale price and keeps the chosen net profit",()=>{
+  const excluded={rate:20,purchaseIncludesVat:false} as const,included={rate:20,purchaseIncludesVat:true} as const;
+  assert.equal(suggestedVatSaleFromMarkup("100",20,excluded),144);
+  assert.equal(suggestedVatSaleFromMarkup("120",20,included),144);
+  for(const [purchase,vat] of [["100",excluded],["120",included]] as const){
+    const p=netProfitPreview(purchase,"144",vat);
+    assert.ok(p);
+    assert.deepEqual([p.saleNet,p.saleVat,p.purchaseNet,p.profit],[120,24,100,20]);
+    assert.ok(Math.abs(p.markupPercent-20)<1e-9);
+  }
+});
+test("a sale price that only covers VAT shows no profit, and a lower one a loss",()=>{
+  const vat={rate:20,purchaseIncludesVat:false} as const;
+  assert.equal(netProfitPreview("100","120",vat)?.profit,0);
+  assert.equal(netProfitPreview("100","110",vat)?.profit,-8.33);
+  assert.equal(netProfitPreview("","110",vat),null);
+  assert.equal(netProfitPreview("100","",vat),null);
+});
+test("net price survives the round trip through the VAT-inclusive price",()=>{
+  for(const rate of [1,10,20])for(let kurus=1;kurus<20000;kurus+=7){
+    const net=kurus/100;
+    assert.equal(priceWithoutVat(priceWithVat(net,rate)!,rate),net);
+  }
 });

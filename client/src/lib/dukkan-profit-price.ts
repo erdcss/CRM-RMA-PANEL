@@ -63,3 +63,38 @@ export function vatPriceFromNet(netValue:string|number,rate:number){
   if(grossMinor>100_000_000_000)return null;
   return {net:netMinor/100,vat:vatMinor/100,gross:grossMinor/100};
 }
+
+// New-product price box. The saved sale price is VAT-inclusive, as the B2B
+// storefront labels it. Net profit compares VAT-exclusive sale and purchase;
+// shipping, commission and other overhead are not included.
+export const PRODUCT_VAT_RATES=[1,10,20] as const;
+export type ProductVatRate=typeof PRODUCT_VAT_RATES[number];
+export type ProductVatSettings={rate:ProductVatRate;purchaseIncludesVat:boolean};
+const cents=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
+export function priceWithVat(netValue:string|number,rate:number):number|null{
+  const net=parsePriceInput(netValue);
+  if(net===null)return null;
+  const gross=cents(net*(100+rate)/100);
+  return gross<=1_000_000_000?gross:null;
+}
+export function priceWithoutVat(grossValue:string|number,rate:number):number|null{
+  const gross=parsePriceInput(grossValue);
+  return gross===null?null:cents(gross*100/(100+rate));
+}
+export function suggestedVatSaleFromMarkup(purchaseValue:string|number,markupValue:string|number,vat:ProductVatSettings):number|null{
+  const purchase=parsePriceInput(purchaseValue),markup=parseMarkupPercent(markupValue);
+  if(purchase===null||purchase<=0||markup===null)return null;
+  const gross=vat.purchaseIncludesVat?purchase:purchase*(100+vat.rate)/100;
+  const sale=cents(gross*(1+markup/100));
+  return sale<=1_000_000_000?sale:null;
+}
+export function netProfitPreview(purchaseValue:string|number,saleValue:string|number,vat:ProductVatSettings){
+  const purchase=parsePriceInput(purchaseValue),sale=parsePriceInput(saleValue);
+  if(purchase===null||purchase<=0||sale===null||sale<=0)return null;
+  const saleNet=priceWithoutVat(sale,vat.rate)!;
+  const purchaseNet=vat.purchaseIncludesVat?priceWithoutVat(purchase,vat.rate)!:purchase;
+  if(purchaseNet<=0||saleNet<=0)return null;
+  const profit=cents(saleNet-purchaseNet);
+  return {saleNet,saleVat:cents(sale-saleNet),purchaseNet,profit,
+    markupPercent:profit/purchaseNet*100,marginPercent:profit/saleNet*100};
+}
