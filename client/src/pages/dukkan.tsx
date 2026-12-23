@@ -38,6 +38,7 @@ import {DukkanShippingType,DukkanShippingLabelDialog} from "@/components/dukkan-
 import { DukkanCariActionsDrawer } from "@/components/dukkan-cari-actions-drawer";
 import {DukkanNewProductProfitPanel} from "@/components/dukkan-new-product-profit-panel";
 import {DukkanCampaignPriceControl} from "@/components/dukkan-campaign-price-control";
+import type {ProductVatSettings} from "@/lib/dukkan-profit-price";
 import {applyDukkanNewProductMarkup,updateDukkanNewProductPrice,type DukkanMarkupChoice} from "@/lib/dukkan-product-create-markup";
 import {DEFAULT_PRODUCT_TOOLBAR,paginateDukkanProducts,restoreProductToolbar,selectDukkanProducts,type ProductToolbarState} from "@/lib/dukkan-product-toolbar";
 import { Building2, Plus, Copy, Pencil, RefreshCw, Store, Trash2, ShieldCheck, Eye, EyeOff, Download, Activity, Users, Package, FileText, BarChart3, ChevronRight, ArrowUpRight, LayoutDashboard, Wallet, Landmark, ReceiptText, Boxes, Clock3, Search, Menu, X, Lock, ImagePlus, Link2, CheckCircle2, UploadCloud, Loader2 } from "lucide-react";
@@ -176,6 +177,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const [newProductMarkup,setNewProductMarkup]=useState<DukkanMarkupChoice>(null);
   const [newProductCampaignEnabled,setNewProductCampaignEnabled]=useState(false);
   const [newProductCustomMarkup,setNewProductCustomMarkup]=useState("");
+  const [newProductVat,setNewProductVat]=useState<ProductVatSettings>({rate:20,purchaseIncludesVat:false});
   const [lines,setLines]=useState<DocLine[]>([{...NEW_LINE}]);
   const [notice,setNotice]=useState("");
   const [error,setError]=useState("");
@@ -549,20 +551,26 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     setNotice("AI taslağı hazır. Belge alanlarını ve eşleşmeyen kayıtları kontrol edip Kaydet ve İşle düğmesine basın.");
     setError("");
   };
+  // Prices of a Dükkan product sit in their own box on the right of the form.
+  const productPriceBox=section==="products"&&!editingCatalogId;
   const put=(k:string,v:string)=>{
     if(section==="products"&&k==="salePrice")setNewProductMarkup(null);
     setDraft(d=>section==="products"
-      ?updateDukkanNewProductPrice(d,k,v,newProductMarkup,newProductCustomMarkup)
+      ?updateDukkanNewProductPrice(d,k,v,newProductMarkup,newProductCustomMarkup,newProductVat)
       :{...d,[k]:v});
+  };
+  const changeNewProductVat=(vat:ProductVatSettings)=>{
+    setNewProductVat(vat);
+    setDraft(d=>applyDukkanNewProductMarkup(d,newProductMarkup,newProductCustomMarkup,vat));
   };
   const selectNewProductMarkup=(selection:Exclude<DukkanMarkupChoice,null>)=>{
     setNewProductMarkup(selection);
-    setDraft(d=>applyDukkanNewProductMarkup(d,selection,newProductCustomMarkup));
+    setDraft(d=>applyDukkanNewProductMarkup(d,selection,newProductCustomMarkup,newProductVat));
   };
   const changeNewProductCustomMarkup=(value:string)=>{
     setNewProductCustomMarkup(value);
     setNewProductMarkup("custom");
-    setDraft(d=>applyDukkanNewProductMarkup(d,"custom",value));
+    setDraft(d=>applyDukkanNewProductMarkup(d,"custom",value,newProductVat));
   };
   const saveDraftInvoice=async()=>{
     if(!storeId||busy||!isWriter||!["sales","purchases"].includes(section)||editingInvoiceId||(section==="purchases"&&!canAccount))return;
@@ -1249,8 +1257,9 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
               <h3 className="mb-4 text-base font-black text-[#122b4f]">
                 {editingCatalogId?"B2B ürün bilgilerini düzenle":editingProductId?"Ürün bilgilerini düzenle":editingPartyId?"Cari hesap bilgilerini düzenle":editingInvoiceId?"Satış faturasını düzenle":invoiceCopySource?"Fatura kopyası oluştur · "+invoiceCopySource:"Yeni kayıt oluştur"}
               </h3>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {fields.map(f=><div key={f.key} className="min-w-0">
+              <div className={productPriceBox?"grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:grid-rows-[auto_1fr]":""}>
+              <div className={"grid grid-cols-1 gap-3 sm:grid-cols-2 "+(productPriceBox?"":"lg:grid-cols-3")}>
+                {fields.filter(f=>!productPriceBox||!["purchasePrice","salePrice"].includes(f.key)).map(f=><div key={f.key} className="min-w-0">
                   {["sales","purchases"].includes(section)&&f.key==="partyId"?<><span className="mb-1 block text-xs font-semibold">{f.label}</span><DukkanInvoicePicker kind="party" items={parties} value={draft.partyId||""} onChange={v=>put("partyId",v)} disabled={busy}/></>:<label className="block min-w-0"><span className="mb-1 block text-xs font-semibold">{f.label}</span>
                   {f.type==="select"?<select className={inputClass} required={f.required} disabled={section==="sales"&&f.key==="kind"&&Boolean(editingInvoiceId)} value={draft[f.key]||""} onChange={e=>put(f.key,e.target.value)}>
                     <option value="">Seçiniz</option>{f.options?.map(opt=><option key={opt.value} value={opt.value}>{opt.label}</option>)}
@@ -1265,19 +1274,27 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                        campaignPrice={draft.campaignPrice||""} enabled={newProductCampaignEnabled}
                        disabled={busy} onToggle={setNewProductCampaignEnabled}
                        onChange={value=>setDraft(current=>({...current,campaignPrice:value}))}/>}
-                   {section==="products"&&f.key==="salePrice"&&!editingCatalogId&&
-                    <DukkanNewProductProfitPanel
-                      purchasePrice={draft.purchasePrice||""}
-                      salePrice={draft.salePrice||""}
-                      selection={newProductMarkup}
-                      customMarkup={newProductCustomMarkup}
-                      disabled={busy}
-                      onSelect={selectNewProductMarkup}
-                      onManualRateChange={changeNewProductCustomMarkup}
-                    />}
                 </div>)}
               </div>
-              {section==="products"&&<div className="mt-5 space-y-4">
+              {productPriceBox&&<DukkanNewProductProfitPanel
+                purchasePrice={draft.purchasePrice||""}
+                salePrice={draft.salePrice||""}
+                campaignPrice={newProductCampaignEnabled?draft.campaignPrice||"":""}
+                vat={newProductVat}
+                selection={newProductMarkup}
+                customMarkup={newProductCustomMarkup}
+                disabled={busy}
+                onPriceChange={put}
+                onVatChange={changeNewProductVat}
+                onSelect={selectNewProductMarkup}
+                onManualRateChange={changeNewProductCustomMarkup}
+              >
+                <DukkanCampaignPriceControl salePrice={draft.salePrice||""}
+                  campaignPrice={draft.campaignPrice||""} enabled={newProductCampaignEnabled}
+                  disabled={busy} onToggle={setNewProductCampaignEnabled}
+                  onChange={value=>setDraft(current=>({...current,campaignPrice:value}))}/>
+              </DukkanNewProductProfitPanel>}
+              {section==="products"&&<div className={"min-w-0 space-y-4 "+(productPriceBox?"":"mt-5")}>
                 <div onDragEnter={productImagesDragEnter} onDragOver={productImagesDragOver}
                   onDragLeave={productImagesDragLeave} onDrop={productImagesDrop}
                   className={"rounded-2xl border bg-white p-4 transition-colors "+(draggingProductImages
@@ -1329,6 +1346,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                   </span>
                 </label>
               </div>}
+              </div>
               {["sales","purchases"].includes(section)&&<DukkanShippingType base={base} value={draft.shippingType||""} onChange={v=>setDraft(old=>({...old,shippingType:v,shippingCarrierName:v===old.shippingType?old.shippingCarrierName:"",shippingCostPayer:v===old.shippingType?old.shippingCostPayer:"",shippingCostAmount:v===old.shippingType?old.shippingCostAmount:"",freightCompanyId:v.trim().toLocaleLowerCase("tr-TR")==="ambar"?old.freightCompanyId:""}))} freightCompanyId={section==="sales"&&draft.kind!=="sale_return"?String(draft.freightCompanyId||""):undefined} onFreightCompanyChange={section==="sales"&&draft.kind!=="sale_return"?v=>put("freightCompanyId",v):undefined} packageCount={draft.packageCount||""} onPackageCountChange={v=>put("packageCount",v)} carrierName={draft.shippingCarrierName||""} onCarrierChange={v=>put("shippingCarrierName",v)} shippingCost={section==="sales"&&draft.kind!=="sale_return"?{payer:draft.shippingCostPayer||"",amount:draft.shippingCostAmount||"",onChange:(payer,amount)=>setDraft(old=>({...old,shippingCostPayer:payer,shippingCostAmount:amount})),required:!editingInvoiceId}:undefined} disabled={busy}/>}
               {["sales","purchases"].includes(section)&&<p className="mt-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-900">{editingInvoiceId?"Mevcut fatura numarası korunur. Düzenleme stok ve cari hareketlerine yansır.":"Fatura Numarası: Kaydettiğinizde sistem tarafından benzersiz 14 haneli rakam atanacaktır."}</p>}
               {["sales","purchases","orders"].includes(section)&&<div className="mt-5">
