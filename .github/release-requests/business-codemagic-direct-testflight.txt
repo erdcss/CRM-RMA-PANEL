@@ -1,6 +1,6 @@
-request=business-live-widget-20261222
-source=secure-native-live-count-silent-push
+request=business-lock-widget-sales-20261223
+source=lock-screen-widget-daily-sales-locked-phone-refresh
 workflow=caliskan-business-ios-testflight
 bundle=com.caliskangroup.business
-requestedSource=bdd231bbdaa671bd1204d42c7eae47de3437ac5a
+requestedSource=32370a09bf6a41cd7c1f756955b642a6ab1e41d2
 requireNiimbot=true
