@@ -130,7 +130,7 @@ export function B2BHeader({ middle }: { middle?: ReactNode }) {
                 <PackageSearch className="h-4 w-4 sm:mr-2" />
                 <span className="hidden sm:inline">Siparişler</span>
                 {itemCount > 0 ? (
-                  <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-[10px] font-bold text-slate-950">
+                  <span className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#ffcc00] px-1 text-[10px] font-bold leading-none text-slate-950 ring-2 ring-white sm:static sm:ml-1 sm:h-5 sm:min-w-5 sm:bg-white sm:px-1.5 sm:ring-0">
                     {itemCount > 99 ? "99+" : itemCount}
                   </span>
                 ) : null}
