@@ -63,13 +63,46 @@ export async function createManualStockMovement(
 
 export const MAX_BULK_STOCK_ITEMS=200;
 
+export type BulkStockItem={productId:number;requestKey?:string}&
+  ({delta:number;setZero?:false}|{setZero:true;delta?:undefined});
+
+/** Clears whatever stock the product holds when the row lock is taken, so a sale
+ * posted after the page was loaded cannot leave a remainder. */
+async function zeroStock(
+  client:PoolClient,
+  args:{storeId:number;productId:number;actor:number;note:string;requestKey?:string},
+):Promise<ManualStockResult> {
+  const {storeId,productId,requestKey}=args;
+  if(requestKey){
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",
+      ["dukkan_stock_"+storeId+"_"+requestKey]);
+    const prior=await client.query(
+      "SELECT m.*,p.stock FROM dukkan_stock_movements m "+
+      "JOIN dukkan_products p ON p.store_id=m.store_id AND p.id=m.product_id "+
+      "WHERE m.store_id=$1 AND m.request_key=$2 LIMIT 1",[storeId,requestKey]);
+    if(prior.rows[0]){
+      if(Number(prior.rows[0].product_id)!==productId||prior.rows[0].note!==args.note.trim())
+        throw error("Bu işlem kimliği farklı stok bilgileriyle daha önce kullanılmış.",409);
+      return {...prior.rows[0],replayed:true};
+    }
+  }
+  const product=await client.query(
+    "SELECT stock FROM dukkan_products WHERE store_id=$1 AND id=$2 "+
+    "AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE",[storeId,productId]);
+  if(!product.rows[0])throw error("Ürün bulunamadı.",409);
+  const stock=Number(product.rows[0].stock);
+  // Already empty: a zero movement would only add noise to the history.
+  if(stock===0)return {id:0,product_id:productId,delta:0,stock:0,replayed:true};
+  return createManualStockMovement(client,{...args,delta:-stock});
+}
+
 /** Posts one manual movement per product. Must run inside a transaction: any
  * rejected product throws, so the caller rolls back the whole batch. */
 export async function createBulkManualStockMovements(
   client: PoolClient,
   args:{
     storeId:number;actor:number;note:string;
-    items:Array<{productId:number;delta:number;requestKey?:string}>;
+    items:BulkStockItem[];
   },
 ):Promise<ManualStockResult[]> {
   const {storeId,actor,note,items}=args;
@@ -82,7 +115,10 @@ export async function createBulkManualStockMovements(
   const saved:ManualStockResult[]=[];
   for(const item of ordered){
     try{
-      saved.push(await createManualStockMovement(client,{storeId,actor,note,...item}));
+      const common={storeId,actor,note,productId:item.productId,requestKey:item.requestKey};
+      saved.push(item.setZero
+        ?await zeroStock(client,common)
+        :await createManualStockMovement(client,{...common,delta:item.delta}));
     }catch(e){
       if((e as {status?:number}).status!==409)throw e;
       const product=await client.query(

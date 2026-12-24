@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import type { PoolClient } from "pg";
-import { createManualStockMovement, createBulkManualStockMovements, changeManualStockMovement } from "./dukkan-stock-adjustments";
+import { type BulkStockItem, createManualStockMovement, createBulkManualStockMovements, changeManualStockMovement } from "./dukkan-stock-adjustments";
 import { dukkanStockHistorySql,dukkanStockTotalsSql } from "./dukkan-stock-ledger";
 
 test("manual stock add, edit, remove, retry and audit stay transactional",async()=>{
@@ -116,7 +116,7 @@ test("bulk stock posts every product or none, and retries do not double count",a
       "INSERT INTO dukkan_products(id,store_id,name,stock) VALUES(1,1,'Şemsiye',24),(2,1,'Termos',5),(3,2,'Başka mağaza',50);");
     const c={query:async(sql:string,params?:unknown[])=>sql.includes("pg_advisory_xact_lock")
       ?{rows:[],rowCount:1}:db.query(sql,params as any[])} as unknown as PoolClient;
-    const bulk=async(items:Array<{productId:number;delta:number;requestKey?:string}>,note="Toplu sayım")=>{
+    const bulk=async(items:BulkStockItem[],note="Toplu sayım")=>{
       await db.exec("BEGIN");
       try{
         const saved=await createBulkManualStockMovements(c,{storeId:1,actor:1,note,items});
@@ -144,5 +144,19 @@ test("bulk stock posts every product or none, and retries do not double count",a
 
     await bulk([{productId:1,delta:-30},{productId:2,delta:-1.5}]);
     assert.deepEqual(await state(),{stocks:[0,13.5,50],movements:4});
+
+    // Zeroing uses the stored stock, skips empty products and is retry safe.
+    const zero:BulkStockItem[]=[{productId:1,setZero:true},
+      {productId:2,setZero:true,requestKey:"123e4567-e89b-42d3-a456-426614174003"}];
+    await bulk(zero);
+    assert.deepEqual(await state(),{stocks:[0,0,50],movements:5});
+    await db.exec("UPDATE dukkan_products SET stock=7 WHERE id=2");
+    await bulk(zero);
+    assert.deepEqual(await state(),{stocks:[0,7,50],movements:5},"a retry must not clear newer stock");
+    await db.exec("UPDATE dukkan_products SET stock=-4 WHERE id=1");
+    await bulk([{productId:1,setZero:true}]);
+    assert.deepEqual(await state(),{stocks:[0,7,50],movements:6});
+    await assert.rejects(()=>bulk([{productId:2,setZero:true},{productId:3,setZero:true}]),/Ürün bulunamadı/);
+    assert.deepEqual(await state(),{stocks:[0,7,50],movements:6});
   }finally{await db.close();}
 });

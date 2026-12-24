@@ -1915,11 +1915,14 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     stockEditor(res);
     const p=z.object({
       note:z.string().trim().min(3).max(500),
-      items:z.array(z.object({
-        productId:id,
-        delta:z.coerce.number().finite().refine(v=>v!==0&&threeDecimals(v)),
-        requestKey:z.string().uuid(),
-      })).min(1).max(MAX_BULK_STOCK_ITEMS),
+      items:z.array(z.union([
+        z.object({productId:id,setZero:z.literal(true),requestKey:z.string().uuid()}),
+        z.object({
+          productId:id,
+          delta:z.coerce.number().finite().refine(v=>v!==0&&threeDecimals(v)),
+          requestKey:z.string().uuid(),
+        }),
+      ])).min(1).max(MAX_BULK_STOCK_ITEMS),
     }).parse(req.body);
     const saved=await transaction(async c=>createBulkManualStockMovements(c,{
       storeId:store(req),actor:user(res),note:p.note,items:p.items,

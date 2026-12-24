@@ -38,10 +38,12 @@ export function DukkanBulkStockPanel({ base, products, selectedIds, busy, onBusy
       const product = byId.get(id);
       if (!product) return [];
       const amount = amounts[id] ?? common;
-      const valid = validCount(amount);
+      // In removal mode an explicit 0 means "clear all stock of this product".
+      const zero = mode === "out" && amount !== "" && Number(amount) === 0;
+      const valid = zero || validCount(amount);
       const stock = Number(product.stock ?? 0);
-      const next = Math.round((stock + (mode === "in" ? 1 : -1) * Number(amount)) * 1000) / 1000;
-      return [{ id, product, amount, valid, stock, next, short: valid && mode === "out" && next < 0 }];
+      const next = zero ? 0 : Math.round((stock + (mode === "in" ? 1 : -1) * Number(amount)) * 1000) / 1000;
+      return [{ id, product, amount, zero, valid, stock, next, short: valid && mode === "out" && next < 0 }];
     });
   }, [products, selectedIds, amounts, common, mode]);
 
@@ -49,15 +51,21 @@ export function DukkanBulkStockPanel({ base, products, selectedIds, busy, onBusy
 
   const missing = rows.filter(row => !row.valid).length;
   const short = rows.filter(row => row.short).length;
-  const total = rows.reduce((sum, row) => sum + (row.valid ? Number(row.amount) : 0), 0);
+  const total = rows.reduce((sum, row) => sum + (!row.valid || row.zero ? 0 : Number(row.amount)), 0);
+  const zeroed = rows.filter(row => row.zero).length;
   const ready = rows.length > 0 && !missing && !short && note.trim().length >= 3;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!ready || busy) return;
     const text = note.trim();
-    if (!window.confirm(rows.length + " ürün için toplam " + qty(total) + " birim stok " +
-      (mode === "in" ? "EKLENECEK" : "ÇIKARILACAK") + ". Onaylıyor musunuz?")) return;
+    const changed = rows.length - zeroed;
+    const summary = [
+      zeroed > 0 && zeroed + " ürünün TÜM stoğu SIFIRLANACAK.",
+      changed > 0 && changed + " ürün için toplam " + qty(total) + " birim stok " +
+        (mode === "in" ? "EKLENECEK." : "ÇIKARILACAK."),
+    ].filter(Boolean).join("\n");
+    if (!window.confirm(summary + "\nOnaylıyor musunuz?")) return;
     onBusyChange(true);
     setError("");
     setNotice("");
@@ -68,15 +76,17 @@ export function DukkanBulkStockPanel({ base, products, selectedIds, busy, onBusy
           note: text,
           items: rows.map(row => {
             const delta = mode === "in" ? Number(row.amount) : -Number(row.amount);
-            const signature = JSON.stringify([row.id, delta, text]);
+            const signature = JSON.stringify([row.id, row.zero ? "zero" : delta, text]);
             const requestKey = requestKeys.current.get(signature) ?? crypto.randomUUID();
             requestKeys.current.set(signature, requestKey);
-            return { productId: Number(row.id), delta, requestKey };
+            return row.zero
+              ? { productId: Number(row.id), setZero: true, requestKey }
+              : { productId: Number(row.id), delta, requestKey };
           }),
         }),
       });
       requestKeys.current.clear();
-      setNotice(rows.length + " ürünün stoğu " + (mode === "in" ? "eklendi." : "çıkarıldı."));
+      setNotice(rows.length + " ürünün stoğu " + (mode === "in" ? "eklendi." : zeroed === rows.length ? "sıfırlandı." : "güncellendi."));
       setAmounts({});
       setCommon("");
       setNote("");
@@ -112,7 +122,7 @@ export function DukkanBulkStockPanel({ base, products, selectedIds, busy, onBusy
         <div className="grid gap-3 sm:grid-cols-[170px_minmax(0,1fr)]">
           <label className="min-w-0">
             <span className="mb-1.5 block text-xs font-semibold text-slate-600">Tüm ürünlere miktar</span>
-            <input type="number" min="0.001" max="999999999" step="0.001" value={common}
+            <input type="number" min={mode === "out" ? "0" : "0.001"} max="999999999" step="0.001" value={common}
               onChange={e => { setCommon(e.target.value); setAmounts({}); }}
               placeholder="Örn. 12" className={fieldStyle}/>
           </label>
@@ -122,6 +132,10 @@ export function DukkanBulkStockPanel({ base, products, selectedIds, busy, onBusy
               placeholder="Sayım düzeltmesi, hasarlı ürün, stok girişi..." className={fieldStyle}/>
           </label>
         </div>
+
+        {mode === "out" && (
+          <p className="text-[11px] text-slate-500">Miktara <strong>0</strong> yazılan ürünlerin tüm stoğu sıfırlanır.</p>
+        )}
 
         {rows.length === 0 ? (
           <p className="rounded-xl border border-dashed border-[#d3e0ee] px-4 py-10 text-center text-sm text-slate-500">
@@ -148,7 +162,7 @@ export function DukkanBulkStockPanel({ base, products, selectedIds, busy, onBusy
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-[#47617b]">{qty(row.stock)}</td>
                     <td className="px-3 py-2.5">
-                      <input type="number" min="0.001" max="999999999" step="0.001" required value={row.amount}
+                      <input type="number" min={mode === "out" ? "0" : "0.001"} max="999999999" step="0.001" required value={row.amount}
                         aria-label={(row.product.name || "Ürün") + " miktarı"} aria-invalid={row.short}
                         onChange={e => setAmounts(old => ({ ...old, [row.id]: e.target.value }))}
                         className={fieldStyle + " !h-9 !px-2.5 tabular-nums" + (row.short ? " !border-red-300" : "")}/>
@@ -174,6 +188,7 @@ export function DukkanBulkStockPanel({ base, products, selectedIds, busy, onBusy
         {rows.length > 0 && (
           <p className="text-xs font-semibold text-[#426080]">
             {rows.length} ürün · toplam {qty(total)} birim
+            {zeroed > 0 && <span className="text-red-700"> · {zeroed} ürünün stoğu sıfırlanacak</span>}
             {missing > 0 && <span className="text-amber-700"> · {missing} üründe geçerli miktar yok</span>}
             {short > 0 && <span className="text-red-700"> · {short} üründe stok yetersiz</span>}
           </p>
@@ -183,7 +198,7 @@ export function DukkanBulkStockPanel({ base, products, selectedIds, busy, onBusy
         <button type="submit" disabled={!ready || busy}
           className={"inline-flex min-h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-bold text-white disabled:opacity-45 " +
             (mode === "in" ? "bg-[#126e57] hover:bg-[#07563e]" : "bg-[#b43636] hover:bg-[#912626]")}>
-          {busy ? "Kaydediliyor…" : (rows.length ? rows.length + " Üründe " : "") + (mode === "in" ? "Stoğa Ekle ve Kaydet" : "Stoktan Çıkar ve Kaydet")}
+          {busy ? "Kaydediliyor…" : (rows.length ? rows.length + " Üründe " : "") + (mode === "in" ? "Stoğa Ekle ve Kaydet" : rows.length > 0 && zeroed === rows.length ? "Stoğu Sıfırla ve Kaydet" : "Stoktan Çıkar ve Kaydet")}
         </button>
       </fieldset>
     </form>
