@@ -2,12 +2,13 @@ import { useMemo, useState, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useEffect } from "react";
-import { trackSearch } from "@/lib/analytics";
+import { flushSync } from "react-dom";
 import { Search, Package, BadgeCheck, Store, X, Truck, Boxes, ShieldCheck, Headphones, Laptop, Wrench, Zap, CookingPot, Shirt, ToyBrick, ChevronRight } from "lucide-react";
-import { Input } from "@/components/ui/input";
 import { B2BHeader } from "@/components/b2b-header";
 import { B2BFooter, B2BDesktopAppBanners } from "@/components/b2b-footer";
 import { B2BProductRail } from "@/components/b2b-product-rail";
+import { B2BSearchPanel, B2BSearchTrigger } from "@/components/b2b-search-panel";
+import { searchB2BProducts } from "@/lib/b2b-product-search";
 import { loadApprovedSupplierProducts, type UnifiedB2BProduct } from "@/lib/b2b-marketplace-products";
 import { loadB2BHomepageCategories, b2bCategoryImage, b2bCategoryHref, b2bSubcategoryHref, type HomeBanner, type B2BHomepageCategories } from "@/lib/b2b-categories";
 import { B2BCategoryTiles } from "@/components/b2b-category-tiles";
@@ -53,7 +54,15 @@ async function loadVerifiedStores(): Promise<VerifiedStore[]> {
 }
 
 export default function B2BStorefront() {
+  // "query" is the search shown on the page; typing happens in the search window.
   const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const openSearch = () => {
+    // iOS only shows the keyboard when focus happens inside the tap itself.
+    flushSync(() => setSearchOpen(true));
+    searchInputRef.current?.focus();
+  };
   const [catalogNow, setCatalogNow] = useState(() => Date.now());
   const { data: session, isPending: sessionPending, isError: sessionError } = useQuery({
     queryKey: ["/api/auth/me"],
@@ -119,25 +128,8 @@ export default function B2BStorefront() {
     staleTime: 15_000,
   });
 
-  useEffect(() => {
-    const clean = query.trim();
-    if (clean.length < 2) return;
-    const timer = window.setTimeout(() => {
-      void trackSearch(clean);
-    }, 700);
-    return () => window.clearTimeout(timer);
-  }, [query]);
-
   const isSearching = query.trim().length > 0;
-  const filtered = useMemo(() => {
-    const normalize = (value: string) => value.toLocaleLowerCase("tr-TR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i");
-    const terms = normalize(query.trim()).split(/\s+/).filter(Boolean);
-
-    return products.filter((product) => {
-      const haystack = normalize([product.name, product.sku, product.category, product.collection_name, product.marketplace ? product.seller_name : "ÇALIŞKAN"].filter(Boolean).join(" "));
-      return terms.every(term => haystack.includes(term));
-    });
-  }, [products, query]);
+  const filtered = useMemo(() => searchB2BProducts(products, query), [products, query]);
 
   const { newArrivals } = useMemo(
     () => splitHomepageProducts(filtered, catalogNow),
@@ -149,28 +141,22 @@ export default function B2BStorefront() {
   return (
     <div className="min-h-screen w-full min-w-0 max-w-full bg-[#f6f7f9] text-slate-950">
       <B2BHeader
-        middle={
-          <div role="search" className="relative flex min-w-0 items-center">
-            <Search aria-hidden="true" className="pointer-events-none absolute left-3 h-5 w-5 text-slate-600" />
-            <Input
-              type="text"
-              inputMode="search"
-              enterKeyHint="search"
-              aria-label="Ürün, stok kodu veya satıcı ara"
-              autoComplete="off"
-              style={{ fontSize: "16px" }}
-              className="h-11 w-full min-w-0 rounded-xl border border-[#ffcc00] bg-slate-50 pl-10 pr-11 !text-[16px] shadow-sm placeholder:text-slate-500 focus-visible:ring-2 focus-visible:ring-[#ffcc00]/50"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setQuery("");
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-              placeholder="Ürün, stok kodu veya satıcı ara"
-            />
-            {query ? <button type="button" aria-label="Aramayı temizle" onClick={() => setQuery("")} className="absolute right-1 flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500"><X className="h-5 w-5" /></button> : null}
-          </div>
-        }
+        middle={<B2BSearchTrigger query={query} onOpen={openSearch} onClear={() => setQuery("")} />}
+      />
+      <B2BSearchPanel
+        open={searchOpen}
+        products={products}
+        isLoading={isLoading}
+        loggedIn={loggedIn}
+        customerId={loggedIn ? session?.id ?? null : null}
+        initialQuery={query}
+        inputRef={searchInputRef}
+        onClose={() => setSearchOpen(false)}
+        onShowAll={value => {
+          setQuery(value);
+          setSearchOpen(false);
+          document.querySelector<HTMLElement>(".b2b-site")?.scrollTo({ top: 0 });
+        }}
       />
 
       {!isSearching && <>
