@@ -7,6 +7,8 @@ type PushPayload = {
   body: string;
   data?: Record<string, unknown>;
   sound?: 'default' | 'b2b-custom.wav';
+  /** Also wakes the backgrounded iOS app so its widget updates with the alert. */
+  contentAvailable?: boolean;
 };
 
 export async function ensureMobilePushTable() {
@@ -99,6 +101,7 @@ async function sendExpoMessages(tokens: string[], payload: PushPayload) {
       body: payload.body,
       data: payload.data || {},
       priority: "high",
+      ...(payload.contentAvailable ? { _contentAvailable: true } : {}),
     }));
 
     try {
