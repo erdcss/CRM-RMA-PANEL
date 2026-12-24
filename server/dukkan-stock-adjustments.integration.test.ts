@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import type { PoolClient } from "pg";
-import { createManualStockMovement, changeManualStockMovement } from "./dukkan-stock-adjustments";
+import { createManualStockMovement, createBulkManualStockMovements, changeManualStockMovement } from "./dukkan-stock-adjustments";
 import { dukkanStockHistorySql,dukkanStockTotalsSql } from "./dukkan-stock-ledger";
 
 test("manual stock add, edit, remove, retry and audit stay transactional",async()=>{
@@ -103,4 +103,46 @@ test("manual stock add, edit, remove, retry and audit stay transactional",async(
       "SELECT voided_at FROM dukkan_stock_movements WHERE id=$1",[second.id]);
     assert.equal(saved.rows[0].voided_at,null,"failed reversal must not void original movement");
   } finally {await db.close();}
+});
+
+test("bulk stock posts every product or none, and retries do not double count",async()=>{
+  const db=new PGlite();
+  try{
+    await db.exec(
+      "CREATE TABLE dukkan_products(id BIGINT PRIMARY KEY,store_id BIGINT NOT NULL,name TEXT,stock NUMERIC(16,3) NOT NULL,archived_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ);"+
+      "CREATE TABLE dukkan_stock_movements(id BIGSERIAL PRIMARY KEY,store_id BIGINT NOT NULL,product_id BIGINT NOT NULL,"+
+      "delta NUMERIC(16,3) NOT NULL,reason TEXT,note TEXT,created_by INT,request_key UUID);"+
+      "CREATE UNIQUE INDEX bulk_request_key ON dukkan_stock_movements(store_id,request_key) WHERE request_key IS NOT NULL;"+
+      "INSERT INTO dukkan_products(id,store_id,name,stock) VALUES(1,1,'Şemsiye',24),(2,1,'Termos',5),(3,2,'Başka mağaza',50);");
+    const c={query:async(sql:string,params?:unknown[])=>sql.includes("pg_advisory_xact_lock")
+      ?{rows:[],rowCount:1}:db.query(sql,params as any[])} as unknown as PoolClient;
+    const bulk=async(items:Array<{productId:number;delta:number;requestKey?:string}>,note="Toplu sayım")=>{
+      await db.exec("BEGIN");
+      try{
+        const saved=await createBulkManualStockMovements(c,{storeId:1,actor:1,note,items});
+        await db.exec("COMMIT");return saved;
+      }catch(e){await db.exec("ROLLBACK");throw e;}
+    };
+    const state=async()=>({
+      stocks:(await db.query<{stock:string}>("SELECT stock FROM dukkan_products ORDER BY id")).rows.map(row=>Number(row.stock)),
+      movements:(await db.query("SELECT id FROM dukkan_stock_movements")).rows.length,
+    });
+    const a="123e4567-e89b-42d3-a456-426614174001",b="123e4567-e89b-42d3-a456-426614174002";
+    const first=[{productId:2,delta:10,requestKey:b},{productId:1,delta:6,requestKey:a}];
+    await bulk(first);
+    assert.deepEqual(await state(),{stocks:[30,15,50],movements:2});
+    assert.ok((await bulk(first)).every(item=>item.replayed));
+    assert.deepEqual(await state(),{stocks:[30,15,50],movements:2});
+
+    await assert.rejects(()=>bulk([{productId:1,delta:-5},{productId:2,delta:-16}]),
+      /Termos \(mevcut stok 15\).*Hiçbir ürünün/);
+    assert.deepEqual(await state(),{stocks:[30,15,50],movements:2},"one short product rolls back the batch");
+    await assert.rejects(()=>bulk([{productId:1,delta:1},{productId:3,delta:1}]),/Ürün bulunamadı/);
+    await assert.rejects(()=>bulk([{productId:1,delta:1},{productId:1,delta:2}]),/birden fazla/);
+    await assert.rejects(()=>bulk([]),/1–200/);
+    assert.deepEqual(await state(),{stocks:[30,15,50],movements:2});
+
+    await bulk([{productId:1,delta:-30},{productId:2,delta:-1.5}]);
+    assert.deepEqual(await state(),{stocks:[0,13.5,50],movements:4});
+  }finally{await db.close();}
 });

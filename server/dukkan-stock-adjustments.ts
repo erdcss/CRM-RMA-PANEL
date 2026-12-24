@@ -61,6 +61,40 @@ export async function createManualStockMovement(
   return {...saved.rows[0],stock:product.rows[0].stock,replayed:false};
 }
 
+export const MAX_BULK_STOCK_ITEMS=200;
+
+/** Posts one manual movement per product. Must run inside a transaction: any
+ * rejected product throws, so the caller rolls back the whole batch. */
+export async function createBulkManualStockMovements(
+  client: PoolClient,
+  args:{
+    storeId:number;actor:number;note:string;
+    items:Array<{productId:number;delta:number;requestKey?:string}>;
+  },
+):Promise<ManualStockResult[]> {
+  const {storeId,actor,note,items}=args;
+  if(!items.length||items.length>MAX_BULK_STOCK_ITEMS)
+    throw error("Toplu işlemde 1–"+MAX_BULK_STOCK_ITEMS+" ürün seçilebilir.",400);
+  if(new Set(items.map(item=>item.productId)).size!==items.length)
+    throw error("Aynı ürün toplu işlemde birden fazla kez yer alamaz.",400);
+  // A fixed lock order keeps two overlapping batches from deadlocking.
+  const ordered=[...items].sort((a,b)=>a.productId-b.productId);
+  const saved:ManualStockResult[]=[];
+  for(const item of ordered){
+    try{
+      saved.push(await createManualStockMovement(client,{storeId,actor,note,...item}));
+    }catch(e){
+      if((e as {status?:number}).status!==409)throw e;
+      const product=await client.query(
+        "SELECT name,stock FROM dukkan_products WHERE store_id=$1 AND id=$2",[storeId,item.productId]);
+      const row=product.rows[0];
+      throw error((row?row.name+" (mevcut stok "+Number(row.stock)+"): ":"")+
+        (e as Error).message+" Hiçbir ürünün stoğu değiştirilmedi.",409);
+    }
+  }
+  return saved;
+}
+
 export async function changeManualStockMovement(
   client: PoolClient,
   args:{
