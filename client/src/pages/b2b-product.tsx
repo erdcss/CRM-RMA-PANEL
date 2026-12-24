@@ -15,6 +15,7 @@ import { addB2BCartItem, refreshB2BCart } from "@/lib/b2b-cart";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { loadApprovedSupplierProduct, loadApprovedSupplierProducts, type UnifiedB2BProduct } from "@/lib/b2b-marketplace-products";
+import { addRecent } from "@/lib/b2b-recent-activity";
 import { collectB2BProductImages, galleryIndexAfterMove } from "@/lib/b2b-product-gallery";
 
 type SessionUser = {
@@ -134,6 +135,11 @@ export default function B2BProductPage() {
   useEffect(() => {
     if (product?.id) void trackProductView(product.id, product.name);
   }, [product?.id, product?.name]);
+
+  // Feeds "Son Baktığınız Ürünler" in the homepage search window.
+  useEffect(() => {
+    if (product?.id && session !== undefined) addRecent("products", String(product.id), loggedIn ? session?.id : null);
+  }, [product?.id, session, loggedIn]);
 
   // A product opened before the visitor accepts advertising cookies must
   // still send its first ViewContent after that explicit consent is granted.
