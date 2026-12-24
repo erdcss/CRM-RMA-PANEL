@@ -2,9 +2,10 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormE
 import {
   ArrowDownCircle, ArrowUpCircle, CalendarDays, ChevronLeft, ChevronRight,
   ClipboardList, History, Package, Plus, RefreshCw, Search, ShoppingBag,
-  SlidersHorizontal, Truck, Wallet, Pencil, Trash2, ShieldCheck, AlertTriangle, X, Check, FileClock, Download,
+  SlidersHorizontal, Truck, Wallet, Pencil, Trash2, ShieldCheck, AlertTriangle, X, Check, FileClock, Download, ListChecks,
 } from "lucide-react";
 import { normalizeProductSearch } from "@/lib/dukkan-product-toolbar";
+import { DukkanBulkStockPanel, MAX_BULK_STOCK_ITEMS } from "@/components/dukkan-bulk-stock-panel";
 
 export type StockProduct = {
   id: string | number;
@@ -70,7 +71,7 @@ type Props = {
   onError?: (error: string) => void;
 };
 
-const qty = (value: unknown) => {
+export const qty = (value: unknown) => {
   const amount = Number(value);
   return Number.isFinite(amount)
     ? amount.toLocaleString("tr-TR", { maximumFractionDigits: 3 })
@@ -91,10 +92,10 @@ const movementNames: Record<string, string> = {
   adjustment: "Manuel Stok İşlemi",
 };
 
-const cardStyle = "rounded-2xl border border-[#dce7f4] bg-white shadow-sm";
-const fieldStyle = "h-11 w-full rounded-xl border border-[#d9e4f0] bg-white px-3.5 text-sm text-[#183355] outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100";
+export const cardStyle = "rounded-2xl border border-[#dce7f4] bg-white shadow-sm";
+export const fieldStyle = "h-11 w-full rounded-xl border border-[#d9e4f0] bg-white px-3.5 text-sm text-[#183355] outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100";
 
-async function stockRequest(url: string, options?: RequestInit, signal?: AbortSignal) {
+export async function stockRequest(url: string, options?: RequestInit, signal?: AbortSignal) {
   const response = await fetch(url, {
     credentials: "include",
     cache: "no-store",
@@ -135,6 +136,9 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, canRe
   const [auditMovementId,setAuditMovementId]=useState<string|null>(null);
   const [auditRows,setAuditRows]=useState<AuditRow[]>([]);
   const [auditBusy,setAuditBusy]=useState(false);
+  const [bulkMode,setBulkMode]=useState(false);
+  const [bulkIds,setBulkIds]=useState<string[]>([]);
+  const [bulkBusy,setBulkBusy]=useState(false);
 
   const matches = useMemo(() => {
     const words = normalizeProductSearch(search).split(" ").filter(Boolean);
@@ -159,6 +163,8 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, canRe
     setError("");
     setEditing(null);
     setAuditMovementId(null);
+    setBulkMode(false);
+    setBulkIds([]);
     requestKeyRef.current=null;
   }, [storeId]);
 
@@ -219,6 +225,17 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, canRe
       requestKeyRef.current=null;
     }
   };
+
+  const toggleBulk=(id:string|number)=>{
+    if(bulkBusy)return;
+    const key=String(id);
+    setBulkIds(old=>old.includes(key)?old.filter(item=>item!==key)
+      :old.length>=MAX_BULK_STOCK_ITEMS?old:[...old,key]);
+  };
+  const selectListed=()=>setBulkIds(old=>
+    [...new Set([...old,...matches.map(item=>String(item.id))])].slice(0,MAX_BULK_STOCK_ITEMS));
+  const bulkSet=useMemo(()=>new Set(bulkIds),[bulkIds]);
+  const allListedSelected=matches.length>0&&matches.every(item=>bulkSet.has(String(item.id)));
 
   const exportStatement=async()=>{
     if(!selectedId||exporting)return;
@@ -354,9 +371,17 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, canRe
             </h3>
             <p className="mt-1 text-xs text-slate-500">Ürüne tıklayarak tüm kayıtlı giriş, çıkış, alış ve satış hareketlerini inceleyin.</p>
           </div>
-          <span className="rounded-xl bg-[#eef6ff] px-3 py-2 text-xs font-bold text-[#215a8a]">
-            {matches.length.toLocaleString("tr-TR")} ürün / {products.length.toLocaleString("tr-TR")} toplam
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {canManage&&<button type="button" aria-pressed={bulkMode} disabled={bulkBusy}
+              onClick={()=>setBulkMode(value=>!value)}
+              className={"inline-flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold disabled:opacity-50 "+
+                (bulkMode?"border border-[#dce7f4] bg-white text-[#235d91]":"bg-[#122a51] text-white")}>
+              {bulkMode?<><X size={15}/> Toplu İşlemi Kapat</>:<><ListChecks size={15}/> Toplu Stok Ekle / Çıkar</>}
+            </button>}
+            <span className="rounded-xl bg-[#eef6ff] px-3 py-2 text-xs font-bold text-[#215a8a]">
+              {matches.length.toLocaleString("tr-TR")} ürün / {products.length.toLocaleString("tr-TR")} toplam
+            </span>
+          </div>
         </div>
         <label className="relative mt-4 block">
           <span className="sr-only">Stok ürünü ara</span>
@@ -372,16 +397,32 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, canRe
             <h4 className="text-sm font-extrabold text-[#16385e]">Ürünler</h4>
             <span className="text-xs text-slate-400">{Math.min(limit, matches.length)} gösteriliyor</span>
           </div>
+          {bulkMode&&<div className="flex flex-wrap items-center gap-2 border-b border-[#edf1f7] bg-[#f8fbff] px-4 py-2.5">
+            <span className="mr-auto text-xs font-bold text-[#24466a]">{bulkIds.length} seçili</span>
+            <button type="button" onClick={selectListed}
+              disabled={bulkBusy||!matches.length||allListedSelected||bulkIds.length>=MAX_BULK_STOCK_ITEMS}
+              className="rounded-lg border border-[#d7e5f6] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#226395] disabled:opacity-40">
+              {matches.length>MAX_BULK_STOCK_ITEMS?"İlk "+MAX_BULK_STOCK_ITEMS+" ürünü seç":"Listelenenleri seç"}
+            </button>
+            <button type="button" onClick={()=>setBulkIds([])} disabled={bulkBusy||!bulkIds.length}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-600 disabled:opacity-40">
+              Temizle
+            </button>
+          </div>}
           <div className="max-h-[760px] space-y-1.5 overflow-y-auto p-2.5">
             {matches.slice(0, limit).map(item => {
-              const selectedCard = String(item.id) === selectedId;
+              const selectedCard = bulkMode ? bulkSet.has(String(item.id)) : String(item.id) === selectedId;
               return (
-                <button key={String(item.id)} type="button" onClick={() => chooseProduct(item.id)}
+                <button key={String(item.id)} type="button" onClick={() => bulkMode ? toggleBulk(item.id) : chooseProduct(item.id)}
                   aria-pressed={selectedCard}
                   className={"flex min-h-[77px] w-full items-center gap-3 rounded-xl border px-2.5 py-2.5 text-left transition "+
                     (selectedCard
                       ? "border-sky-300 bg-[#ebf5ff] shadow-sm"
                       : "border-transparent bg-white hover:border-[#d7e5f6] hover:bg-[#f8fbff]")}>
+                  {bulkMode&&<span aria-hidden="true" className={"grid h-5 w-5 shrink-0 place-items-center rounded-md border "+
+                    (selectedCard?"border-[#1971ad] bg-[#1971ad] text-white":"border-slate-300 bg-white")}>
+                    {selectedCard&&<Check size={14}/>}
+                  </span>}
                   <div className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-[#f0f4fa] text-[#8da2bc]">
                     {item.image_url ? <img src={item.image_url} alt="" loading="lazy" className="h-full w-full object-contain"/>
                       : <Package size={20}/>}
@@ -395,7 +436,7 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, canRe
                       Stok: {qty(item.stock)} {item.unit || "adet"}
                     </span>
                   </div>
-                  <ChevronRightIcon active={selectedCard}/>
+                  {!bulkMode&&<ChevronRightIcon active={selectedCard}/>}
                 </button>
               );
             })}
@@ -411,7 +452,12 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, canRe
           </div>
         </section>
 
-        <section aria-label="Seçilen ürünün stok hareketleri" className="min-w-0 space-y-4">
+        {canManage&&<div className={bulkMode?"min-w-0":"hidden"}>
+          <DukkanBulkStockPanel base={base} products={products} selectedIds={bulkIds}
+            busy={bulkBusy} onBusyChange={setBulkBusy} onRemove={toggleBulk}
+            onSaved={()=>{setBulkIds([]);setPage(1);reload();onChanged();}}/>
+        </div>}
+        <section aria-label="Seçilen ürünün stok hareketleri" className={bulkMode?"hidden":"min-w-0 space-y-4"}>
           {!selectedId ? (
             <div className={cardStyle + " flex min-h-[330px] flex-col items-center justify-center p-8 text-center"}>
               <ClipboardList size={39} className="mb-4 text-[#9bb0c8]"/>

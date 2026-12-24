@@ -25,7 +25,7 @@ import {LOGISTICS_SCHEMA_SQL,freightIdSchema,isFreight,resolveFreightSelection,r
 import {resolveShippingParty,hasShippingStreet,resolveFreightContact,resolveShippingRegion} from "./dukkan-shipping-address";
 import {dukkanDailyCariSql,isDailyReportDate} from "./dukkan-daily-reports";
 import {dukkanTodaySql} from "./dukkan-today-activity";
-import {createManualStockMovement,changeManualStockMovement} from "./dukkan-stock-adjustments";
+import {createManualStockMovement,createBulkManualStockMovements,changeManualStockMovement,MAX_BULK_STOCK_ITEMS} from "./dukkan-stock-adjustments";
 import {seedRequestedLorenzoKurutmalik} from "./dukkan-lorenzo-import";
 import {seedRequestedLorenzo23} from "./dukkan-lorenzo-23-import";
 import {seedRequestedMusulluCatalog} from "./dukkan-musullu-seed";
@@ -1910,6 +1910,28 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     }));
     res.setHeader("Cache-Control","no-store");
     res.status(saved.replayed?200:201).json(saved);
+  }));
+  app.post("/api/dukkan/stores/:storeId/stock-movements/bulk",safe(async(req,res)=>{
+    stockEditor(res);
+    const p=z.object({
+      note:z.string().trim().min(3).max(500),
+      items:z.array(z.union([
+        z.object({productId:id,setZero:z.literal(true),requestKey:z.string().uuid()}),
+        z.object({
+          productId:id,
+          delta:z.coerce.number().finite().refine(v=>v!==0&&threeDecimals(v)),
+          requestKey:z.string().uuid(),
+        }),
+      ])).min(1).max(MAX_BULK_STOCK_ITEMS),
+    }).parse(req.body);
+    const saved=await transaction(async c=>createBulkManualStockMovements(c,{
+      storeId:store(req),actor:user(res),note:p.note,items:p.items,
+    }));
+    res.setHeader("Cache-Control","no-store");
+    res.status(saved.every(item=>item.replayed)?200:201).json({
+      count:saved.length,
+      items:saved.map(item=>({productId:item.product_id,stock:item.stock})),
+    });
   }));
   app.patch("/api/dukkan/stores/:storeId/stock-movements/:movementId",safe(async(req,res)=>{
     stockEditor(res);
