@@ -3,6 +3,8 @@ import {ensureMarketingSchema} from "./b2b-whatsapp-marketing";
 import type {Express,RequestHandler,Request} from "express";
 import {storage} from "./storage";
 import {pool} from "./db";
+import {normalizeTaxNumber} from "../shared/tax-number";
+import {changeB2BTaxNumber} from "./b2b-tax-number-change";
 import {canReviewB2BApplication,latestB2BRejection} from "./b2b-application-rejection";
 
 const eligible=(u:any)=>u?.role==="b2b_customer" && u.companyName!=="Çalışkan B2B - Apple İnceleme" && u.companyName!=="Çalışkan B2B - Google Play İnceleme"
@@ -104,6 +106,21 @@ export function registerB2BAdminCustomerCenter(app:Express,requireAdmin:RequestH
         return res.json({ok:true,phone});
       }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
     }catch(e){return fail(res,e);}
+  });
+  app.patch("/api/admin/b2b-customer-center/:id/tax-number",requireAdmin,async(req,res)=>{
+    noStore(res);
+    const id=validId(req.params.id),actor=Number(sessionUserId(req)||0);
+    const taxNumber=normalizeTaxNumber(req.body?.taxNumber);
+    if(!id)return res.status(400).json({error:"Geçersiz firma numarası."});
+    if(!taxNumber)return res.status(400).json({error:"Vergi numarası geçersiz. 10 haneli VKN veya 11 haneli TCKN girin; rakamları kontrol edin."});
+    if(!actor||!pool)return res.status(503).json({error:"Yönetici oturumu veya veritabanı erişimi yok."});
+    try{
+      const c=await pool.connect();
+      try{
+        const result=await changeB2BTaxNumber(c,{id,actor,taxNumber});
+        return result.ok?res.json(result):res.status(result.status).json({error:result.error});
+      }finally{c.release();}
+    }catch(error){console.error("[b2b-tax-number]",error);return res.status(500).json({error:"Vergi numarası kaydedilemedi."});}
   });
     app.get("/api/admin/b2b-customers",requireAdmin,async(_req,res)=>{
     noStore(res);

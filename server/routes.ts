@@ -53,6 +53,7 @@ import { registerB2BShortageRoutes } from "./b2b-shortages";
 import { registerB2BLedgerRoutes } from "./b2b-ledger";
 import { registerB2BAdminCustomerCenter } from "./b2b-admin-customer-center";
 import {B2B_REAPPLICATION_URL,canApproveB2BApplication,ensureB2BRejectionTable,isValidRejectionRecipient,normalizeB2BRejectionReason,rejectionEmail} from "./b2b-application-rejection";
+import {isValidVknChecksum} from "../shared/tax-number";
 import {passwordSetupProof,validPasswordSetupProof,normalizedB2BCustomerEmail} from "./b2b-customer-credentials";
 import { registerB2BCustomerInsights } from "./b2b-customer-insights";
 import { registerB2BLedgerImportRoutes } from "./b2b-ledger-import";
@@ -938,22 +939,6 @@ const B2B_COMPANY_CATEGORIES = [
   "Toptan Ticaret",
   "Diğer",
 ] as const;
-
-function isValidVknChecksum(value: string): boolean {
-  if (!/^\d{10}$/.test(value)) return false;
-
-  const digits = value.split("").map(Number);
-  const control = digits[9];
-  const weighted = digits.slice(0, 9).map((digit, index) => {
-    const shifted = (digit + 9 - index) % 10;
-    if (shifted === 9) return 9;
-    return (shifted * 2 ** (9 - index)) % 9;
-  });
-
-  const total = weighted.reduce((sum, item) => sum + item, 0);
-  const expected = (10 - (total % 10)) % 10;
-  return expected === control;
-}
 
 type TaxLookupResult = {
   structurallyValid: boolean;

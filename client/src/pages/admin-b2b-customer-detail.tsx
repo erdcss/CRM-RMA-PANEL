@@ -199,6 +199,17 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
   const {toast}=useToast();
   const {confirm:confirmApprovalRetry,confirmation:approvalRetryConfirmation}=useCaliskanConfirm();
   const [page,setPage]=useState(1);
+  const [taxNumberDraft,setTaxNumberDraft]=useState("");
+  const [taxNumberEditing,setTaxNumberEditing]=useState(false);
+  const taxNumberUpdate=useMutation({
+    mutationFn:async()=>{const r=await apiRequest("PATCH",`/api/admin/b2b-customer-center/${encodeURIComponent(id)}/tax-number`,{taxNumber:taxNumberDraft});return r.json();},
+    onSuccess:async()=>{
+      setTaxNumberEditing(false);
+      await Promise.all([queryClient.invalidateQueries({queryKey:["/api/admin/b2b-customer-center",id]}),queryClient.invalidateQueries({queryKey:["/api/admin/b2b-applications"]})]);
+      toast({title:"Vergi numarası güncellendi",description:"Yeni numarayı TÜRMOB ile doğrulayın."});
+    },
+    onError:(e:Error)=>toast({title:"Vergi numarası kaydedilemedi",description:e.message,variant:"destructive"}),
+  });
   const [phoneDraft,setPhoneDraft]=useState("");
   const [phoneEditing,setPhoneEditing]=useState(false);
   const phoneUpdate=useMutation({mutationFn:async()=>{const r=await apiRequest("PATCH",`/api/admin/b2b-customer-center/${encodeURIComponent(id)}/phone`,{phone:phoneDraft});return r.json();},onSuccess:async()=>{setPhoneEditing(false);await queryClient.invalidateQueries({queryKey:["/api/admin/b2b-customer-center",id]});await queryClient.invalidateQueries({queryKey:["/api/admin/b2b-customers"]});toast({title:"Telefon numarası güncellendi"});},onError:(e:Error)=>toast({title:"Telefon kaydedilemedi",description:e.message,variant:"destructive"})});
@@ -360,7 +371,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
   const rejected=customer.applicationStatus==="rejected";
   // Rejected applications can be verified again without waiting for a reapplication.
   const reviewable=customer.applicationStatus==="pending"||rejected;
-  const canOpenTaxReview=/^\d{10,11}$/.test(customer.taxNumber||"")&&!action.isPending&&!reviewApproval.isPending;
+  const canOpenTaxReview=/^\d{10,11}$/.test(customer.taxNumber||"")&&!action.isPending&&!reviewApproval.isPending&&!taxNumberEditing;
   const openTaxReview=()=>{const taxNumber=customer.taxNumber||"";setReview({taxNumber,taxOffice:customer.taxOffice||"",companyName:customer.companyName||"",city:"",district:"",addressLine:"",saveCompany:false,saveAddress:false,confirmed:false});setReviewSaved(false);reviewApproval.reset();edmLookup.reset();setEdmOpen(true);edmLookup.mutate(taxNumber);};
   return <div className="h-full overflow-y-auto bg-muted/20">
     <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-7">
@@ -599,7 +610,11 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
               <div className="min-w-0 rounded-xl border bg-muted/15 p-3"><div className="mb-1 text-xs text-muted-foreground">Cep telefonu</div>{phoneEditing?<div className="space-y-2"><Input type="tel" value={phoneDraft} onChange={e=>setPhoneDraft(e.target.value)} placeholder="+90 5XX XXX XX XX"/><p className="text-xs text-muted-foreground">Numara değişirse eski pazarlama izni yeni numaraya aktarılmaz.</p><div className="flex gap-2"><Button size="sm" disabled={phoneUpdate.isPending} onClick={()=>phoneUpdate.mutate()}>Kaydet</Button><Button size="sm" variant="outline" disabled={phoneUpdate.isPending} onClick={()=>setPhoneEditing(false)}>Vazgeç</Button></div></div>:<div className="flex flex-wrap items-center justify-between gap-2"><strong className="min-w-0 flex-1 break-words text-sm">{customer.phone||"—"}</strong><div className="flex shrink-0 items-center gap-1.5"><FieldCopy label="Cep telefonu" value={customer.phone}/><Button type="button" size="sm" variant="outline" onClick={()=>{setPhoneDraft(customer.phone||"");setPhoneEditing(true);}}>Düzenle</Button></div></div>}</div>
               <Field label="Kullanıcı adı" value={customer.username}/>
               <Field label="Firma kategorisi" value={customer.companyCategory}/>
-              <div className="min-w-0 rounded-xl border bg-muted/15 p-3"><div className="mb-1 text-xs text-muted-foreground">Vergi numarası</div><div className="flex flex-wrap items-center gap-2"><strong className="min-w-0 flex-1 break-words text-sm">{fieldText(customer.taxNumber)}</strong><FieldCopy label="Vergi numarası" value={customer.taxNumber}/>{reviewable&&<Button size="sm" type="button" disabled={!canOpenTaxReview} onClick={openTaxReview}><ShieldCheck className="mr-1 h-4 w-4"/>{rejected?"Tekrar Doğrula":"Doğrula"}</Button>}</div></div>
+              <div className="min-w-0 rounded-xl border bg-muted/15 p-3"><div className="mb-1 text-xs text-muted-foreground">Vergi numarası</div>{reviewable&&taxNumberEditing?<form className="space-y-2" onSubmit={e=>{e.preventDefault();taxNumberUpdate.mutate();}}>
+                <Input value={taxNumberDraft} inputMode="numeric" maxLength={14} autoFocus aria-label="Yeni vergi numarası" placeholder="10 haneli VKN veya 11 haneli TCKN" disabled={taxNumberUpdate.isPending} onChange={e=>setTaxNumberDraft(e.target.value)}/>
+                <p className="text-xs text-muted-foreground">Numara değişince eski vergi dairesi ve doğrulama silinir.</p>
+                <div className="flex gap-2"><Button type="submit" size="sm" disabled={taxNumberUpdate.isPending||!/^\d{10,11}$/.test(taxNumberDraft.replace(/[\s.-]/g,""))}>{taxNumberUpdate.isPending?"Kaydediliyor…":"Kaydet"}</Button><Button type="button" size="sm" variant="outline" disabled={taxNumberUpdate.isPending} onClick={()=>setTaxNumberEditing(false)}>Vazgeç</Button></div>
+              </form>:<div className="flex flex-wrap items-center gap-2"><strong className="min-w-0 flex-1 break-words text-sm">{fieldText(customer.taxNumber)}</strong><FieldCopy label="Vergi numarası" value={customer.taxNumber}/>{reviewable&&<Button type="button" size="sm" variant="outline" disabled={action.isPending||reviewApproval.isPending} onClick={()=>{setTaxNumberDraft(customer.taxNumber||"");setTaxNumberEditing(true);}}>Düzenle</Button>}{reviewable&&<Button size="sm" type="button" disabled={!canOpenTaxReview} onClick={openTaxReview}><ShieldCheck className="mr-1 h-4 w-4"/>{rejected?"Tekrar Doğrula":"Doğrula"}</Button>}</div>}</div>
               <Field label="Vergi dairesi" value={customer.taxOffice}/>
               <Field label="Vergi doğrulaması" value={customer.taxVerified?"Doğrulandı":"Doğrulanmadı"}/>
               <Field label="Başvuru durumu" value={statusText(customer.applicationStatus)}/>
