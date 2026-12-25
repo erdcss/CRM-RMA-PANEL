@@ -1,4 +1,4 @@
-request=dukkan-testflight-20261207-report-crash-hotfix
-source=chatgpt-user-request
+request=dukkan-testflight-20261226-orders-barcode-muted-theme-v1-0-5
+source=claude-user-request
 workflow=caliskan-dukkan-ios-testflight
-requestedSource=cdb70b0090bdfef239181f04f3d95034fc411545
+requestedSource=609165fda7f8b94bc9714e96abb30129b77adf4d
