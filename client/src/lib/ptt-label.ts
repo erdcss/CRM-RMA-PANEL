@@ -2,7 +2,9 @@ import JsBarcode from "jsbarcode";
 import {loadThermalLogo,printLabelCanvas,type ThermalLogo} from "@/components/dukkan-shipping";
 export type PttLabel={barcode:string;environment:string;orderNumber:string;reference:string;parcelNo:number;parcelCount:number;recipient:string;phone:string;city:string;district:string;address:string;weightGrams:number|null;desi:number|null;codAmount:number;contents:{name:string;units:number}[];buyerPays:boolean;sender:{name:string;address:string;city:string;district:string;phone:string}|null};
 const W=752,H=1128,M=18;
-/** Same printer-dot artwork size as the freight label: 94 x 141 mm at 203 DPI. */
+/** Keep solid black areas as small as on the freight label: a full-width filled band
+ * and heavy bars near the bottom edge put the desktop thermal printer into its error state.
+ * Same printer-dot artwork size as the freight label: 94 x 141 mm at 203 DPI. */
 export function pttLabelCanvas(p:PttLabel,logo:ThermalLogo|null){
  const canvas=document.createElement("canvas");canvas.width=W;canvas.height=H;
  const ctx=canvas.getContext("2d");if(!ctx)throw Error("Etiket çizimi açılamadı.");
@@ -20,13 +22,14 @@ export function pttLabelCanvas(p:PttLabel,logo:ThermalLogo|null){
  };
  const box=(y:number,h:number,title:string)=>{ctx.strokeStyle="#000";ctx.lineWidth=4;ctx.strokeRect(M+2,y+2,W-2*M-4,h-4);ctx.fillStyle="#000";ctx.fillRect(M,y,250,34);text(title,M+14,y+26,23,"left",225,"#fff");};
  const inner=W-2*M-32;
+ const framed=(v:string,top:number,h:number,size:number)=>{ctx.strokeStyle="#000";ctx.lineWidth=4;ctx.strokeRect(M+2,top+2,W-2*M-4,h-4);text(v,W/2,top+h/2+size*0.36,size,"center",690);};
 
  if(logo)ctx.drawImage(logo.canvas,M,Math.round((88-logo.canvas.height)/2)+4);else text("ÇALIŞKAN B2B",M,62,40,"left",380);
  text("PTT KARGO",W-M,46,42,"right",330);
  text("Koli "+p.parcelNo+" / "+p.parcelCount,W-M,86,32,"right",330);
  ctx.fillStyle="#000";ctx.fillRect(M,102,W-2*M,5);
  let y=114;
- if(p.environment!=="production"){ctx.fillRect(M,y,W-2*M,44);text("TEST - KARGOYA VERMEYİN",W/2,y+33,30,"center",680,"#fff");y+=52;}
+ if(p.environment!=="production"){framed("TEST - KARGOYA VERMEYİN",y,44,30);y+=52;}
  if(p.sender){const s=p.sender;for(const line of wrap("Gönderen: "+[s.name,s.phone,s.address,s.district+" / "+s.city].join(" · "),19,W-2*M).slice(0,3)){text(line,M,y+18,19);y+=23;}y+=6;}
 
  // Recipient: shrink until the whole address fits; it is never cut off.
@@ -41,7 +44,7 @@ export function pttLabelCanvas(p:PttLabel,logo:ThermalLogo|null){
  y=top+recipientHeight+10;
 
  // Products: smaller type first, then a count of the lines that do not fit.
- const barcodeTop=H-262,contentHeight=barcodeTop-58-y;box(y,contentHeight,"ÜRÜN İÇERİĞİ");
+ const barcodeTop=H-250,contentHeight=barcodeTop-58-y;box(y,contentHeight,"ÜRÜN İÇERİĞİ");
  const items=p.contents.map(i=>(i.units?i.units.toLocaleString("tr-TR")+" adet  ":"")+i.name),room=contentHeight-48;
  for(const size of [28,25,22,19]){
   const lineHeight=Math.ceil(size*1.2),wrapped=items.map(i=>wrap(i,size,inner)),total=wrapped.flat().length*lineHeight;
@@ -58,12 +61,12 @@ export function pttLabelCanvas(p:PttLabel,logo:ThermalLogo|null){
  // Code 128 with whole printer dots per module and ten-module quiet zones.
  const target:{encodings?:{data:string}[]}={};JsBarcode(target,p.barcode,{format:"CODE128"});
  const bits=(target.encodings||[]).map(e=>e.data).join("");if(!bits)throw Error("PTT barkodu çizilemedi.");
- const unit=Math.min(5,Math.floor(W/(bits.length+20)));if(unit<2)throw Error("PTT barkodu etikete sığmıyor.");
+ const unit=Math.min(3,Math.floor(W/(bits.length+20)));if(unit<2)throw Error("PTT barkodu etikete sığmıyor.");
  const left=Math.floor((W-bits.length*unit)/2);ctx.fillStyle="#000";
- for(let i=0;i<bits.length;i++)if(bits[i]==="1")ctx.fillRect(left+i*unit,barcodeTop,unit,150);
- text(p.barcode.replace(/^(\d)(\d{6})(\d{6})$/,"$1 $2 $3"),W/2,barcodeTop+194,42,"center");
+ for(let i=0;i<bits.length;i++)if(bits[i]==="1")ctx.fillRect(left+i*unit,barcodeTop,unit,110);
+ text(p.barcode.replace(/^(\d)(\d{6})(\d{6})$/,"$1 $2 $3"),W/2,barcodeTop+152,42,"center");
  const note=p.codAmount>0?"KAPIDA ÖDEME: "+p.codAmount.toLocaleString("tr-TR",{minimumFractionDigits:2})+" TL":p.buyerPays?"TAŞIMA ÜCRETİ ALICIDAN":"";
- if(note){ctx.fillRect(M,H-52,W-2*M,44);text(note,W/2,H-20,28,"center",690,"#fff");}
+ if(note)framed(note,H-78,54,30);
  const data=ctx.getImageData(0,0,W,H);
  for(let i=0;i<data.data.length;i+=4){const v=data.data[i]<190?0:255;data.data[i]=data.data[i+1]=data.data[i+2]=v;data.data[i+3]=255;}
  ctx.putImageData(data,0,0);return canvas;

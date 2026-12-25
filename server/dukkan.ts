@@ -19,13 +19,13 @@ import type { PoolClient } from "pg";
 import { backfillExistingDukkanProducts, ensureDukkanB2BBridge, importAllB2BToDukkan, syncDukkanToB2B, unpublishDukkanProduct, validateDukkanImages } from "./dukkan-b2b-sync";
 import { notifyMetaCatalogChange } from "./meta-catalog-sync";
 import { dukkanStockTotalsSql, dukkanStockHistorySql } from "./dukkan-stock-ledger";
-import {CARI_MOVEMENT_EDIT_SCHEMA_SQL,CARI_MOVEMENT_FIELDS,CARI_MOVEMENT_JOINS,movementPreview,movementEditSchema,editCariMovement} from "./dukkan-cari-movement-edit";
+import {CARI_MOVEMENT_EDIT_SCHEMA_SQL,CARI_MOVEMENT_FIELDS,CARI_MOVEMENT_JOINS,movementPreview,movementEditSchema,movementDeleteSchema,deleteCariMovement,editCariMovement} from "./dukkan-cari-movement-edit";
 import {PTT_CARGO_SCHEMA_SQL,registerDukkanPttCargo} from "./dukkan-ptt-cargo";
 import {BALANCE_SYNC_SCHEMA_SQL,registerBalanceSync} from "./dukkan-balance-sync";
 import {LOGISTICS_SCHEMA_SQL,freightIdSchema,isFreight,resolveFreightSelection,registerDukkanLogistics} from "./dukkan-logistics";
 import {resolveShippingParty,hasShippingStreet,resolveFreightContact,resolveShippingRegion} from "./dukkan-shipping-address";
 import {dukkanDailyCariSql,isDailyReportDate} from "./dukkan-daily-reports";
-import {dukkanTodaySql} from "./dukkan-today-activity";
+import {dukkanTodaySql,dukkanTodayInvoicesSql,dukkanTodayLinesSql,dukkanTodayPaymentsSql} from "./dukkan-today-activity";
 import {createManualStockMovement,createBulkManualStockMovements,changeManualStockMovement,MAX_BULK_STOCK_ITEMS} from "./dukkan-stock-adjustments";
 import {seedRequestedLorenzoKurutmalik} from "./dukkan-lorenzo-import";
 import {seedRequestedLorenzo23} from "./dukkan-lorenzo-23-import";
@@ -747,6 +747,26 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     res.setHeader("Cache-Control","private, no-store");
     res.json({entries:result.rows.map(({total_count,...row})=>row),total:Number(result.rows[0]?.total_count||0),page});
   }));
+  app.get("/api/dukkan/stores/:storeId/report/today-pdf-data",safe(async(req,res)=>{
+    accountant(res);
+    const sid=store(req),db=await ready();
+    const rows=(await db.query(dukkanTodaySql,[sid,5000,0])).rows as Array<{id:string;kind:string;at:string;title:string;detail:string;amount:string|null;total_count:string}>;
+    if(Number(rows[0]?.total_count||0)>rows.length)return res.status(413).json({error:"Bugünkü işlem sayısı tek PDF için çok fazla."});
+    const ids=(prefix:string)=>rows.filter(r=>r.id.startsWith(prefix)).map(r=>r.id.slice(prefix.length));
+    const invoiceIds=ids("invoice:"),paymentIds=ids("payment:");
+    const [lines,invoices,payments,settings]=await Promise.all([
+      db.query(dukkanTodayLinesSql,[sid,invoiceIds]),db.query(dukkanTodayInvoicesSql,[sid,invoiceIds]),db.query(dukkanTodayPaymentsSql,[sid,paymentIds]),
+      db.query("SELECT s.name,t.settings FROM dukkan_stores s LEFT JOIN dukkan_invoice_form_templates t ON t.store_id=s.id AND t.kind='sale' WHERE s.id=$1",[sid])
+    ]);
+    const storeName=settings.rows[0]?.name||"Çalışkan Dükkan";
+    const form=resolveInvoiceFormForStore("sale",settings.rows[0]?.settings,storeName);
+    res.setHeader("Cache-Control","private, no-store");
+    return res.json({storeName,generatedAt:new Date().toISOString(),
+      company:{name:form.companyName||storeName,address:form.companyAddress||"",phone:form.companyPhone||"",email:form.companyEmail||""},
+      entries:rows.map(({total_count,...r})=>({...r,
+        invoice:r.id.startsWith("invoice:")?{...invoices.rows.find(i=>i.id===r.id.slice(8)),lines:lines.rows.filter(l=>l.invoice_id===r.id.slice(8))}:undefined,
+        payment:r.id.startsWith("payment:")?payments.rows.find(p=>p.id===r.id.slice(8)):undefined}))});
+  }));
   // Daily ledger report: local accounting day, full-day totals, paginated detail.
   app.get("/api/dukkan/stores/:storeId/report/daily-cari",safe(async(req,res)=>{
     if(res.locals.dukkanRole==="cashier")deny("Rapor yetkisi gerekiyor");
@@ -1178,6 +1198,12 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     accountant(res);
     const sid=store(req),partyId=id.parse(req.params.partyId),entryId=id.parse(req.params.entryId),change=movementEditSchema.parse(req.body);
     const result=await transaction(c=>editCariMovement(c,sid,partyId,entryId,user(res),change));
+    res.setHeader("Cache-Control","private,no-store");res.json(result);
+  }));
+  app.delete("/api/dukkan/stores/:storeId/parties/:partyId/movements/:entryId",safe(async(req,res)=>{
+    accountant(res);
+    const sid=store(req),partyId=id.parse(req.params.partyId),entryId=id.parse(req.params.entryId),input=movementDeleteSchema.parse(req.body);
+    const result=await transaction(c=>deleteCariMovement(c,sid,partyId,entryId,user(res),input));
     res.setHeader("Cache-Control","private,no-store");res.json(result);
   }));
   app.patch("/api/dukkan/stores/:storeId/parties/:partyId",safe(async(req,res)=>{
