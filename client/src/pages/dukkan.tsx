@@ -34,6 +34,7 @@ import {DukkanInvoiceActionMenu} from "@/components/dukkan-invoice-action-menu";
 import {DukkanInvoiceMailDialog,DukkanMailSettings} from "@/components/dukkan-mail";
 import {Mail,Truck} from "lucide-react";
 import {DukkanFreightDirectory} from "@/components/dukkan-logistics";
+import {DukkanPttCargo} from "@/components/dukkan-ptt-cargo";
 import {DukkanShippingType,DukkanShippingLabelDialog} from "@/components/dukkan-shipping";
 import { DukkanCariActionsDrawer } from "@/components/dukkan-cari-actions-drawer";
 import {DukkanNewProductProfitPanel} from "@/components/dukkan-new-product-profit-panel";
@@ -46,13 +47,13 @@ import { Building2, Plus, Copy, Pencil, RefreshCw, Store, Trash2, ShieldCheck, E
 type Entry = Record<string, any>;
 type Field = { key: string; label: string; type?: "text" | "number" | "date" | "time" | "select"; options?: Array<{ value: string; label: string }>; required?: boolean };
 type DocLine = { productId: string; quantity: string; unitPrice: string; taxRate: string };
-type Section = "overview" | "sales" | "sales-drafts" | "purchases" | "purchase-drafts" | "products" | "stock" | "orders" | "instruments" | "banks" | "parties" | "suppliers" | "logistics" | "freight" | "reports" | "settings" | "official-sales" | "official-purchases" | "official-stock";
+type Section = "overview" | "sales" | "sales-drafts" | "purchases" | "purchase-drafts" | "products" | "stock" | "orders" | "instruments" | "banks" | "parties" | "suppliers" | "logistics" | "freight" | "cargo" | "reports" | "settings" | "official-sales" | "official-purchases" | "official-stock";
 const SECTIONS: Array<{ key: Section; label: string }> = [
   { key:"overview",label:"Genel Bakış" },{key:"sales",label:"Satış Siparişleri"},{key:"official-sales",label:"Satış Faturaları"},{key:"sales-drafts",label:"Taslak Satış Siparişleri"},
   {key:"purchases",label:"Satın Alma Siparişleri"},{key:"official-purchases",label:"Satın Alma Faturaları"},{key:"purchase-drafts",label:"Taslak Satın Alma Siparişleri"},{key:"products",label:"Ürünler"},
   {key:"stock",label:"Stok Hareketleri"},{key:"official-stock",label:"Resmi Stok Hareketleri"},{key:"orders",label:"Siparişler"},
   {key:"instruments",label:"Çek ve Senetler"},{key:"banks",label:"Bankalar"},
-  {key:"parties",label:"Cari Hesaplar"},{key:"suppliers",label:"Tedarikçi Firmalar"},{key:"logistics",label:"Lojistik"},{key:"freight",label:"Ambar"},{key:"reports",label:"Raporlar"},{key:"settings",label:"Ayarlar"}
+  {key:"parties",label:"Cari Hesaplar"},{key:"suppliers",label:"Tedarikçi Firmalar"},{key:"logistics",label:"Lojistik"},{key:"freight",label:"Ambar"},{key:"cargo",label:"Kargo"},{key:"reports",label:"Raporlar"},{key:"settings",label:"Ayarlar"}
 ];
 const purchaseInvoiceNow=()=>{
   const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Istanbul",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
@@ -289,7 +290,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
       const resource:Record<Section,string|null>={
         overview:"invoices",sales:"invoices","sales-drafts":null,purchases:"invoices","purchase-drafts":null,products:null,stock:null,
         "official-sales":null,"official-purchases":null,"official-stock":null,orders:"orders",instruments:"instruments",banks:"bank-movements",
-        parties:"parties",suppliers:"parties",logistics:null,freight:null,reports:null,settings:null
+        parties:"parties",suppliers:"parties",logistics:null,freight:null,cargo:null,reports:null,settings:null
       };
       // All visible resources load in parallel. Unrelated heavy product, bank and
       // cari queries are not awaited when entering another module.
@@ -1128,7 +1129,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
             </div>
           </div>}
           {section==="orders"&&isAdmin&&currentStore&&<div className={softCard+" mb-5"}><AdminOrders storeId={storeId} onInvoiceCreated={()=>{setRefresh(v=>v+1);goModule("sales");}}/></div>}
-          {section==="official-sales"||section==="official-purchases"||section==="official-stock"?(isAdmin&&canReviseInvoice?<EdmWorkspace key={section} view={section==="official-sales"?"sales":section==="official-purchases"?"purchases":"stock"}/>:<div role="alert" className={softCard}>Resmi belgelere erişim için yönetici ve muhasebe yetkisi gerekir.</div>):section==="logistics"||section==="freight"?<DukkanFreightDirectory key={storeId} base={base} canManage={canManage}/>:section==="sales-drafts"||section==="purchase-drafts"?(section==="purchase-drafts"&&(!currentStore||!canAccount)?<div className={softCard} role="alert">Alış taslaklarını görüntüleme yetkiniz yok.</div>:<DukkanSalesDrafts key={storeId+":"+section} kind={section==="purchase-drafts"?"purchase":"sale"} storeId={storeId} canWrite={isWriter} canManageProducts={canManage} refresh={refresh} onNew={()=>openNewInvoice(section==="purchase-drafts"?"purchase":"sale")} onPosted={()=>{setRefresh(v=>v+1);goModule(section==="purchase-drafts"?"purchases":"sales");}}/>):section==="products"&&showCategories&&!standaloneProductCreate?<DukkanProductCategories key={storeId} canPublishWeb={isAdmin} rows={categoryRows} loading={categoryDataStore!==storeId} onAll={()=>{goModule("products");setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}} onSelect={(key,name)=>{goModule("products",storeId,{key,name});setSelectedProductIds(new Set());setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}}/>:section!=="settings"&&section!=="reports"&&<div className={softCard}>
+          {section==="official-sales"||section==="official-purchases"||section==="official-stock"?(isAdmin&&canReviseInvoice?<EdmWorkspace key={section} view={section==="official-sales"?"sales":section==="official-purchases"?"purchases":"stock"}/>:<div role="alert" className={softCard}>Resmi belgelere erişim için yönetici ve muhasebe yetkisi gerekir.</div>):section==="cargo"?<DukkanPttCargo key={storeId} base={base} canManage={canManage} canWrite={isWriter} isAdmin={isAdmin}/>:section==="logistics"||section==="freight"?<DukkanFreightDirectory key={storeId} base={base} canManage={canManage}/>:section==="sales-drafts"||section==="purchase-drafts"?(section==="purchase-drafts"&&(!currentStore||!canAccount)?<div className={softCard} role="alert">Alış taslaklarını görüntüleme yetkiniz yok.</div>:<DukkanSalesDrafts key={storeId+":"+section} kind={section==="purchase-drafts"?"purchase":"sale"} storeId={storeId} canWrite={isWriter} canManageProducts={canManage} refresh={refresh} onNew={()=>openNewInvoice(section==="purchase-drafts"?"purchase":"sale")} onPosted={()=>{setRefresh(v=>v+1);goModule(section==="purchase-drafts"?"purchases":"sales");}}/>):section==="products"&&showCategories&&!standaloneProductCreate?<DukkanProductCategories key={storeId} canPublishWeb={isAdmin} rows={categoryRows} loading={categoryDataStore!==storeId} onAll={()=>{goModule("products");setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}} onSelect={(key,name)=>{goModule("products",storeId,{key,name});setSelectedProductIds(new Set());setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR});}}/>:section!=="settings"&&section!=="reports"&&<div className={softCard}>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#277ab5]">YÖNETİM MODÜLÜ</span>
