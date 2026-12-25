@@ -357,6 +357,11 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
   if(isError||!data||!customer)return <div className="p-8"><div className="font-semibold text-destructive">
     {(error as Error)?.message||"Firma bulunamadı"}</div><Link href={back} className="mt-4 inline-block text-primary underline">Listeye dön</Link></div>;
   const approved=customer.applicationStatus==="approved";
+  const rejected=customer.applicationStatus==="rejected";
+  // Rejected applications can be verified again without waiting for a reapplication.
+  const reviewable=customer.applicationStatus==="pending"||rejected;
+  const canOpenTaxReview=/^\d{10,11}$/.test(customer.taxNumber||"")&&!action.isPending&&!reviewApproval.isPending;
+  const openTaxReview=()=>{const taxNumber=customer.taxNumber||"";setReview({taxNumber,taxOffice:customer.taxOffice||"",companyName:customer.companyName||"",city:"",district:"",addressLine:"",saveCompany:false,saveAddress:false,confirmed:false});setReviewSaved(false);reviewApproval.reset();edmLookup.reset();setEdmOpen(true);edmLookup.mutate(taxNumber);};
   return <div className="h-full overflow-y-auto bg-muted/20">
     <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-7">
       <PreviousPageLink href={back} className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground">
@@ -397,6 +402,9 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
               <Button variant="destructive" onClick={()=>setRejectOpen(true)}
                 disabled={action.isPending}>Reddet</Button>
             </>:null}
+            {rejected?<Button type="button" onClick={openTaxReview} disabled={!canOpenTaxReview}>
+              <ShieldCheck className="mr-2 h-4 w-4"/>Tekrar Doğrula
+            </Button>:null}
             {approved&&customer.mustChangePassword?<Button variant="outline" disabled={action.isPending}
               onClick={()=>{if(window.confirm("Henüz ilk şifresini belirlemeyen kullanıcıya yeni tek kullanımlık şifre gönderilsin mi?"))action.mutate({type:"resend-password"});}}>
               <Mail className="mr-2 h-4 w-4"/>Geçici Şifreyi Yenile
@@ -508,8 +516,8 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
           </div>
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" disabled={reviewApproval.isPending} onClick={()=>setEdmOpen(false)}>Vazgeç</Button>
-            <Button type="button" variant="destructive" disabled={reviewApproval.isPending||action.isPending||customer.applicationStatus!=="pending"} onClick={()=>{setEdmOpen(false);setRejectOpen(true);}}>Reddet</Button>
-            <Button type="button" disabled={edmLookup.isPending||reviewApproval.isPending||action.isPending||customer.applicationStatus!=="pending"||!review.confirmed||review.taxOffice.trim().length<2||(review.saveCompany&&review.companyName.trim().length<2)||(review.saveAddress&&(!review.city.trim()||!review.district.trim()||review.addressLine.trim().length<5))} onClick={()=>reviewApproval.mutate()}>{reviewApproval.isPending?"İşleniyor…":"Hesabı doğrula ve onayla"}</Button>
+            {!rejected&&<Button type="button" variant="destructive" disabled={reviewApproval.isPending||action.isPending||customer.applicationStatus!=="pending"} onClick={()=>{setEdmOpen(false);setRejectOpen(true);}}>Reddet</Button>}
+            <Button type="button" disabled={edmLookup.isPending||reviewApproval.isPending||action.isPending||!reviewable||!review.confirmed||review.taxOffice.trim().length<2||(review.saveCompany&&review.companyName.trim().length<2)||(review.saveAddress&&(!review.city.trim()||!review.district.trim()||review.addressLine.trim().length<5))} onClick={()=>reviewApproval.mutate()}>{reviewApproval.isPending?"İşleniyor…":"Hesabı doğrula ve onayla"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -591,7 +599,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
               <div className="min-w-0 rounded-xl border bg-muted/15 p-3"><div className="mb-1 text-xs text-muted-foreground">Cep telefonu</div>{phoneEditing?<div className="space-y-2"><Input type="tel" value={phoneDraft} onChange={e=>setPhoneDraft(e.target.value)} placeholder="+90 5XX XXX XX XX"/><p className="text-xs text-muted-foreground">Numara değişirse eski pazarlama izni yeni numaraya aktarılmaz.</p><div className="flex gap-2"><Button size="sm" disabled={phoneUpdate.isPending} onClick={()=>phoneUpdate.mutate()}>Kaydet</Button><Button size="sm" variant="outline" disabled={phoneUpdate.isPending} onClick={()=>setPhoneEditing(false)}>Vazgeç</Button></div></div>:<div className="flex flex-wrap items-center justify-between gap-2"><strong className="min-w-0 flex-1 break-words text-sm">{customer.phone||"—"}</strong><div className="flex shrink-0 items-center gap-1.5"><FieldCopy label="Cep telefonu" value={customer.phone}/><Button type="button" size="sm" variant="outline" onClick={()=>{setPhoneDraft(customer.phone||"");setPhoneEditing(true);}}>Düzenle</Button></div></div>}</div>
               <Field label="Kullanıcı adı" value={customer.username}/>
               <Field label="Firma kategorisi" value={customer.companyCategory}/>
-              <div className="min-w-0 rounded-xl border bg-muted/15 p-3"><div className="mb-1 text-xs text-muted-foreground">Vergi numarası</div><div className="flex flex-wrap items-center gap-2"><strong className="min-w-0 flex-1 break-words text-sm">{fieldText(customer.taxNumber)}</strong><FieldCopy label="Vergi numarası" value={customer.taxNumber}/>{customer.applicationStatus==="pending"&&<Button size="sm" type="button" disabled={!/^\d{10,11}$/.test(customer.taxNumber||"")||action.isPending||reviewApproval.isPending} onClick={()=>{const taxNumber=customer.taxNumber||"";setReview({taxNumber,taxOffice:customer.taxOffice||"",companyName:customer.companyName||"",city:"",district:"",addressLine:"",saveCompany:false,saveAddress:false,confirmed:false});setReviewSaved(false);reviewApproval.reset();edmLookup.reset();setEdmOpen(true);edmLookup.mutate(taxNumber);}}><ShieldCheck className="mr-1 h-4 w-4"/>Doğrula</Button>}</div></div>
+              <div className="min-w-0 rounded-xl border bg-muted/15 p-3"><div className="mb-1 text-xs text-muted-foreground">Vergi numarası</div><div className="flex flex-wrap items-center gap-2"><strong className="min-w-0 flex-1 break-words text-sm">{fieldText(customer.taxNumber)}</strong><FieldCopy label="Vergi numarası" value={customer.taxNumber}/>{reviewable&&<Button size="sm" type="button" disabled={!canOpenTaxReview} onClick={openTaxReview}><ShieldCheck className="mr-1 h-4 w-4"/>{rejected?"Tekrar Doğrula":"Doğrula"}</Button>}</div></div>
               <Field label="Vergi dairesi" value={customer.taxOffice}/>
               <Field label="Vergi doğrulaması" value={customer.taxVerified?"Doğrulandı":"Doğrulanmadı"}/>
               <Field label="Başvuru durumu" value={statusText(customer.applicationStatus)}/>
@@ -667,7 +675,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
             {approved
               ?"Bu dashboard, müşterinin B2B hesabıyla ilişkilendirilmiş işlemleri gösterir. Mevcut olmayan hareketler sıfır görünür; onaysız tahsilat tutarı ödenmiş kabul edilmez."
               :customer.applicationStatus==="rejected"
-                ?"Bu başvuru reddedilmiş. Firma aynı e-posta ve vergi numarasıyla yeniden başvuru yapabilir; yeniden başvuru yönetici onayına düşer."
+                ?"Bu başvuru reddedilmiş. Tekrar Doğrula ile TÜRMOB sorgusunu yenileyip onaylayabilirsiniz. Firma aynı e-posta ve vergi numarasıyla yeniden başvuru da yapabilir."
                 :"Başvuru beklemede. Firma onaylandığında müşteri hareketleri ve dashboard bu sayfada açılır."}
           </div>
         </TabsContent>

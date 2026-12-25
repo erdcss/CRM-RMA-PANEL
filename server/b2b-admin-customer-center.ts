@@ -3,7 +3,7 @@ import {ensureMarketingSchema} from "./b2b-whatsapp-marketing";
 import type {Express,RequestHandler,Request} from "express";
 import {storage} from "./storage";
 import {pool} from "./db";
-import {latestB2BRejection} from "./b2b-application-rejection";
+import {canReviewB2BApplication,latestB2BRejection} from "./b2b-application-rejection";
 
 const eligible=(u:any)=>u?.role==="b2b_customer" && u.companyName!=="Çalışkan B2B - Apple İnceleme" && u.companyName!=="Çalışkan B2B - Google Play İnceleme"
   && ["pending","approved","rejected"].includes(String(u.applicationStatus));
@@ -135,11 +135,11 @@ export function registerB2BAdminCustomerCenter(app:Express,requireAdmin:RequestH
       const c=await pool.connect();
       try{
         await c.query("BEGIN");
-        const old=(await c.query("SELECT id,role,company_name,phone,tax_number,tax_office,tax_verified,application_status FROM users WHERE id=$1 FOR UPDATE",[id])).rows[0];
+        const old=(await c.query("SELECT id,role,company_name,phone,tax_number,tax_office,tax_verified,application_status,is_active FROM users WHERE id=$1 FOR UPDATE",[id])).rows[0];
         if(!old||old.role!=="b2b_customer"||["Çalışkan B2B - Apple İnceleme","Çalışkan B2B - Google Play İnceleme"].includes(old.company_name)){
           await c.query("ROLLBACK");return res.status(404).json({error:"Firma bulunamadı."});
         }
-        if(old.application_status!=="pending"||String(old.tax_number||"")!==taxNumber){
+        if(!canReviewB2BApplication(old.application_status,old.is_active)||String(old.tax_number||"")!==taxNumber){
           await c.query("ROLLBACK");return res.status(409).json({error:"Başvuru veya vergi numarası değişti. Sayfayı yenileyin."});
         }
         await c.query("CREATE TABLE IF NOT EXISTS b2b_tax_verification_audit (id BIGSERIAL PRIMARY KEY,customer_id INTEGER NOT NULL,admin_id INTEGER NOT NULL,old_tax_office TEXT,new_tax_office TEXT,old_verified BOOLEAN NOT NULL,new_verified BOOLEAN NOT NULL,note TEXT,created_at TIMESTAMPTZ DEFAULT NOW())");

@@ -52,7 +52,7 @@ import { registerOfficialDraftRoutes } from "./edm-official-drafts";
 import { registerB2BShortageRoutes } from "./b2b-shortages";
 import { registerB2BLedgerRoutes } from "./b2b-ledger";
 import { registerB2BAdminCustomerCenter } from "./b2b-admin-customer-center";
-import {B2B_REAPPLICATION_URL,ensureB2BRejectionTable,normalizeB2BRejectionReason,rejectionEmail} from "./b2b-application-rejection";
+import {B2B_REAPPLICATION_URL,canApproveB2BApplication,ensureB2BRejectionTable,normalizeB2BRejectionReason,rejectionEmail} from "./b2b-application-rejection";
 import {passwordSetupProof,validPasswordSetupProof,normalizedB2BCustomerEmail} from "./b2b-customer-credentials";
 import { registerB2BCustomerInsights } from "./b2b-customer-insights";
 import { registerB2BLedgerImportRoutes } from "./b2b-ledger-import";
@@ -3177,8 +3177,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!user || user.role !== "b2b_customer") {
       return res.status(404).json({ error: "Başvuru bulunamadı" });
     }
-    if (user.applicationStatus !== "pending" || user.isActive !== 0) {
-      return res.status(409).json({ error: "Yalnızca bekleyen firma başvuruları onaylanabilir." });
+    if (!canApproveB2BApplication(user.applicationStatus, user.isActive, user.taxVerified)) {
+      return res.status(409).json({ error: user.applicationStatus === "rejected"
+        ? "Reddedilen başvuru, vergi bilgileri tekrar doğrulanmadan onaylanamaz."
+        : "Yalnızca bekleyen firma başvuruları onaylanabilir." });
     }
     if (!user.email) {
       return res.status(400).json({ error: "Başvuruda e-posta adresi bulunmuyor" });
@@ -3198,7 +3200,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("B2B approval email failed:", error);
       return res.status(502).json({
-        error: `Başvuru beklemede bırakıldı. ${normalizeMailError(error)}`,
+        error: `${user.applicationStatus === "rejected" ? "Başvuru reddedilmiş durumda kaldı." : "Başvuru beklemede bırakıldı."} ${normalizeMailError(error)}`,
         code: "MAIL_DELIVERY_UNAVAILABLE",
         settingsPath: "/ayarlar?tab=email",
       });
