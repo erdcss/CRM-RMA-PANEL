@@ -202,12 +202,15 @@ function labelCanvas(label:Label,logo:ThermalLogo|null){
   ctx.putImageData(data,0,0);
   return canvas;
 }
-async function downloadLabel(label:Label,logo:ThermalLogo|null){
+export function renderShippingLabel(label:Label,logo:ThermalLogo|null):jsPDF{
   const canvas=labelCanvas(label,logo),width=PAPER_WIDTH,height=PAPER_HEIGHT;
   const pdf=new jsPDF({orientation:"portrait",unit:"mm",format:[width,height],compress:true});
   pdf.addImage(canvas.toDataURL("image/png"),"PNG",3,4.5,94,141);
   if(pdf.getNumberOfPages()!==1)throw Error("Etiket tek sayfa oluşturulamadı.");
-  pdf.save("Sevkiyat-"+label.invoiceNo+"-100x150.pdf");
+  return pdf;
+}
+async function downloadLabel(label:Label,logo:ThermalLogo|null){
+  renderShippingLabel(label,logo).save("Sevkiyat-"+label.invoiceNo+"-100x150.pdf");
 }
 type DesktopLabelBridge={printShippingLabel:(png:string)=>Promise<{ok:boolean;error?:string}>};
 async function printLabel(label:Label,logo:ThermalLogo|null){
