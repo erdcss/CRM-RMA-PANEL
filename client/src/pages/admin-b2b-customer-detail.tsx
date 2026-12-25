@@ -415,7 +415,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
             :"Gönderilemedi veya henüz gönderilmedi"}</p>
           {customer.rejection?.emailError?<p className="mt-1">Gönderim sorunu: {customer.rejection.emailError}</p>:null}
         </div>
-        <p className="mt-3">Firma aynı e-posta adresi ve vergi numarasıyla yeniden başvurabilir.</p>
+        <p className="mt-3">Firma aynı e-posta adresiyle, vergi numarası dahil bilgilerini düzelterek yeniden başvurabilir.</p>
         {customer.rejection&&<Button className="mt-3" variant="outline" disabled={action.isPending}
           onClick={()=>action.mutate({type:"resend-rejection"})}>
           <Mail className="mr-2 h-4 w-4"/>Red Bildirimini Yeniden Gönder
@@ -533,7 +533,7 @@ export default function AdminB2BCustomerDetail({id,source="customer"}:{id:string
             {approved
               ?"Bu dashboard, müşterinin B2B hesabıyla ilişkilendirilmiş işlemleri gösterir. Mevcut olmayan hareketler sıfır görünür; onaysız tahsilat tutarı ödenmiş kabul edilmez."
               :customer.applicationStatus==="rejected"
-                ?"Bu başvuru reddedilmiş. Firma aynı e-posta ve vergi numarasıyla yeniden başvuru yapabilir; yeniden başvuru yönetici onayına düşer."
+                ?"Bu başvuru reddedilmiş. Firma aynı e-postayla, vergi numarası dahil bilgilerini düzelterek yeniden başvuru yapabilir; yeniden başvuru yönetici onayına düşer."
                 :"Başvuru beklemede. Firma onaylandığında müşteri hareketleri ve dashboard bu sayfada açılır."}
           </div>
         </TabsContent>

@@ -43,7 +43,7 @@ import { registerB2BInvoiceDocumentRoutes } from "./b2b-invoice-documents";
 import { registerB2BShortageRoutes } from "./b2b-shortages";
 import { registerB2BLedgerRoutes } from "./b2b-ledger";
 import { registerB2BAdminCustomerCenter } from "./b2b-admin-customer-center";
-import {B2B_REAPPLICATION_URL,ensureB2BRejectionTable,normalizeB2BRejectionReason,rejectionEmail} from "./b2b-application-rejection";
+import {B2B_REAPPLICATION_URL,b2bRegistrationConflictMessage,canReapplyB2B,ensureB2BRejectionTable,normalizeB2BRejectionReason,rejectionEmail} from "./b2b-application-rejection";
 import {passwordSetupProof,validPasswordSetupProof,normalizedB2BCustomerEmail} from "./b2b-customer-credentials";
 import { registerB2BCustomerInsights } from "./b2b-customer-insights";
 import { registerB2BLedgerImportRoutes } from "./b2b-ledger-import";
@@ -2608,12 +2608,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
 
     const existing = (await storage.getUserByUsername(email)) || (await storage.getUserByEmail(email));
-    const reapplication = existing?.role === "b2b_customer"
-      && existing.applicationStatus === "rejected"
-      && existing.isActive === 0 && existing.taxNumber === taxNumber
-      ? existing : null;
+    // Reddedilen firma VKN dahil tüm bilgilerini düzelterek yeniden başvurabilir.
+    const reapplication = existing && canReapplyB2B(existing) ? existing : null;
     if (existing && !reapplication) {
-      return res.status(409).json({ error: "Bu e-postaya ait bekleyen/onaylı başvuru var veya bilgiler önceki reddedilen başvuruyla eşleşmiyor." });
+      return res.status(409).json({ error: b2bRegistrationConflictMessage(existing) });
     }
 
     const allUsers = await storage.listUsers();

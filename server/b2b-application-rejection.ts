@@ -10,6 +10,16 @@ export function normalizeB2BRejectionReason(value:unknown):string|null{
   const reason=value.replace(/[\u0000-\u001F\u007F]/g," ").replace(/\s+/g," ").trim();
   return reason.length>=REJECTION_REASON_MIN&&reason.length<=REJECTION_REASON_MAX?reason:null;
 }
+type ExistingB2BApplicant={role?:string|null;applicationStatus?:string|null;isActive?:number|null};
+/** Only a rejected, inactive B2B application may be corrected; the tax number may change. */
+export function canReapplyB2B(user:ExistingB2BApplicant):boolean{
+  return user.role==="b2b_customer"&&user.applicationStatus==="rejected"&&user.isActive===0;
+}
+export function b2bRegistrationConflictMessage(user:ExistingB2BApplicant):string{
+  return user.role==="b2b_customer"&&user.applicationStatus==="pending"
+    ?"Bu e-postaya ait başvurunuz hâlâ inceleniyor. Sonuçlandığında e-posta ile bilgilendirileceksiniz."
+    :"Bu e-posta adresi zaten kayıtlı. Giriş yapmayı deneyin veya destek ekibiyle iletişime geçin.";
+}
 export function escapeRejectionHtml(value:string):string{
   return value.replace(/[&<>"']/g,ch=>({
     "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;",
@@ -24,7 +34,7 @@ export function rejectionEmail(input:{firstName?:string|null;companyName?:string
     "Başvurunuzun reddedilme nedeni:",
     input.reason,
     "",
-    "Lütfen belirtilen eksiklikleri giderip aynı e-posta adresi ve vergi numarasıyla yeniden başvuru gönderin.",
+    "Lütfen belirtilen eksiklikleri giderip aynı e-posta adresiyle yeniden başvuru gönderin. Vergi numaranız hatalıysa doğru numarayı yazabilirsiniz.",
     "Yeniden başvuru adresi: "+B2B_REAPPLICATION_URL,
     "Yeniden başvurunuz ayrıca yönetici incelemesine alınacaktır.",
     "",
@@ -36,7 +46,7 @@ export function rejectionEmail(input:{firstName?:string|null;companyName?:string
     <p>Firma başvurunuz incelendi ve şu aşamada onaylanmadı.</p>
     <p><strong>Red nedeni:</strong></p>
     <div style="background:#fff6f6;border-left:4px solid #dc2626;padding:14px;white-space:pre-wrap">${escapeRejectionHtml(input.reason)}</div>
-    <p>Lütfen eksiklikleri gidererek <strong>aynı e-posta adresi ve vergi numarasıyla</strong> yeniden başvurun. Yeni başvurunuz tekrar incelenecektir.</p>
+    <p>Lütfen eksiklikleri gidererek <strong>aynı e-posta adresiyle</strong> yeniden başvurun. Vergi numaranız hatalıysa doğru numarayı yazabilirsiniz. Yeni başvurunuz tekrar incelenecektir.</p>
     <p><a href="${B2B_REAPPLICATION_URL}" style="background:#fbbf24;color:#0f172a;padding:12px 18px;border-radius:7px;text-decoration:none;font-weight:bold">Yeniden Başvuru Yap</a></p>
     <p>Çalışkan B2B</p>
   </div>`;

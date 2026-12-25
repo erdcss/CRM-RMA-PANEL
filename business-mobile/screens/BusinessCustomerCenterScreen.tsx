@@ -332,7 +332,7 @@ export function BusinessCustomerCenterScreen({
         </View>
         {!approved?<Text style={s.hint}>
           {item.applicationStatus==="rejected"?
-            "Firma aynı e-posta ve vergi numarasıyla yeniden başvurabilir.":
+            "Firma aynı e-postayla, vergi numarası dahil bilgilerini düzelterek yeniden başvurabilir.":
             "Onaydan sonra kullanıcıya tek kullanımlık şifre e-posta ile gönderilir."}
         </Text>:null}
       </>:tab==="insights"?<>

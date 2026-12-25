@@ -116,7 +116,7 @@ export default function AdminApplications(){
           })}</div>}
       </div>
       <div className="rounded-xl border bg-background p-4 text-xs leading-6 text-muted-foreground">
-        Onaylanan firmalar B2B Müşteriler bölümünde listelenir. Reddedilen firma aynı e-posta ve vergi numarasıyla yeniden başvurduğunda mevcut başvuru kaydı güncellenerek yeniden bekleyenler listesine alınır.
+        Onaylanan firmalar B2B Müşteriler bölümünde listelenir. Reddedilen firma aynı e-postayla yeniden başvurduğunda (vergi numarası düzeltilebilir) mevcut başvuru kaydı güncellenerek yeniden bekleyenler listesine alınır.
       </div>
     </div>
   </div>;
