@@ -8,7 +8,7 @@ import {XMLParser} from "fast-xml-parser";
 
 process.env.PAYMENT_SETTINGS_ENCRYPTION_KEY||="test-only-key";
 const {buildDeleteXml,buildUploadXml,normalizeBarcodeBase,parsePttReply,pttBarcode,pttPhone,trackParcel}=await import("./ptt-cargo-client");
-const {PTT_CARGO_SCHEMA_SQL,registerDukkanPttCargo}=await import("./dukkan-ptt-cargo");
+const {PTT_CARGO_SCHEMA_SQL,registerDukkanPttCargo,orderPaymentCode}=await import("./dukkan-ptt-cargo");
 const creds={environment:"test" as const,customerId:"123456789",password:"a<b&c"};
 const parcel={recipient:"Örnek & Alıcı",phone:"0532 111 22 33",email:"",address:"Örnek Mah. No:1",city:"İstanbul",district:"Bağcılar",weightGrams:2500,desi:4.5,barcode:"2750365698456",reference:"R-1",codAmount:0,postalCheque:"",paymentCode:"" as const};
 const reply=(code:number,row:number|null,message="ACIKLAMA")=>'<e:Envelope xmlns:e="http://www.w3.org/2003/05/soap-envelope"><e:Body><ns:kabulEkle2Response xmlns:ns="http://kabul.ptt.gov.tr"><ns:return xmlns:a="http://kabul.ptt.gov.tr/xsd"><a:aciklama>'+message+'</a:aciklama>'+(row===null?"":"<a:dongu><a:donguHataKodu>"+row+"</a:donguHataKodu></a:dongu>")+"<a:hataKodu>"+code+"</a:hataKodu></ns:return></ns:kabulEkle2Response></e:Body></e:Envelope>";
@@ -29,6 +29,10 @@ test("upload envelope keeps PTT's element order and escapes values",()=>{
  const keys=Object.keys(input.dongu);assert.deepEqual(keys,["aAdres","agirlik","aliciAdi","aliciIlAdi","aliciIlceAdi","aliciSms","barkodNo","desi","ekhizmet","gondericibilgi","musteriReferansNo","odeme_sart_ucreti","rezerve1"]);
  assert.equal(input.sifre,"a<b&c");assert.equal(input.dongu.aliciIlAdi,"İSTANBUL");assert.equal(input.dongu.ekhizmet,"OS");assert.equal(input.dongu.gondericibilgi.gonderici_telefonu,"2121112233");
  assert.match(buildDeleteXml(creds,"F1","2750365698456"),/<kab:inpDelete><xsd:barcode>2750365698456<\/xsd:barcode><xsd:dosyaAdi>F1</);
+});
+test("weight and desi are left out when they are not known",()=>{
+ const xml=buildUploadXml(creds,"F1",{...parcel,weightGrams:null,desi:null},null);
+ assert.equal(/agirlik|desi/.test(xml),false);
 });
 test("only code 1 for both file and parcel is a success",()=>{
  assert.equal(parsePttReply(reply(1,1),"kabulEkle2").result,"accepted");
@@ -55,7 +59,7 @@ test("tracking reads the input names from the WSDL",async()=>{
 
 test("settings, shipments, retries and cancellation",async()=>{
  const lite=new PGlite();
- await lite.exec("CREATE TABLE dukkan_stores(id BIGSERIAL PRIMARY KEY);INSERT INTO dukkan_stores DEFAULT VALUES;INSERT INTO dukkan_stores DEFAULT VALUES;CREATE TABLE b2b_orders(id SERIAL PRIMARY KEY,order_number TEXT,customer_email TEXT,status TEXT,payment_method TEXT,payment_status TEXT,shipping_method TEXT,shipping_address JSONB,billing_details JSONB,fulfillment_status TEXT,created_at TIMESTAMPTZ DEFAULT NOW());INSERT INTO b2b_orders(order_number,status,payment_method,payment_status,shipping_method,shipping_address,billing_details) VALUES('S-1','paid','card','success','cargo','{\"recipient\":\"Örnek Alıcı\",\"addressLine\":\"Adres\"}','{}'),('S-2','paid','card','success','freight','{}','{}'),('S-3','pending','card','failure','cargo','{}','{}');");
+ await lite.exec("CREATE TABLE dukkan_stores(id BIGSERIAL PRIMARY KEY);INSERT INTO dukkan_stores DEFAULT VALUES;INSERT INTO dukkan_stores DEFAULT VALUES;CREATE TABLE b2b_orders(id SERIAL PRIMARY KEY,order_number TEXT,customer_email TEXT,status TEXT,payment_method TEXT,payment_status TEXT,shipping_method TEXT,items JSONB,shipping_address JSONB,billing_details JSONB,fulfillment_status TEXT,created_at TIMESTAMPTZ DEFAULT NOW());INSERT INTO b2b_orders(order_number,status,payment_method,payment_status,shipping_method,shipping_address,billing_details) VALUES('S-1','paid','card','success','cargo','{\"recipient\":\"Örnek Alıcı\",\"addressLine\":\"Adres\"}','{}'),('S-2','paid','card','success','freight','{}','{}'),('S-3','pending','card','failure','cargo','{}','{}');CREATE TABLE dukkan_invoices(id SERIAL,store_id BIGINT,b2b_order_id TEXT,status TEXT,package_count INTEGER,shipping_cost_payer TEXT);");
  await lite.exec(PTT_CARGO_SCHEMA_SQL);await lite.exec(PTT_CARGO_SCHEMA_SQL);
  const q=async(sql:string,params?:any[])=>{const r=await lite.query(sql,params);return {rows:r.rows as any[],rowCount:r.rows.length||r.affectedRows||0};};
  const db:any={query:q};let outcome:any={result:"accepted",code:"1",message:"ok"},removal:any={result:"accepted",code:"1",message:"silindi"},admin=true,role="owner";const uploads:any[]=[];
@@ -86,6 +90,24 @@ test("settings, shipments, retries and cancellation",async()=>{
   assert.equal((await call("/shipments","POST",input({orderId:"1"}))).status,409);assert.equal((await call("/shipments","POST",input({orderId:"2"}))).status,409);
   assert.equal((await call("/shipments","POST",input({codAmount:50}))).status,400);
 
+  // Order screen: the first click registers, later clicks only return the same labels.
+  assert.equal((await call("/orders/3/label","POST",{parcels:1})).status,409);
+  assert.match((await call("/orders/1/label","POST",{parcels:1})).body[0].barcode,/^2750365600/);
+  await lite.exec("INSERT INTO b2b_orders(order_number,status,payment_method,payment_status,shipping_method,items,shipping_address,billing_details) VALUES('S-4','paid','card','success','cargo','[{\"name\":\"Soba\",\"quantity\":1,\"unitsPerBox\":5,\"totalUnits\":5}]','{\"recipient\":\"Can\",\"phone\":\"05321112233\",\"city\":\"Ankara\",\"district\":\"Çankaya\",\"addressLine\":\"Örnek Mah. 1\"}','{\"companyName\":\"Örnek Ticaret\"}'),('S-5','paid','card','success','cargo','[]','{\"recipient\":\"Örnek Alıcı\",\"addressLine\":\"Örnek Mah. 1\"}','{}');INSERT INTO dukkan_invoices(store_id,b2b_order_id,status,package_count,shipping_cost_payer) VALUES(1,'4','posted',1,'buyer')");
+  assert.match((await call("/orders/5/label","POST",{parcels:1})).body.error,/telefon, il, ilçe/);
+  const before=await call("/orders/4/label");assert.deepEqual([before.body.eligible,before.body.parcels,before.body.buyerPays,before.body.shipments.length],[true,1,true,0]);
+  const sentBefore=uploads.length;outcome={result:"rejected",code:"9",message:"Hata"};
+  assert.equal((await call("/orders/4/label","POST",{parcels:2})).body[1].status,"failed");
+  outcome={result:"accepted",code:"1",message:"ok"};
+  const label=(await call("/orders/4/label","POST",{parcels:1})).body;assert.equal(label.length,1);
+  assert.deepEqual([label[0].status,label[0].contents,label[0].buyerPays,label[0].weightGrams,label[0].recipient],["created",[{name:"Soba",units:5}],true,null,"Can · Örnek Ticaret"]);
+  assert.equal(uploads.at(-1).p.paymentCode,"UA");assert.equal(uploads.length,sentBefore+3);
+  assert.equal((await call("/orders/4/label","POST",{parcels:1})).body[0].barcode,label[0].barcode);assert.equal(uploads.length,sentBefore+3);
+  assert.equal((await call("/orders/4/label")).body.shipments.length,1);
+  admin=false;assert.equal((await call("/orders/4/label","POST",{parcels:1})).status,403);admin=true;
+  assert.equal(orderPaymentCode("company","UA"),"");assert.equal(orderPaymentCode(null,"MH"),"MH");
+  await q("UPDATE dukkan_ptt_settings SET range_end='275036560012'");
+
   // A timeout stays unconfirmed even if the retry is refused; the barcode is kept.
   outcome={result:"unknown",code:"timeout",message:"?"};const lost=(await call("/shipments","POST",input())).body[0];assert.equal(lost.status,"unknown");
   outcome={result:"rejected",code:"5",message:"Barkod kullanılmış"};const retried=(await call("/shipments/"+lost.id+"/retry","POST",{})).body;
@@ -101,8 +123,8 @@ test("settings, shipments, retries and cancellation",async()=>{
   assert.equal((await call("/shipments/"+fixed.id+"/cancel","POST",{})).status,409);
 
   // Rewinding the counter never reissues a number; stores do not see each other.
-  assert.equal((await call("/settings","PUT",{...settings,password:"",nextBarcode:"275036560000"})).status,200);
-  assert.equal((await call("/shipments","POST",input())).body[0].barcode,pttBarcode("275036560005"));
+  assert.equal((await call("/settings","PUT",{...settings,password:"",rangeEnd:"275036560012",nextBarcode:"275036560000"})).status,200);
+  assert.equal((await call("/shipments","POST",input())).body[0].barcode,pttBarcode("275036560008"));
   assert.equal((await call("/shipments","GET",undefined,2)).body.length,0);assert.equal((await call("/shipments/"+lost.id+"/cancel","POST",{},2)).status,409);
   assert.equal((await call("/shipments","POST",input({parcels:5}))).status,409);
   assert.equal((await call("/shipments","POST",input({parcels:4}))).status,201);

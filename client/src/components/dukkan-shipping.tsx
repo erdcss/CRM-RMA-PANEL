@@ -54,11 +54,11 @@ export function shippingBarcode(value:string){
   return {width:x+10,bars};
 }
 const PAPER_WIDTH=100, PAPER_HEIGHT=150;
-type ThermalLogo={canvas:HTMLCanvasElement;preview:string};
+export type ThermalLogo={canvas:HTMLCanvasElement;preview:string};
 /** Use the published B2B brand asset, not a second or hard-coded logo.
  * Prepare it in printer dots and monochrome so coloured marks stay visible.
  */
-async function loadThermalLogo(sources:string[],signal:AbortSignal):Promise<ThermalLogo|null>{
+export async function loadThermalLogo(sources:string[],signal:AbortSignal):Promise<ThermalLogo|null>{
   for(const source of sources){
     if(signal.aborted)return null;
     try{
@@ -211,7 +211,11 @@ async function downloadLabel(label:Label,logo:ThermalLogo|null){
 }
 type DesktopLabelBridge={printShippingLabel:(png:string)=>Promise<{ok:boolean;error?:string}>};
 async function printLabel(label:Label,logo:ThermalLogo|null){
-  const canvas=labelCanvas(label,logo),png=canvas.toDataURL("image/png");
+  await printLabelCanvas(labelCanvas(label,logo));
+}
+/** Shared by every 100 x 150 mm label, so all of them print at the same size. */
+export async function printLabelCanvas(canvas:HTMLCanvasElement,extra:HTMLCanvasElement[]=[]){
+  const png=canvas.toDataURL("image/png");
   const desktop=(window as Window&{caliskanDukkan?:DesktopLabelBridge}).caliskanDukkan;
   if(desktop?.printShippingLabel){
     let result=await desktop.printShippingLabel(png);
@@ -223,6 +227,7 @@ async function printLabel(label:Label,logo:ThermalLogo|null){
       result=await desktop.printShippingLabel(legacy.toDataURL("image/png"));
     }
     if(!result.ok&&result.error!=="cancelled")throw Error(result.error||"Yazdırma tamamlanamadı.");
+    if(result.ok&&extra.length)await printLabelCanvas(extra[0],extra.slice(1));
     return;
   }
   // Browser fallback: a single fixed-position image, no in-flow content
@@ -230,11 +235,12 @@ async function printLabel(label:Label,logo:ThermalLogo|null){
   const frame=document.createElement("iframe");
   frame.style.cssText="position:fixed;left:-10000px;top:0;width:100mm;height:150mm;border:0";
   frame.setAttribute("title","Sevkiyat etiketi");
-  const html='<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Sevkiyat etiketi</title><style>@page{size:100mm 150mm;margin:0}html,body{margin:0!important;padding:0!important;width:100%;height:100%;overflow:hidden!important;background:#fff}img{display:block;position:fixed;left:3mm;top:4.5mm;width:94mm;height:141mm;object-fit:contain;image-rendering:pixelated;break-inside:avoid;page-break-inside:avoid}</style></head><body><img alt="Sevkiyat etiketi" src="'+png+'"></body></html>';
+  const html=extra.length?'<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Sevkiyat etiketleri</title><style>@page{size:100mm 150mm;margin:0}html,body{margin:0!important;padding:0!important;background:#fff}div{position:relative;width:100mm;height:149.5mm;overflow:hidden;break-after:page}div:last-child{break-after:auto}img{display:block;position:absolute;left:3mm;top:4.5mm;width:94mm;height:141mm;image-rendering:pixelated}</style></head><body>'+[png,...extra.map(c=>c.toDataURL("image/png"))].map(src=>'<div><img alt="Sevkiyat etiketi" src="'+src+'"></div>').join("")+'</body></html>'
+    :'<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Sevkiyat etiketi</title><style>@page{size:100mm 150mm;margin:0}html,body{margin:0!important;padding:0!important;width:100%;height:100%;overflow:hidden!important;background:#fff}img{display:block;position:fixed;left:3mm;top:4.5mm;width:94mm;height:141mm;object-fit:contain;image-rendering:pixelated;break-inside:avoid;page-break-inside:avoid}</style></head><body><img alt="Sevkiyat etiketi" src="'+png+'"></body></html>';
   await new Promise<void>((resolve,reject)=>{
     frame.onload=async()=>{try{
       const w=frame.contentWindow;if(!w)throw Error("Yazdırma açılamadı");
-      const img=frame.contentDocument?.querySelector("img");if(!img)throw Error("Etiket görseli yüklenemedi");await img.decode();
+      const images=Array.from(frame.contentDocument?.querySelectorAll("img")||[]);if(!images.length)throw Error("Etiket görseli yüklenemedi");await Promise.all(images.map(img=>img.decode()));
       w.addEventListener("afterprint",()=>frame.remove(),{once:true});
       w.focus();w.print();resolve();
     }catch(e){frame.remove();reject(e);}};

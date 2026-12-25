@@ -6,7 +6,7 @@ import * as soap from "soap";
 export type PttEnvironment="test"|"production";
 export type PttCredentials={environment:PttEnvironment;customerId:string;password:string};
 export type PttSender={name:string;address:string;city:string;district:string;phone:string;email:string;postalCode:string};
-export type PttParcel={recipient:string;phone:string;email:string;address:string;city:string;district:string;weightGrams:number;desi:number;barcode:string;reference:string;codAmount:number;postalCheque:string;paymentCode:""|"MH"|"N"|"UA"};
+export type PttParcel={recipient:string;phone:string;email:string;address:string;city:string;district:string;weightGrams:number|null;desi:number|null;barcode:string;reference:string;codAmount:number;postalCheque:string;paymentCode:""|"MH"|"N"|"UA"};
 /** rejected: PTT did not store the parcel. unknown: the request may have been stored. */
 export type PttOutcome={result:"accepted"|"rejected"|"unknown";code:string;message:string};
 export type PttMovement={order:number|null;action:string;center:string;date:string};
@@ -43,11 +43,11 @@ export function buildUploadXml(c:PttCredentials,fileName:string,p:PttParcel,send
  const extras=(p.codAmount>0?"OS":"")+(p.paymentCode==="UA"?"UA":"");
  const senderPhone=sender?pttPhone(sender.phone):"";
  const parcel=node({
-  aAdres:clean(p.address),agirlik:p.weightGrams,aliciAdi:clean(p.recipient),
+  aAdres:clean(p.address),...(p.weightGrams?{agirlik:p.weightGrams}:{}),aliciAdi:clean(p.recipient),
   ...(p.email?{aliciEmail:clean(p.email)}:{}),
   aliciIlAdi:upper(p.city),aliciIlceAdi:upper(p.district),
   ...(phone?(mobile?{aliciSms:phone}:{aliciTel:phone}):{}),
-  barkodNo:p.barcode,desi:p.desi,
+  barkodNo:p.barcode,...(p.desi?{desi:p.desi}:{}),
   ...(extras?{ekhizmet:extras}:{}),
   ...(sender?{gondericibilgi:node({
    gonderici_adi:clean(sender.name),gonderici_adresi:clean(sender.address),gonderici_email:clean(sender.email),

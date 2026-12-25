@@ -1,5 +1,6 @@
 import type {Express,Request,RequestHandler,Response} from "express";
 import type {Pool,PoolClient} from "pg";
+import {randomUUID} from "node:crypto";
 import {z} from "zod";
 import {ADMIN_PAID_B2B_ORDER_SQL} from "./b2b-approved-order-filter";
 import {decryptIntegrationSecret,encryptIntegrationSecret,integrationSecretsReady} from "./payment-config";
@@ -10,6 +11,11 @@ import {deleteParcel,normalizeBarcodeBase,pttBarcode,pttPhone,pttTrackingLink,tr
 export const PTT_CARGO_SCHEMA_SQL=[
  "CREATE TABLE IF NOT EXISTS dukkan_ptt_settings(store_id BIGINT PRIMARY KEY REFERENCES dukkan_stores(id),environment TEXT NOT NULL DEFAULT 'test' CHECK(environment IN ('test','production')),customer_id TEXT NOT NULL,password_enc TEXT NOT NULL,range_start TEXT NOT NULL,range_end TEXT NOT NULL,next_barcode TEXT NOT NULL,postal_cheque TEXT NOT NULL DEFAULT '',payment_code TEXT NOT NULL DEFAULT '',sender JSONB,updated_by INTEGER,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
  "CREATE TABLE IF NOT EXISTS dukkan_ptt_shipments(id BIGSERIAL PRIMARY KEY,store_id BIGINT NOT NULL REFERENCES dukkan_stores(id),environment TEXT NOT NULL,b2b_order_id TEXT,order_number TEXT NOT NULL DEFAULT '',request_key TEXT NOT NULL,parcel_no INTEGER NOT NULL DEFAULT 1,parcel_count INTEGER NOT NULL DEFAULT 1,recipient TEXT NOT NULL,phone TEXT NOT NULL,email TEXT NOT NULL DEFAULT '',city TEXT NOT NULL,district TEXT NOT NULL,address TEXT NOT NULL,weight_grams INTEGER NOT NULL,desi NUMERIC(10,2) NOT NULL,cod_amount NUMERIC(12,2) NOT NULL DEFAULT 0,barcode TEXT NOT NULL UNIQUE,reference TEXT NOT NULL DEFAULT '',file_name TEXT NOT NULL DEFAULT '',sender JSONB,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','created','failed','unknown','cancelled')),ptt_code TEXT NOT NULL DEFAULT '',ptt_message TEXT NOT NULL DEFAULT '',tracking JSONB,tracked_at TIMESTAMPTZ,created_by INTEGER,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),UNIQUE(store_id,request_key,parcel_no))",
+ // PTT weighs parcels at acceptance; both values are optional in its service.
+ "ALTER TABLE dukkan_ptt_shipments ALTER COLUMN weight_grams DROP NOT NULL",
+ "ALTER TABLE dukkan_ptt_shipments ALTER COLUMN desi DROP NOT NULL",
+ "ALTER TABLE dukkan_ptt_shipments ADD COLUMN IF NOT EXISTS contents JSONB",
+ "ALTER TABLE dukkan_ptt_shipments ADD COLUMN IF NOT EXISTS payment_code TEXT",
  "CREATE INDEX IF NOT EXISTS dukkan_ptt_shipments_list ON dukkan_ptt_shipments(store_id,id DESC)",
  "CREATE INDEX IF NOT EXISTS dukkan_ptt_shipments_order ON dukkan_ptt_shipments(b2b_order_id) WHERE b2b_order_id IS NOT NULL",
  "CREATE TABLE IF NOT EXISTS dukkan_ptt_barcodes(barcode12 TEXT PRIMARY KEY,store_id BIGINT NOT NULL,used_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"
@@ -31,6 +37,7 @@ export const pttShipmentSchema=z.object({
  parcels:z.coerce.number().int().min(1).max(20).default(1),weightGrams:z.coerce.number().int().min(1).max(500000),
  desi:z.coerce.number().min(0.01).max(9999),codAmount:z.coerce.number().min(0).max(999999).default(0)
 });
+export const pttOrderLabelSchema=z.object({parcels:z.coerce.number().int().min(1).max(20),weightGrams:z.coerce.number().int().min(1).max(500000).nullable().default(null),desi:z.coerce.number().min(0.01).max(9999).nullable().default(null)});
 type Settings={environment:"test"|"production";customer_id:string;password_enc:string;range_start:string;range_end:string;next_barcode:string;postal_cheque:string;payment_code:""|"MH"|"N"|"UA";sender:PttSender|null};
 const pad=(n:bigint)=>n.toString().padStart(12,"0");
 
@@ -53,9 +60,29 @@ function credentials(s:Settings,environment=s.environment):PttCredentials{
 }
 const view=(r:any)=>({
  id:String(r.id),environment:r.environment,orderId:r.b2b_order_id,orderNumber:r.order_number,parcelNo:r.parcel_no,parcelCount:r.parcel_count,
- recipient:r.recipient,phone:r.phone,city:r.city,district:r.district,address:r.address,weightGrams:r.weight_grams,desi:Number(r.desi),codAmount:Number(r.cod_amount),
+ recipient:r.recipient,phone:r.phone,city:r.city,district:r.district,address:r.address,weightGrams:r.weight_grams,desi:r.desi===null?null:Number(r.desi),contents:r.contents??[],buyerPays:r.payment_code==="UA",codAmount:Number(r.cod_amount),
  barcode:r.barcode,reference:r.reference,sender:r.sender,status:r.status,message:r.ptt_message,tracking:r.tracking,trackedAt:r.tracked_at,createdAt:r.created_at,trackingUrl:pttTrackingLink(r.barcode)
 });
+type ContentLine={name:string;units:number};
+/** What is in the order, in pieces, as printed on the label. */
+export function orderContents(items:unknown):ContentLine[]{
+ return (Array.isArray(items)?items:[]).slice(0,200).map((i:any)=>({name:String(i?.name||"").trim().slice(0,200),units:Number(i?.totalUnits)||Number(i?.quantity)*Number(i?.unitsPerBox||1)||0})).filter(i=>i.name);
+}
+/** The invoice's "who pays the freight" choice wins over the general setting. */
+export function orderPaymentCode(payer:unknown,general:Settings["payment_code"]):Settings["payment_code"]{
+ if(payer==="buyer")return "UA";
+ return payer==="company"&&general==="UA"?"":general;
+}
+export function orderRecipient(order:any){
+ const a=order.shipping_address?.addressLine?order.shipping_address:order.billing_details||{},t=(v:unknown)=>String(v??"").trim();
+ const company=t(order.billing_details?.companyName),person=t(a.recipient);
+ const r={recipient:(person.length>=5?person:[person,company].filter(Boolean).join(" · ")).slice(0,100),phone:t(a.phone)||t(order.billing_details?.phone),email:/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t(order.customer_email))?t(order.customer_email).slice(0,100):"",city:t(a.city),district:t(a.district),address:t(a.addressLine)};
+ const missing=[r.recipient.length<5&&"alıcı adı",!pttPhone(r.phone)&&"telefon",r.city.length<3&&"il",r.district.length<3&&"ilçe",r.address.length<5&&"adres"].filter(Boolean);
+ if(missing.length)fail("Siparişin teslimat bilgileri PTT için eksik veya geçersiz: "+missing.join(", ")+". Lojistik › Kargo › Yeni gönderi bölümünden düzelterek oluşturabilirsiniz.",409);
+ if(r.address.length>255)fail("Teslimat adresi 255 karakterden uzun. Lojistik › Kargo › Yeni gönderi bölümünden kısaltarak oluşturun.",409);
+ return r;
+}
+const CARGO_ORDER_SQL="("+ADMIN_PAID_B2B_ORDER_SQL+") AND shipping_method='cargo' AND COALESCE(fulfillment_status,'')<>'cancelled' AND LOWER(COALESCE(status,'')) NOT IN ('cancelled','canceled','cancel_requested')";
 type Gateway={upload:typeof uploadParcel;remove:typeof deleteParcel;track:typeof trackParcel};
 type Deps={ready:()=>Promise<Pool>;safe:(f:(req:Request,res:Response)=>Promise<unknown>)=>RequestHandler;store:(r:Request)=>number;manager:(r:Response)=>void;user:(r:Response)=>number;transaction:<T>(cb:(c:PoolClient)=>Promise<T>)=>Promise<T>;gateway?:Gateway};
 
@@ -101,7 +128,7 @@ export function registerDukkanPttCargo(app:Express,d:Deps){
  app.get(root+"/orders",d.safe(async(req,res)=>{
   platformAdmin(res);const db=await d.ready(),sid=d.store(req),q=String(req.query.q||"").trim().slice(0,80);
   const environment=(await settings(db,sid)).environment;
-  const rows=(await db.query("SELECT id::text AS id,order_number,customer_email,shipping_address,billing_details,created_at,(SELECT COUNT(*)::int FROM dukkan_ptt_shipments s WHERE s.b2b_order_id=o.id::text AND s.environment=$1 AND s.status IN ('pending','created','unknown')) AS shipments FROM b2b_orders o WHERE ("+ADMIN_PAID_B2B_ORDER_SQL+") AND shipping_method='cargo' AND COALESCE(fulfillment_status,'')<>'cancelled' AND LOWER(COALESCE(status,'')) NOT IN ('cancelled','canceled','cancel_requested') AND ($2='' OR concat_ws(' ',order_number,customer_email,shipping_address->>'recipient',billing_details->>'companyName') ILIKE '%'||$2||'%') ORDER BY created_at DESC LIMIT 100",[environment,q])).rows;
+  const rows=(await db.query("SELECT id::text AS id,order_number,customer_email,shipping_address,billing_details,created_at,(SELECT COUNT(*)::int FROM dukkan_ptt_shipments s WHERE s.b2b_order_id=o.id::text AND s.environment=$1 AND s.status IN ('pending','created','unknown')) AS shipments FROM b2b_orders o WHERE "+CARGO_ORDER_SQL+" AND ($2='' OR concat_ws(' ',order_number,customer_email,shipping_address->>'recipient',billing_details->>'companyName') ILIKE '%'||$2||'%') ORDER BY created_at DESC LIMIT 100",[environment,q])).rows;
   res.setHeader("Cache-Control","private,no-store");
   res.json(rows.map(r=>{const a=r.shipping_address||{},b=r.billing_details||{};return {id:r.id,orderNumber:r.order_number||"",company:b.companyName||"",recipient:a.recipient||b.companyName||"",phone:a.phone||"",email:r.customer_email||"",city:a.city||"",district:a.district||"",address:a.addressLine||"",createdAt:r.created_at,shipments:r.shipments};}));
  }));
@@ -119,8 +146,18 @@ export function registerDukkanPttCargo(app:Express,d:Deps){
  const send=async(db:Pool,row:any,s:Settings)=>{
   const fileName=("CLK-"+row.id+"-"+Date.now()).slice(0,50);
   await db.query("UPDATE dukkan_ptt_shipments SET file_name=$2 WHERE id=$1",[row.id,fileName]);
-  const outcome=await ptt.upload(credentials(s,row.environment),fileName,{recipient:row.recipient,phone:row.phone,email:row.email,address:row.address,city:row.city,district:row.district,weightGrams:row.weight_grams,desi:Number(row.desi),barcode:row.barcode,reference:row.reference,codAmount:Number(row.cod_amount),postalCheque:s.postal_cheque,paymentCode:s.payment_code},row.sender);
+  const outcome=await ptt.upload(credentials(s,row.environment),fileName,{recipient:row.recipient,phone:row.phone,email:row.email,address:row.address,city:row.city,district:row.district,weightGrams:row.weight_grams,desi:row.desi===null?null:Number(row.desi),barcode:row.barcode,reference:row.reference,codAmount:Number(row.cod_amount),postalCheque:s.postal_cheque,paymentCode:row.payment_code??s.payment_code},row.sender);
   return save(db,row,outcome);
+ };
+ const invoiceShipping=async(db:Pool|PoolClient,sid:number,orderId:string)=>(await db.query("SELECT package_count,shipping_cost_payer FROM dukkan_invoices WHERE store_id=$1 AND b2b_order_id=$2 AND status='posted' ORDER BY id DESC LIMIT 1",[sid,orderId])).rows[0] as {package_count:number|null;shipping_cost_payer:string|null}|undefined;
+ type Parcels={requestKey:string;orderId:string|null;orderNumber:string;parcels:number;recipient:string;phone:string;email:string;city:string;district:string;address:string;weightGrams:number|null;desi:number|null;codAmount:number;contents:ContentLine[];paymentCode:string;actor:number};
+ const insertParcels=async(c:PoolClient,sid:number,s:Settings,p:Parcels)=>{
+  const barcodes=await allocatePttBarcodes(c,sid,s,p.parcels),rows:any[]=[];
+  for(let i=0;i<barcodes.length;i++){
+   const r=(await c.query("INSERT INTO dukkan_ptt_shipments(store_id,environment,b2b_order_id,order_number,request_key,parcel_no,parcel_count,recipient,phone,email,city,district,address,weight_grams,desi,cod_amount,barcode,sender,created_by,contents,payment_code) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19,$20::jsonb,$21) RETURNING *",[sid,s.environment,p.orderId,p.orderNumber,p.requestKey,i+1,p.parcels,p.recipient,p.phone,p.email,p.city,p.district,p.address,p.weightGrams,p.desi,p.codAmount,barcodes[i],s.sender?JSON.stringify(s.sender):null,p.actor,JSON.stringify(p.contents),p.paymentCode])).rows[0];
+   rows.push((await c.query("UPDATE dukkan_ptt_shipments SET reference=$2 WHERE id=$1 RETURNING *",[r.id,((p.orderNumber||"DUKKAN")+"-"+r.id).slice(-100)])).rows[0]);
+  }
+  return rows;
  };
  app.post(root+"/shipments",d.safe(async(req,res)=>{
   const p=pttShipmentSchema.parse(req.body),sid=d.store(req),db=await d.ready();
@@ -133,19 +170,15 @@ export function registerDukkanPttCargo(app:Express,d:Deps){
    if(previous.length)return {rows:previous,s,fresh:false};
    credentials(s);
    if(p.codAmount>0&&!s.postal_cheque)fail("Kapıda ödeme için PTT Ayarları bölümüne Posta Çeki hesap numarasını girin.");
-   let orderNumber="";
+   let orderNumber="",contents:ContentLine[]=[],paymentCode=s.payment_code;
    if(p.orderId){
-    const order=(await c.query("SELECT order_number FROM b2b_orders WHERE id::text=$1 AND ("+ADMIN_PAID_B2B_ORDER_SQL+") AND shipping_method='cargo' AND COALESCE(fulfillment_status,'')<>'cancelled' AND LOWER(COALESCE(status,'')) NOT IN ('cancelled','canceled','cancel_requested') FOR UPDATE",[p.orderId])).rows[0]??fail("Sipariş kargoya uygun değil: ödemesi onaylı ve kargo teslimatlı olmalıdır.",409);
-    orderNumber=String(order.order_number||"");
+    const order=(await c.query("SELECT order_number,items FROM b2b_orders WHERE id::text=$1 AND "+CARGO_ORDER_SQL+" FOR UPDATE",[p.orderId])).rows[0]??fail("Sipariş kargoya uygun değil: ödemesi onaylı ve kargo teslimatlı olmalıdır.",409);
+    orderNumber=String(order.order_number||"");contents=orderContents(order.items);
+    paymentCode=orderPaymentCode((await invoiceShipping(c,sid,p.orderId))?.shipping_cost_payer,s.payment_code);
     const existing=await c.query("SELECT barcode FROM dukkan_ptt_shipments WHERE b2b_order_id=$1 AND environment=$2 AND status IN ('pending','created','unknown') LIMIT 1",[p.orderId,s.environment]);
     if(existing.rows.length&&!p.allowExtra)fail("Bu sipariş için zaten PTT gönderisi var ("+existing.rows[0].barcode+").",409);
    }
-   const barcodes=await allocatePttBarcodes(c,sid,s,p.parcels),rows:any[]=[];
-   for(let i=0;i<barcodes.length;i++){
-    const r=(await c.query("INSERT INTO dukkan_ptt_shipments(store_id,environment,b2b_order_id,order_number,request_key,parcel_no,parcel_count,recipient,phone,email,city,district,address,weight_grams,desi,cod_amount,barcode,sender,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19) RETURNING *",[sid,s.environment,p.orderId??null,orderNumber,p.requestKey,i+1,p.parcels,p.recipient,p.phone,p.email,p.city,p.district,p.address,p.weightGrams,p.desi,p.codAmount,barcodes[i],s.sender?JSON.stringify(s.sender):null,d.user(res)])).rows[0];
-    rows.push((await c.query("UPDATE dukkan_ptt_shipments SET reference=$2 WHERE id=$1 RETURNING *",[r.id,((orderNumber||"DUKKAN")+"-"+r.id).slice(-100)])).rows[0]);
-   }
-   return {rows,s,fresh:true};
+   return {rows:await insertParcels(c,sid,s,{...p,requestKey:p.requestKey,orderId:p.orderId??null,orderNumber,contents,paymentCode,actor:d.user(res)}),s,fresh:true};
   });
   if(!fresh)return res.json(rows.map(view));
   const done:any[]=[];
@@ -155,6 +188,39 @@ export function registerDukkanPttCargo(app:Express,d:Deps){
  // Take the row before calling PTT, so that a double click sends one request.
  const claim=async(db:Pool,sid:number,id:number,from:string)=>(await db.query("WITH old AS (SELECT id,status FROM dukkan_ptt_shipments WHERE id=$1 AND store_id=$2 AND ("+from+" OR (status='pending' AND updated_at<NOW()-INTERVAL '3 minutes')) FOR UPDATE) UPDATE dukkan_ptt_shipments s SET status='pending',updated_at=NOW() FROM old WHERE s.id=old.id RETURNING s.*,old.status AS old_status",[id,sid])).rows[0]??fail("Gönderi bu işlem için uygun durumda değil. Listeyi yenileyin.",409);
 
+ // Order screen: one click assigns barcodes, registers them at PTT and returns the labels.
+ const activeParcels=async(db:Pool|PoolClient,orderId:string,environment:string)=>(await db.query("SELECT * FROM dukkan_ptt_shipments WHERE b2b_order_id=$1 AND environment=$2 AND status<>'cancelled' ORDER BY id",[orderId,environment])).rows;
+ app.get(root+"/orders/:orderId/label",d.safe(async(req,res)=>{
+  platformAdmin(res);const db=await d.ready(),sid=d.store(req),orderId=String(req.params.orderId);
+  res.setHeader("Cache-Control","private,no-store");
+  const s=(await db.query("SELECT * FROM dukkan_ptt_settings WHERE store_id=$1",[sid])).rows[0] as Settings|undefined;
+  if(!s)return res.json({configured:false});
+  const invoice=await invoiceShipping(db,sid,orderId),rows=await activeParcels(db,orderId,s.environment);
+  const eligible=(await db.query("SELECT 1 FROM b2b_orders WHERE id::text=$1 AND "+CARGO_ORDER_SQL,[orderId])).rows.length>0;
+  return res.json({configured:true,environment:s.environment,eligible,parcels:invoice?.package_count??null,buyerPays:orderPaymentCode(invoice?.shipping_cost_payer,s.payment_code)==="UA",shipments:rows.map(view)});
+ }));
+ app.post(root+"/orders/:orderId/label",d.safe(async(req,res)=>{
+  platformAdmin(res);const p=pttOrderLabelSchema.parse(req.body),db=await d.ready(),sid=d.store(req),orderId=String(req.params.orderId);
+  const {rows,s,fresh}=await d.transaction(async c=>{
+   const s=await settings(c,sid,true);credentials(s);
+   const order=(await c.query("SELECT order_number,customer_email,shipping_address,billing_details,items FROM b2b_orders WHERE id::text=$1 AND "+CARGO_ORDER_SQL+" FOR UPDATE",[orderId])).rows[0]??fail("Sipariş kargoya uygun değil: ödemesi onaylı ve kargo teslimatlı olmalıdır.",409);
+   const existing=await activeParcels(c,orderId,s.environment);
+   if(existing.some(r=>String(r.store_id)!==String(sid)))fail("Bu siparişin PTT gönderisi başka mağazada oluşturulmuş.",409);
+   // PTT stored none of the refused parcels, so a changed count or weight may start over.
+   const refused=existing.length>0&&existing.every(r=>r.status==="failed");
+   if(existing.length&&!refused)return {rows:existing,s,fresh:false};
+   if(refused)await c.query("UPDATE dukkan_ptt_shipments SET status='cancelled',updated_at=NOW() WHERE id=ANY($1::bigint[])",[existing.map(r=>r.id)]);
+   const payer=(await invoiceShipping(c,sid,orderId))?.shipping_cost_payer;
+   return {rows:await insertParcels(c,sid,s,{...p,...orderRecipient(order),requestKey:randomUUID(),orderId,orderNumber:String(order.order_number||""),codAmount:0,contents:orderContents(order.items),paymentCode:orderPaymentCode(payer,s.payment_code),actor:d.user(res)}),s,fresh:true};
+  });
+  const done:any[]=[];
+  for(const row of rows){
+   if(fresh)done.push(await send(db,row,s));
+   else if(["failed","unknown"].includes(row.status)||(row.status==="pending"&&Date.now()-new Date(row.updated_at).getTime()>200_000))done.push(await send(db,{...await claim(db,sid,Number(row.id),"status IN ('failed','unknown')"),was_unknown:row.status!=="failed"},s));
+   else done.push(row);
+  }
+  return res.json(done.map(view));
+ }));
  app.post(root+"/shipments/:shipmentId/retry",d.safe(async(req,res)=>{
   const db=await d.ready(),sid=d.store(req),id=shipmentId(req),s=await settings(db,sid);credentials(s);
   const {newBarcode}=z.object({newBarcode:z.boolean().default(false)}).parse(req.body??{});
