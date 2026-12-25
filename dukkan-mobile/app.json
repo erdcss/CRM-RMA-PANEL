@@ -3,7 +3,7 @@
     "name": "Çalışkan Dükkan",
     "slug": "caliskan-dukkan",
     "scheme": "caliskandukkan",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "ios": {
@@ -24,9 +24,17 @@
     },
     "plugins": [
       "expo-sqlite",
-      "expo-document-picker"
+      "expo-document-picker",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Çalışkan Dükkan, siparişe ürün eklemek için barkod okuturken kameranızı kullanır.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ]
     ],
-    "description": "Çalışkan Dükkan 1.0.4: ürün görsellerinde PostgreSQL BIGINT mağaza kimliği uyumluluğu, TestFlight görsel düzeltmesi.",
+    "description": "Çalışkan Dükkan 1.0.5: satış ve satın alma siparişleri, resmi faturalar, B2B siparişleri, barkodla ürün ekleme ve web şablonuyla belge çıktısı.",
     "owner": "erdcls",
     "extra": {
       "releaseChannel": "testflight",

@@ -1,5 +1,6 @@
 import React,{useCallback,useEffect,useState} from "react";
-import {ActivityIndicator,Alert,Keyboard,KeyboardAvoidingView,Platform,TextInput,FlatList,Modal,Pressable,SafeAreaView,StyleSheet,Text,View} from "react-native";
+import {ActivityIndicator,Alert,Keyboard,KeyboardAvoidingView,Platform,FlatList,Modal,Pressable,SafeAreaView,StyleSheet,View} from "react-native";
+import {TextInput,Text} from "./ui-text";
 import {ChevronDown,ChevronUp,X} from "lucide-react-native";
 import {exportCariStatement} from "./report-export";
 import * as Crypto from "expo-crypto";
@@ -8,7 +9,7 @@ import {getCariStatement,postCariPayment,type CariMovement} from "./remote-db";
 
 type Party={id:number|string;name:string;code?:string|null;source_cari_no?:string|null;balance?:number|string};
 type Props={party:Party|null;onClose:()=>void;banks:RecordRow[];onChanged:()=>void;};
-const ink="#16304e",muted="#71839a",border="#e5ebf2";
+const ink="#2e3236",muted="#7c858f",border="#eaeced";
 const money=(v:unknown)=>Number(v||0).toLocaleString("tr-TR",{style:"currency",currency:"TRY"});
 const date=(v:unknown)=>{
  const str=String(v||"").slice(0,10);
@@ -127,13 +128,13 @@ export function CariMovements({party,onClose,banks,onChanged}:Props){
     <Text style={styles.summaryInfo}>Son işlemler üstte · {items.length} hareket görüntüleniyor</Text>
    </View>
    <View style={{flexDirection:"row",gap:7,paddingHorizontal:14,paddingTop:12}}>
-    {([{label:"Tahsilat",direction:"collection",color:"#128a71"},{label:"Ödeme",direction:"payment",color:"#b24a53"},{label:"Kredi Kartı",direction:"collection",color:"#1868d0"}] as const).map(x=><Pressable key={x.label} disabled={saving} onPress={()=>start(x.direction,x.label==="Kredi Kartı")} style={{flex:1,paddingVertical:13,alignItems:"center",borderRadius:10,backgroundColor:x.color}}><Text style={{color:"#fff",fontWeight:"700",fontSize:12}}>{x.label}</Text></Pressable>)}
+    {([{label:"Tahsilat",direction:"collection",color:"#3f454a"},{label:"Ödeme",direction:"payment",color:"#8f4a4a"},{label:"Kredi Kartı",direction:"collection",color:"#3f454a"}] as const).map(x=><Pressable key={x.label} disabled={saving} onPress={()=>start(x.direction,x.label==="Kredi Kartı")} style={{flex:1,paddingVertical:13,alignItems:"center",borderRadius:10,backgroundColor:x.color}}><Text style={{color:"#fff",fontWeight:"700",fontSize:12}}>{x.label}</Text></Pressable>)}
    </View>
-   <View style={{marginHorizontal:14,marginTop:10,padding:12,borderRadius:12,backgroundColor:"#eaf1fa"}}>
+   <View style={{marginHorizontal:14,marginTop:10,padding:12,borderRadius:12,backgroundColor:"#f1f2f3"}}>
     <Text style={{fontWeight:"800",color:ink,marginBottom:8}}>Cari ekstre dışa aktar</Text>
     <View style={{flexDirection:"row",gap:8}}>
-      <Pressable disabled={exporting||saving} style={[styles.choice,{backgroundColor:"#fff"}]} onPress={()=>void exportStatement("standard")}><Text style={{color:"#1868d0",fontWeight:"700"}}>↓ Standart PDF</Text><Text style={styles.summaryLabel}>Yalnızca hareketler</Text></Pressable>
-      <Pressable disabled={exporting||saving} style={[styles.choice,{backgroundColor:"#fff"}]} onPress={()=>void exportStatement("detailed")}><Text style={{color:"#1868d0",fontWeight:"700"}}>↓ Detaylı PDF</Text><Text style={styles.summaryLabel}>Fatura kalemleri dahil</Text></Pressable>
+      <Pressable disabled={exporting||saving} style={[styles.choice,{backgroundColor:"#fff"}]} onPress={()=>void exportStatement("standard")}><Text style={{color:"#3f454a",fontWeight:"700"}}>↓ Standart PDF</Text><Text style={styles.summaryLabel}>Yalnızca hareketler</Text></Pressable>
+      <Pressable disabled={exporting||saving} style={[styles.choice,{backgroundColor:"#fff"}]} onPress={()=>void exportStatement("detailed")}><Text style={{color:"#3f454a",fontWeight:"700"}}>↓ Detaylı PDF</Text><Text style={styles.summaryLabel}>Fatura kalemleri dahil</Text></Pressable>
     </View>{exporting&&<Text style={styles.summaryInfo}>Ekstre hazırlanıyor...</Text>}
    </View>
    {error?<View style={styles.message}>
@@ -158,7 +159,7 @@ export function CariMovements({party,onClose,banks,onChanged}:Props){
        <Text style={styles.description}>Bu cari hesaba ait işlem bulunmuyor.</Text>
       </View>:null}
      ListFooterComponent={<View style={{paddingVertical:14}}>
-       {busy?<ActivityIndicator color="#3b72a8"/>:
+       {busy?<ActivityIndicator color="#3f454a"/>:
         next!==null?<Pressable accessibilityRole="button" style={styles.more} onPress={()=>void more()}>
           <Text style={styles.moreText}>Daha fazla işlem yükle</Text>
         </Pressable>:null}
@@ -169,15 +170,15 @@ export function CariMovements({party,onClose,banks,onChanged}:Props){
  </Modal>;
 }
 const styles=StyleSheet.create({
- input:{borderWidth:1,borderColor:"#d0deee",borderRadius:10,padding:12,color:ink,fontSize:15},
- choice:{flexGrow:1,alignItems:"center",padding:11,borderRadius:9,backgroundColor:"#eaf1fa"},
- choiceActive:{backgroundColor:"#1868d0"},
+ input:{borderWidth:1,borderColor:"#dcdfe2",borderRadius:10,padding:12,color:ink,fontSize:15},
+ choice:{flexGrow:1,alignItems:"center",padding:11,borderRadius:9,backgroundColor:"#f1f2f3"},
+ choiceActive:{backgroundColor:"#3f454a"},
  safe:{flex:1,backgroundColor:"#f6f8fb"},
  header:{paddingHorizontal:17,paddingTop:17,paddingBottom:14,flexDirection:"row",alignItems:"center",gap:12,backgroundColor:"#fff"},
  eyebrow:{fontSize:10,fontWeight:"400",color:muted,letterSpacing:0},
  title:{fontSize:21,fontWeight:"800",color:ink,marginTop:4},
  subtitle:{fontSize:12,fontWeight:"400",color:muted,marginTop:4},
- close:{backgroundColor:"#eef2f7",padding:10,borderRadius:12},
+ close:{backgroundColor:"#f1f2f4",padding:10,borderRadius:12},
  summary:{backgroundColor:"#fff",marginHorizontal:14,marginTop:12,padding:15,borderWidth:1,borderColor:border,borderRadius:15},
  summaryLabel:{fontSize:12,fontWeight:"400",color:muted},
  summaryNumber:{fontSize:26,fontWeight:"800",color:ink,marginTop:4},
@@ -188,17 +189,17 @@ const styles=StyleSheet.create({
  entryTitle:{fontSize:13,fontWeight:"500",color:ink},
  entryDate:{fontSize:11,fontWeight:"400",color:muted,marginTop:4},
  amountRow:{flexDirection:"row",flexWrap:"wrap",gap:11,marginTop:9},
- debit:{fontSize:12,fontWeight:"500",color:"#ab4d4d"},
- credit:{fontSize:12,fontWeight:"500",color:"#17816b"},
+ debit:{fontSize:12,fontWeight:"500",color:"#8f4a4a"},
+ credit:{fontSize:12,fontWeight:"500",color:"#3f454a"},
  balance:{fontSize:11,fontWeight:"400",color:muted,marginTop:6},
  detail:{marginTop:10,paddingTop:11,borderTopWidth:1,borderTopColor:border,gap:8},
- description:{fontSize:11,fontWeight:"400",color:"#3c516a",lineHeight:17},
+ description:{fontSize:11,fontWeight:"400",color:"#4c535a",lineHeight:17},
  line:{flexDirection:"row",alignItems:"flex-start",flexWrap:"wrap",gap:8},
  message:{paddingHorizontal:17,paddingVertical:10},
- error:{color:"#aa3838",fontSize:12,fontWeight:"400"},
- tryAgain:{marginTop:8,alignSelf:"flex-start",backgroundColor:"#e4eefa",padding:10,borderRadius:8},
- retryText:{fontSize:12,fontWeight:"500",color:"#1c4c76"},
+ error:{color:"#8f4a4a",fontSize:12,fontWeight:"400"},
+ tryAgain:{marginTop:8,alignSelf:"flex-start",backgroundColor:"#eeeff0",padding:10,borderRadius:8},
+ retryText:{fontSize:12,fontWeight:"500",color:"#3f454a"},
  empty:{padding:22,alignItems:"center"},
- more:{backgroundColor:"#e5eef7",borderRadius:12,alignItems:"center",padding:12},
- moreText:{color:"#184d7b",fontSize:12,fontWeight:"500"}
+ more:{backgroundColor:"#edeeef",borderRadius:12,alignItems:"center",padding:12},
+ moreText:{color:"#3f454a",fontSize:12,fontWeight:"500"}
 });

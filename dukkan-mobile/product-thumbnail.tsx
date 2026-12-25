@@ -10,10 +10,10 @@ export function ProductThumbnail({item,storeId,token,size=60}:{
   const source=useMemo(()=>productImageSource(item,storeId,token),
     [item.id,item.image_url,item.image_external_url,item.image_count,storeId,token]);
   useEffect(()=>setFailed(false),[source?.uri]);
-  return <View style={{height:size,width:size,borderRadius:12,backgroundColor:"#f5f8fc",
-    borderWidth:1,borderColor:"#e0e7f0",alignItems:"center",justifyContent:"center",overflow:"hidden"}}>
+  return <View style={{height:size,width:size,borderRadius:12,backgroundColor:"#f8f9f9",
+    borderWidth:1,borderColor:"#e6e8ea",alignItems:"center",justifyContent:"center",overflow:"hidden"}}>
     {source&&!failed?<Image source={source} resizeMode="contain"
       style={{width:size-8,height:size-8}} onError={()=>setFailed(true)}/>:
-      <Package size={Math.floor(size*0.42)} color="#a5b2c5"/>}
+      <Package size={Math.floor(size*0.42)} color="#afb5bb"/>}
   </View>;
 }

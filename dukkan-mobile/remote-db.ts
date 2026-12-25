@@ -1,4 +1,3 @@
-import * as Crypto from "expo-crypto";
 import type {Collection,Form,RecordRow} from "./local-db";
 
 const API="https://admin.ecalisgan.com";
@@ -141,18 +140,7 @@ export async function report(){
  }
  return {monthly:Array.from(perMonth.values()).sort((a,b)=>b.month.localeCompare(a.month)).slice(0,24)};
 }
-export type SalesDocument={
- invoice:{id:number;invoice_no:string;kind:"sale"|"sale_return"|"purchase"|"purchase_return";party_balance?:string|number|null;party_previous_balance?:string|number|null;party_invoice_balance?:string|number|null;issued_at:string;party_name:string;party_tax_number?:string|null;party_phone?:string|null;store_name:string;subtotal:string|number;tax_total:string|number;grand_total:string|number};
- lines:Array<{id:number;quantity:string|number;unit_price:string|number;tax_rate:string|number;line_total:string|number;sku:string;product_name:string;unit:string}>;
- template?:{companyName:string;companyAddress:string;companyPhone:string;companyEmail:string;companyTaxOffice:string;companyTaxNumber:string;documentTitle:string;headerNote:string;footerNote:string;warehouseContact:string;deliveredPackages:string;productHeader:string;quantityHeader:string;unitHeader:string;priceHeader:string;taxHeader:string;amountHeader:string;color:"navy"|"blue"|"emerald"|"charcoal";layout:"classic"|"modern";paperSize:"a4"|"a5";showCompanyDetails:boolean;showPartyPhone:boolean;showPartyTaxNumber:boolean;showProductCode:boolean;showUnitPrice:boolean;showTaxRate:boolean};
- importedArchive?:boolean;
- disclaimer:string;officialInvoice:false;
-};
-export async function getSaleDocument(id:number):Promise<SalesDocument>{
- return request<SalesDocument>(path()+"/invoices/"+id+"/pdf-data");
-}
-
-export type EditableInvoiceDocument={invoice:{id:number;party_id:number;kind:"sale"|"purchase";issued_at:string;revision:number};lines:Array<{product_id:number;quantity:string|number;unit_price:string|number;tax_rate:string|number}>};
+export type EditableInvoiceDocument={invoice:{id:number;party_id:number;kind:string;issued_at:string;revision:number};lines:Array<{product_id:number;quantity:string|number;unit_price:string|number;tax_rate:string|number}>};
 export async function getEditableInvoice(id:number){return request<EditableInvoiceDocument>(path()+"/invoices/"+id+"/pdf-data");}
 export type AiDocumentSection="products"|"stock"|"instruments"|"parties"|"sales"|"purchases";
 export type AiDocumentResult={
@@ -174,19 +162,12 @@ export async function importAiProducts(products:AiDocumentResult["products"]):Pr
 }
 
 export async function settings(){return {company:currentStore?.name||"Çalışkan Dükkan"};}
-type InputLine={productId:string|number;qty:string|number;price:string|number;vat:string|number};
-const lines=(v:InputLine[],isOrder=false)=>v.map(l=>({
- productId:Number(l.productId),quantity:Number(l.qty),unitPrice:Number(l.price),taxRate:isOrder?0:Number(l.vat)
-}));
 export async function add(kind:string,f:Form):Promise<any>{
  switch(kind){
   case "party":return request(path()+"/parties","POST",{name:f.name,type:f.kind||"customer",taxNumber:f.tax||"",phone:f.phone||"",email:f.email||""});
   case "product":return request(path()+"/products","POST",{name:f.name,sku:f.code,barcode:f.barcode||"",unit:f.unit||"adet",purchasePrice:Number(f.purchase),salePrice:Number(f.sale)});
   case "productEdit":return request(path()+"/products/"+Number(f.id),"PATCH",{name:f.name,sku:f.code,barcode:f.barcode||"",unit:f.unit||"adet",purchasePrice:Number(f.purchase),salePrice:Number(f.sale)});
   case "stock":return request(path()+"/stock-movements","POST",{productId:Number(f.productId),delta:Number(f.qty)*(f.direction==="decrease"?-1:1),note:f.notes||""});
-  case "invoiceEdit":return request(path()+"/invoices/"+Number(f.id),"PATCH",{partyId:Number(f.partyId),kind:f.kind,date:f.date,expectedRevision:Number(f.revision),lines:lines(f.lines)});
-  case "invoice":return request(path()+"/invoices","POST",{partyId:Number(f.partyId),kind:f.kind,date:f.date,requestKey:Crypto.randomUUID(),lines:lines(f.lines)});
-  case "order":return request(path()+"/orders","POST",{partyId:Number(f.partyId),kind:f.kind,number:f.number,lines:lines(f.lines,true)});
   case "bank":return request(path()+"/banks","POST",{name:f.name,iban:f.iban||""});
   case "bankMovement":return request(path()+"/bank-movements","POST",{bankId:Number(f.bankId),type:f.direction==="out"?"withdrawal":"deposit",amount:Number(f.amount),note:f.notes||""});
   case "payment":return request(path()+"/payments","POST",{partyId:Number(f.partyId),direction:f.kind,method:f.method,bankId:f.method==="bank"?Number(f.bankId):undefined,amount:Number(f.amount),note:f.notes||""});
@@ -218,4 +199,93 @@ export async function b2bPrintLogoDataUri():Promise<string|null>{
   }
   return null;
  }catch{return null;}finally{clearTimeout(timer);}
+}
+
+// ---- Orders, official invoices and live document templates ----
+export type ProductSale={document_no?:string|null;sale_date:string;quantity:string|number;unit_price:string|number|null;line_total:string|number|null;unit?:string|null;kind?:string;party_name?:string|null};
+const amount=(v:unknown)=>v===null||v===undefined||v===""?null:Number(v);
+
+export async function listDocuments(side:"sales"|"purchases"):Promise<RecordRow[]>{
+ const entries=await request<any[]>(path()+"/data/invoices?invoiceType="+side);
+ return entries.map(e=>row({...e,number:e.invoice_no,date:String(e.issued_at||"").slice(0,10),total_cents:cents(e.grand_total)}));
+}
+/** Price last written to this firm for this product; null when never written. */
+export async function lastPartyPrice(partyId:number,productId:number,purchase:boolean):Promise<{price:number;date:string}|null>{
+ const root=path()+"/parties/"+partyId+"/products/"+productId;
+ if(!purchase){
+  const result=await request<any>(root+"/sales-history");
+  const price=amount(result.summary?.last_price);
+  return price===null||!Number.isFinite(price)?null:{price,date:String(result.summary?.last_date||"")};
+ }
+ const result=await request<any>(root+"/movements-history");
+ const found=(result.rows||[]).find((r:any)=>r.kind==="purchase"&&amount(r.unit_price)!==null);
+ return found?{price:Number(found.unit_price),date:String(found.sale_date||"")}:null;
+}
+export async function partyProductMovements(partyId:number,productId:number,page:number):Promise<{rows:ProductSale[];totalPages:number}>{
+ const result=await request<any>(path()+"/parties/"+partyId+"/products/"+productId+"/movements-history?page="+page);
+ return {rows:result.rows||[],totalPages:Number(result.totalPages)||1};
+}
+export async function allProductMovements(productId:number,page:number):Promise<{rows:ProductSale[];totalPages:number}>{
+ const result=await request<any>(path()+"/stock-products/"+productId+"/history?page="+page+"&pageSize=50");
+ return {totalPages:Number(result.totalPages)||1,rows:(result.entries||[]).filter((e:any)=>e.invoice_no&&!e.voided_at).map((e:any)=>({
+  document_no:e.invoice_no,sale_date:String(e.issued_at||e.created_at||"").slice(0,10),quantity:e.quantity??Math.abs(num(e.delta)),
+  unit_price:e.unit_price,line_total:e.line_total,kind:e.invoice_kind||e.reason,party_name:e.party_name
+ }))};
+}
+export async function freightCompanies():Promise<Array<{id:number;name:string}>>{
+ return (await request<any[]>(path()+"/freight-companies")).map(r=>({id:Number(r.id),name:String(r.name)}));
+}
+export type DocumentInput={
+ id?:number;revision?:number;requestKey:string;partyId:number;kind:string;date:string;
+ lines:Array<{productId:number;quantity:number;unitPrice:number;taxRate:number}>;
+ shipping?:{shippingType:string;packageCount:number;freightCompanyId?:number;shippingCarrierName?:string;shippingCostPayer?:string;shippingCostAmount?:string};
+};
+export async function saveDocument(d:DocumentInput){
+ const body={partyId:d.partyId,kind:d.kind,date:d.date,lines:d.lines,...(d.shipping||{})};
+ return d.id?request<any>(path()+"/invoices/"+d.id,"PATCH",{...body,expectedRevision:d.revision}):
+  request<any>(path()+"/invoices","POST",{...body,requestKey:d.requestKey});
+}
+export type PrintKind="invoice"|"freight"|"label";
+/** Data for the web panel's own templates; see document-pdf.tsx. */
+export async function printData(type:PrintKind,id:string,override:{packageCount?:number;shippingType?:string}={}){
+ if(type==="invoice")return request<any>(path()+"/invoices/"+(id.startsWith("archive-")?"archived/"+id.slice(8):id)+"/pdf-data");
+ const label=await request<any>(path()+"/invoices/"+id+"/shipping-label");
+ return {...label,shippingType:override.shippingType||label.shippingType,packageCount:override.packageCount??label.packageCount};
+}
+
+// Incoming Çalışkan B2B orders.
+export type B2BOrder={id:string|number;order_number?:string;total_amount:string|number;created_at:string;status?:string;payment_status?:string;fulfillment_status?:string;billing_details?:any;customer_email?:string;items?:any[]};
+export const b2bOrders=()=>request<B2BOrder[]>("/api/admin/orders?view=business-list");
+export async function b2bOrderPdf(id:string|number){
+ const {url}=await request<{url:string}>("/api/admin/orders/"+encodeURIComponent(String(id))+"/pdf-link","POST",{variant:"standard"});
+ if(!/^https:\/\/admin\.ecalisgan\.com\/api\/admin\/orders\/pdf\/[0-9a-f]{64}$/.test(url))throw Error("PDF bağlantısı doğrulanamadı.");
+ return url;
+}
+
+// Official e-documents. Nothing here sends a document to GİB.
+export type OfficialMode="test"|"production";
+export type OfficialInvoice={uuid:string;number:string;issueDate:string;supplier:string;customer:string;amount:string;currency:string;profile:string;status:string;type:string};
+export type OfficialDraft={id:string;recipient:string;profile:string;total_minor:string;created_at:string};
+export const officialStatus=()=>request<{configured:boolean;mode:OfficialMode}>("/api/admin/edm/status");
+const pause=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
+// The provider accepts one query every five seconds; wait once, then report.
+async function afterCooldown(body:unknown,endpoint:string):Promise<Response>{
+ const run=()=>fetch(API+endpoint,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+bearer},body:JSON.stringify(body)});
+ let response=await run();
+ if(response.status===429){await pause(5500);response=await run();}
+ if(!response.ok){const failure=await response.json().catch(()=>({}));throw Error(failure.error||"Resmi fatura sorgusu tamamlanamadı ("+response.status+")");}
+ return response;
+}
+export async function officialInvoices(direction:"IN"|"OUT",start:string,end:string,mode:OfficialMode){
+ const response=await afterCooldown({direction,start,end,archive:false,expectedMode:mode},"/api/admin/edm/invoices");
+ return await response.json() as {rows:OfficialInvoice[];limitReached:boolean};
+}
+export async function officialPdf(invoice:OfficialInvoice,direction:"IN"|"OUT",mode:OfficialMode):Promise<string>{
+ const response=await afterCooldown({uuid:invoice.uuid,number:invoice.number,archive:false,direction,format:"PDF",expectedMode:mode},"/api/admin/edm/document");
+ const blob=await response.blob();
+ return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>{const text=String(reader.result||"");resolve(text.slice(text.indexOf("base64,")+7));};reader.onerror=()=>reject(Error("Belge okunamadı"));reader.readAsDataURL(blob);});
+}
+export async function officialDrafts(){return (await request<{rows:OfficialDraft[]}>("/api/admin/edm/drafts")).rows;}
+export async function saveOfficialDraft(body:{requestId:string;mode:OfficialMode;recipient:Record<string,string>;profile:string;note:string;lines:Array<{name:string;quantity:number;unitMinor:number;vat:number}>}){
+ return request<{id:string}>("/api/admin/edm/drafts","POST",body);
 }

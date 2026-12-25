@@ -1,19 +1,20 @@
 import React,{useMemo,useState} from "react";
-import {Alert,LayoutAnimation,Modal,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from "react-native";
+import {Modal,Pressable,ScrollView,StyleSheet,View,useWindowDimensions} from "react-native";
+import {Text} from "./ui-text";
 import {LinearGradient} from "expo-linear-gradient";
 import {
- ArrowRight,ArrowUpRight,BarChart3,BookOpen,Box,Boxes,CalendarDays,ChevronDown,ChevronRight,
- CircleCheck,ClipboardList,Cloud,FileText,House,Landmark,Layers,LogOut,Package,Menu,X,
+ ArrowUpRight,BarChart3,BookOpen,Box,CalendarDays,ChevronDown,ChevronRight,
+ CircleCheck,ClipboardList,FileText,House,Landmark,Layers,LogOut,Package,Menu,X,
  PackagePlus,Receipt,RefreshCw,Settings2,ShieldCheck,ShoppingCart,Store,TrendingUp,
  UsersRound,Wallet,CreditCard,HandCoins, type LucideIcon
 } from "lucide-react-native";
 
-export type DukkanTab="dashboard"|"invoices"|"products"|"movements"|"parties"|"ledger"|"orders"|
+export type DukkanTab="dashboard"|"sales"|"purchases"|"official_sales"|"official_purchases"|"products"|"movements"|"parties"|"ledger"|"orders"|
  "banks"|"cash_movements"|"payments"|"instruments"|"report"|"settings";
 
-const navy="#0d2142",ink="#13284b",muted="#7186a3",blue="#1868d0";
+const navy="#282b2f",ink="#2b2f33",muted="#818a93",blue="#3f454a";
 const tabIcons:Record<DukkanTab,LucideIcon>={
- dashboard:House,invoices:FileText,products:Package,movements:Layers,parties:UsersRound,
+ dashboard:House,sales:Receipt,purchases:ShoppingCart,official_sales:FileText,official_purchases:FileText,products:Package,movements:Layers,parties:UsersRound,
  ledger:BookOpen,orders:ClipboardList,banks:Landmark,cash_movements:Wallet,payments:HandCoins,
  instruments:CreditCard,report:BarChart3,settings:Settings2
 };
@@ -27,29 +28,29 @@ const roleName=(value:string)=>({owner:"Sahip",manager:"Müdür",accountant:"Muh
 export function DukkanMobileHeader({company,username,role,online,stores,storeId,onSwitch,onLogout,onMenuPress}:HeaderProps){
  const [open,setOpen]=useState(false);
  const storeChoices=stores.length>1;
- return <LinearGradient colors={["#0a1b36","#113a73","#0b2146"]} start={{x:0,y:0}} end={{x:1,y:1}} style={ui.header}>
-   <View pointerEvents="none" style={ui.headerOrbA}/><View pointerEvents="none" style={ui.headerOrbB}/>
+ return <LinearGradient colors={["#282b2f","#383d42","#282b2f"]} start={{x:0,y:0}} end={{x:1,y:1}} style={ui.header}>
+   
    <View style={ui.headerBrandRow}>
-     <Pressable accessibilityRole="button" accessibilityLabel="Sol menüyü aç" onPress={onMenuPress} style={{padding:10,borderWidth:1,borderColor:"#5a85b3",borderRadius:12,marginRight:12}}><Menu color="#ffffff" size={22}/></Pressable>
+     <Pressable accessibilityRole="button" accessibilityLabel="Sol menüyü aç" onPress={onMenuPress} style={{padding:10,borderWidth:1,borderColor:"#7d8690",borderRadius:12,marginRight:12}}><Menu color="#ffffff" size={22}/></Pressable>
      <View style={{flex:1}}>
        <Text style={ui.brandLine}>ÇALIŞKAN <Text style={ui.brandBlue}>DÜKKAN</Text></Text>
        <Text style={ui.brandSub}>Mobil · İşletme yönetimi</Text>
      </View>
-     <ShieldCheck size={19} color="#9ed6ff"/>
+     <ShieldCheck size={19} color="#cbced2"/>
    </View>
    <View style={ui.accountPanel}>
      <Pressable accessibilityRole="button" accessibilityLabel="Mağaza hesabı" disabled={!storeChoices}
        onPress={()=>setOpen(v=>!v)} style={ui.accountIdentity}>
-       <LinearGradient colors={["#338dd5","#0e407e"]} style={ui.storeBadge}><Store size={25} color="#fff" strokeWidth={2.2}/></LinearGradient>
+       <LinearGradient colors={["#3f454a","#383d42"]} style={ui.storeBadge}><Store size={25} color="#fff" strokeWidth={2.2}/></LinearGradient>
        <View style={{flex:1,minWidth:0}}>
-         <View style={ui.companyLine}><Text style={ui.companyTitle} numberOfLines={1}>{company}</Text>{storeChoices&&<ChevronDown size={17} color="#79cbff"/>}</View>
+         <View style={ui.companyLine}><Text style={ui.companyTitle} numberOfLines={1}>{company}</Text>{storeChoices&&<ChevronDown size={17} color="#b7bcc1"/>}</View>
          <Text style={ui.accountSubtitle} numberOfLines={1}>{username} · {roleName(role)}</Text>
        </View>
      </Pressable>
      <View style={ui.accountActions}>
-       <View style={ui.livePill}><View style={[ui.liveDot,{backgroundColor:online?"#8df4d3":"#ffc97a"}]}/><Text style={ui.liveText}>{online?"Bağlantılı":"Bağlantı bekleniyor"}</Text></View>
+       <View style={ui.livePill}><View style={[ui.liveDot,{backgroundColor:online?"#bcc0c5":"#b7bcc2"}]}/><Text style={ui.liveText}>{online?"Bağlantılı":"Bağlantı bekleniyor"}</Text></View>
        <Pressable accessibilityRole="button" accessibilityLabel="Çıkış yap" onPress={onLogout} style={ui.logoutButton}>
-         <LogOut size={16} color="#d2e6fc"/><Text style={ui.logoutText}>Çıkış</Text>
+         <LogOut size={16} color="#e5e7e9"/><Text style={ui.logoutText}>Çıkış</Text>
        </Pressable>
      </View>
    </View>
@@ -57,43 +58,34 @@ export function DukkanMobileHeader({company,username,role,online,stores,storeId,
      <Text style={ui.storeSelectorTitle}>MAĞAZA DEĞİŞTİR</Text>
      {stores.map(s=><Pressable key={s.id} onPress={()=>{setOpen(false);onSwitch(s);}}
        style={[ui.storeOption,s.id===storeId?ui.storeOptionSelected:null]}>
-       <Store size={17} color={s.id===storeId?"#8ad4ff":"#c9ddf7"}/>
+       <Store size={17} color={s.id===storeId?"#c0c4c9":"#dee0e2"}/>
        <Text style={ui.storeOptionText} numberOfLines={1}>{s.name}</Text>
-       {s.id===storeId&&<CircleCheck size={16} color="#9be6ef"/>}
+       {s.id===storeId&&<CircleCheck size={16} color="#c0c5ca"/>}
      </Pressable>)}
    </View>}
  </LinearGradient>;
 }
 
-export type InvoiceFilter="all"|"sale"|"purchase"|"sale_return"|"purchase_return";
-export const invoiceSections:{key:InvoiceFilter;title:string}[]=[{key:"sale",title:"Satış Faturaları"},{key:"purchase",title:"Alış Faturaları"},{key:"sale_return",title:"Satış İadeleri"},{key:"purchase_return",title:"Alış İadeleri"}];
-export function DukkanDrawerNavigation({visible,tabs,selected,onChange,onClose,invoiceFilter,onInvoiceChange,cashier}:{
+export function DukkanDrawerNavigation({visible,tabs,selected,onChange,onClose}:{
  visible:boolean;tabs:{key:DukkanTab;title:string}[];selected:DukkanTab;
- onChange:(tab:DukkanTab)=>void;onClose:()=>void;invoiceFilter:InvoiceFilter;onInvoiceChange:(kind:InvoiceFilter)=>void;cashier:boolean;
+ onChange:(tab:DukkanTab)=>void;onClose:()=>void;
 }){
- const [invoiceExpanded,setInvoiceExpanded]=useState(false);
  return <Modal animationType="fade" transparent visible={visible} onRequestClose={onClose} statusBarTranslucent>
-  <View style={{flex:1,flexDirection:"row",backgroundColor:"#02061780"}}>
+  <View style={{flex:1,flexDirection:"row",backgroundColor:"#282b2f80"}}>
    <View style={{width:"83%",maxWidth:340,backgroundColor:"#ffffff",paddingTop:52,paddingBottom:26,elevation:15}}>
-    <View style={{paddingHorizontal:20,paddingBottom:20,borderBottomWidth:1,borderBottomColor:"#e5eaf1",flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
-     <View><Text style={{fontWeight:"600",color:"#102744",fontSize:20}}>Çalışkan Dükkan</Text>
-      <Text style={{marginTop:4,fontSize:11,color:"#64748b"}}>İşletme yönetimi · Çalışma Alanı</Text></View>
-     <Pressable accessibilityRole="button" accessibilityLabel="Menüyü kapat" onPress={onClose} style={{padding:8}}><X color="#334155" size={22}/></Pressable>
+    <View style={{paddingHorizontal:20,paddingBottom:20,borderBottomWidth:1,borderBottomColor:"#e9ebed",flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
+     <View><Text style={{fontWeight:"600",color:"#282b2f",fontSize:20}}>Çalışkan Dükkan</Text>
+      <Text style={{marginTop:4,fontSize:11,color:"#6e7781"}}>İşletme yönetimi · Çalışma Alanı</Text></View>
+     <Pressable accessibilityRole="button" accessibilityLabel="Menüyü kapat" onPress={onClose} style={{padding:8}}><X color="#383d42" size={22}/></Pressable>
     </View>
     <ScrollView contentContainerStyle={{padding:12,paddingBottom:35}}>
      {tabs.map(item=>{
       const Icon=tabIcons[item.key],active=item.key===selected;
-      if(item.key==="invoices")return <View key={item.key}>
-       <Pressable accessibilityRole="button" accessibilityState={{expanded:invoiceExpanded,selected:active}} onPress={()=>{LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);setInvoiceExpanded(v=>!v);}} style={{flexDirection:"row",alignItems:"center",gap:13,paddingVertical:14,paddingHorizontal:13,marginVertical:2,borderRadius:13,backgroundColor:active?"#164e86":"transparent"}}>
-        <Icon size={19} color={active?"#ffffff":"#46617d"}/><Text style={{flex:1,fontSize:14,color:active?"#ffffff":"#253d5b",fontWeight:"500"}}>{item.title}</Text>{invoiceExpanded?<ChevronDown size={17} color={active?"#fff":"#46617d"}/>:<ChevronRight size={17} color={active?"#fff":"#46617d"}/>}
-       </Pressable>
-       {invoiceExpanded&&<View style={{marginLeft:25,borderLeftWidth:1,borderLeftColor:"#dbe6f3",paddingLeft:10,paddingVertical:4}}>{invoiceSections.filter(x=>!cashier||!x.key.startsWith("purchase")).map(x=><Pressable key={x.key} accessibilityRole="button" accessibilityState={{selected:active&&invoiceFilter===x.key}} onPress={()=>{onInvoiceChange(x.key);onClose();}} style={{padding:12,borderRadius:10,marginVertical:2,flexDirection:"row",alignItems:"center",gap:10,backgroundColor:active&&invoiceFilter===x.key?"#e1efff":"transparent"}}><FileText size={16} color="#1868d0"/><Text style={{flex:1,fontSize:13,color:"#253d5b",fontWeight:active&&invoiceFilter===x.key?"700":"400"}}>{x.title}</Text></Pressable>)}</View>}
-      </View>;
       return <Pressable key={item.key} accessibilityRole="button" accessibilityState={{selected:active}}
        onPress={()=>{onChange(item.key);onClose();}}
-       style={{flexDirection:"row",alignItems:"center",gap:13,paddingVertical:14,paddingHorizontal:13,marginVertical:2,borderRadius:13,backgroundColor:active?"#164e86":"transparent"}}>
-       <Icon size={19} color={active?"#ffffff":"#46617d"}/>
-       <Text style={{fontSize:14,fontWeight:active?"500":"400",color:active?"#ffffff":"#253d5b",flex:1}}>{item.title}</Text>
+       style={{flexDirection:"row",alignItems:"center",gap:13,paddingVertical:14,paddingHorizontal:13,marginVertical:2,borderRadius:13,backgroundColor:active?"#3f454a":"transparent"}}>
+       <Icon size={19} color={active?"#ffffff":"#5a6269"}/>
+       <Text style={{fontSize:14,fontWeight:active?"500":"400",color:active?"#ffffff":"#383d42",flex:1}}>{item.title}</Text>
        {active&&<ChevronRight size={15} color="#ffffff"/>}
       </Pressable>;
      })}
@@ -113,7 +105,7 @@ export function DukkanTopNavigation({tabs,selected,onChange}:NavProps){
        const active=key===selected;
        return <Pressable key={key} accessibilityRole="tab" accessibilityState={{selected:active}}
          onPress={()=>onChange(key)} style={[ui.topTab,active?ui.topTabActive:null]}>
-         <Icon size={18} color={active?"#ffffff":"#617997"} strokeWidth={active?2.6:2.1}/>
+         <Icon size={18} color={active?"#ffffff":"#727c86"} strokeWidth={active?2.6:2.1}/>
          <Text style={[ui.topTabText,active?ui.topTabTextActive:null]} numberOfLines={1}>{title}</Text>
        </Pressable>;
      })}
@@ -122,7 +114,7 @@ export function DukkanTopNavigation({tabs,selected,onChange}:NavProps){
 }
 type DockProps={selected:DukkanTab;cashier:boolean;onChange:(tab:DukkanTab)=>void};
 const dockItems:{key:DukkanTab;label:string}[]=[
- {key:"dashboard",label:"Özet"},{key:"invoices",label:"Faturalar"},
+ {key:"dashboard",label:"Özet"},{key:"sales",label:"Satış"},
  {key:"products",label:"Ürünler"},{key:"parties",label:"Cariler"},{key:"report",label:"Raporlar"}
 ];
 export function DukkanBottomNavigation({selected,cashier,onChange}:DockProps){
@@ -133,7 +125,7 @@ export function DukkanBottomNavigation({selected,cashier,onChange}:DockProps){
        return <Pressable key={t.key} accessibilityRole="tab" accessibilityLabel={t.label}
          accessibilityState={{selected:active}} onPress={()=>onChange(t.key)}
          style={[ui.dockItem,active?ui.dockActive:null]}>
-         <Icon size={21} strokeWidth={active?2.7:2.1} color={active?blue:"#7189aa"}/>
+         <Icon size={21} strokeWidth={active?2.7:2.1} color={active?blue:"#848e97"}/>
          <Text style={[ui.dockLabel,active?ui.dockLabelActive:null]}>{t.label}</Text>
        </Pressable>;
      })}
@@ -152,21 +144,21 @@ type OverviewProps={
 const fullMoney=(cents:number|undefined)=>((Number(cents)||0)/100).toLocaleString("tr-TR",{style:"currency",currency:"TRY"});
 type QuickAction={kind:string;label:string;description:string;icon:LucideIcon;pastel:string;ink:string;iconBg:string};
 const quickActions:QuickAction[]=[
- {kind:"invoice",label:"Satış",description:"Yeni satış ekle",icon:ShoppingCart,pastel:"#d9f6ff",ink:"#0e467f",iconBg:"#b5edfa"},
- {kind:"product",label:"Yeni Ürün",description:"Ürün oluştur",icon:PackagePlus,pastel:"#e1ecff",ink:"#194887",iconBg:"#c7dcff"},
- {kind:"party",label:"Cari",description:"Yeni cari ekle",icon:UsersRound,pastel:"#ddf9eb",ink:"#106744",iconBg:"#bdf3d8"},
- {kind:"payment",label:"Tahsilat",description:"Tahsilat gir",icon:CreditCard,pastel:"#fff0d9",ink:"#92410a",iconBg:"#ffdfb6"}
+ {kind:"invoice",label:"Satış",description:"Yeni satış siparişi",icon:ShoppingCart,pastel:"#eaecee",ink:"#383d42",iconBg:"#d4d8db"},
+ {kind:"product",label:"Yeni Ürün",description:"Ürün oluştur",icon:PackagePlus,pastel:"#eff0f1",ink:"#3f454a",iconBg:"#e1e3e5"},
+ {kind:"party",label:"Cari",description:"Yeni cari ekle",icon:UsersRound,pastel:"#e9ebed",ink:"#373b40",iconBg:"#d5d8db"},
+ {kind:"payment",label:"Tahsilat",description:"Tahsilat gir",icon:CreditCard,pastel:"#eaecee",ink:"#3f454a",iconBg:"#d8dbdd"}
 ];
 type Metric={label:string;key:keyof DashboardSummary;icon:LucideIcon;accent:string;soft:string;route:DukkanTab;count?:boolean};
 const metrics:Metric[]=[
- {label:"Net Satış",key:"sales",icon:TrendingUp,accent:"#159269",soft:"#e1fbef",route:"invoices"},
- {label:"Net Alış",key:"purchases",icon:ShoppingCart,accent:"#de4163",soft:"#ffe9ef",route:"invoices"},
- {label:"Alacaklar",key:"receivables",icon:Wallet,accent:"#e7950a",soft:"#fff3db",route:"parties"},
- {label:"Borçlar",key:"payables",icon:CreditCard,accent:"#7c45cf",soft:"#f0e7ff",route:"parties"},
- {label:"Kasa",key:"cash",icon:Wallet,accent:"#2082df",soft:"#e5f2ff",route:"payments"},
- {label:"Banka",key:"bank",icon:Landmark,accent:"#2078d7",soft:"#e4f2ff",route:"banks"},
- {label:"Stok Değeri",key:"stockCost",icon:Box,accent:"#7642d7",soft:"#eee7ff",route:"products"},
- {label:"Ürün Sayısı",key:"products",icon:BarChart3,accent:"#089eaa",soft:"#dffafb",route:"products",count:true}
+ {label:"Net Satış",key:"sales",icon:TrendingUp,accent:"#3f454a",soft:"#edeeef",route:"sales"},
+ {label:"Net Alış",key:"purchases",icon:ShoppingCart,accent:"#40454a",soft:"#edeeef",route:"purchases"},
+ {label:"Alacaklar",key:"receivables",icon:Wallet,accent:"#3f454a",soft:"#ecedee",route:"parties"},
+ {label:"Borçlar",key:"payables",icon:CreditCard,accent:"#3f454a",soft:"#f2f3f4",route:"parties"},
+ {label:"Kasa",key:"cash",icon:Wallet,accent:"#3f454a",soft:"#f1f2f3",route:"payments"},
+ {label:"Banka",key:"bank",icon:Landmark,accent:"#3f454a",soft:"#f0f2f3",route:"banks"},
+ {label:"Stok Değeri",key:"stockCost",icon:Box,accent:"#3f454a",soft:"#f2f3f4",route:"products"},
+ {label:"Ürün Sayısı",key:"products",icon:BarChart3,accent:"#3f454a",soft:"#ecedee",route:"products",count:true}
 ];
 
 export function DukkanDashboardOverview({summary,cashier,canManage,onQuickAction,onNavigate,onRefresh}:OverviewProps){
@@ -183,13 +175,13 @@ export function DukkanDashboardOverview({summary,cashier,canManage,onQuickAction
        <Text style={ui.overviewCaption}>Güncel mağaza bilgileri ve hızlı işlemler</Text>
      </View>
      <Pressable accessibilityRole="button" accessibilityLabel="Verileri yenile" onPress={onRefresh} style={ui.datePanel}>
-       <CalendarDays size={20} color="#3c638e"/>
+       <CalendarDays size={20} color="#5d656d"/>
        <View><Text style={ui.dateTitle}>Bugün</Text><Text style={ui.dateValue}>{currentDate}</Text></View>
-       <RefreshCw size={14} color="#7086a3"/>
+       <RefreshCw size={14} color="#808a93"/>
      </Pressable>
    </View>
-   <LinearGradient colors={["#0a294c","#154f91","#0b2b55"]} start={{x:0,y:0}} end={{x:1,y:1}} style={ui.actionHero}>
-     <View pointerEvents="none" style={ui.heroOrbOne}/><View pointerEvents="none" style={ui.heroOrbTwo}/>
+   <LinearGradient colors={["#282b2f","#3f454a","#2c3034"]} start={{x:0,y:0}} end={{x:1,y:1}} style={ui.actionHero}>
+     
      <View style={ui.actionTitleRow}>
        <View style={ui.boltCircle}><TrendingUp size={22} color="#fff" strokeWidth={2.5}/></View>
        <View style={{flex:1}}><Text style={ui.heroTitle}>Bugün ne yapalım?</Text>
@@ -236,49 +228,45 @@ export function DukkanDashboardOverview({summary,cashier,canManage,onQuickAction
  </View>;
 }
 const ui=StyleSheet.create({
- header:{paddingTop:12,paddingBottom:13,paddingHorizontal:15,borderBottomLeftRadius:27,borderBottomRightRadius:27,overflow:"hidden"},
- headerOrbA:{position:"absolute",width:210,height:210,borderRadius:105,backgroundColor:"#1a64ab66",right:-65,top:-105},
- headerOrbB:{position:"absolute",width:185,height:185,borderRadius:93,backgroundColor:"#244e9966",right:130,bottom:-140},
+ header:{paddingTop:12,paddingBottom:13,paddingHorizontal:15,overflow:"hidden"},
  headerBrandRow:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",marginBottom:11,paddingHorizontal:3},
  brandLine:{fontWeight:"600",fontSize:20,letterSpacing:0,color:"#ffffff"},
- brandBlue:{color:"#4edaff"},brandSub:{marginTop:4,color:"#bdd2ed",fontSize:9,fontWeight:"500",letterSpacing:0},
- accountPanel:{backgroundColor:"#0d2a4fbf",borderColor:"#38639580",borderWidth:1,borderRadius:16,paddingHorizontal:11,paddingVertical:9,flexDirection:"row",alignItems:"center",gap:8},
+ brandBlue:{color:"#9fa6ae"},brandSub:{marginTop:4,color:"#d2d5d8",fontSize:9,fontWeight:"500",letterSpacing:0},
+ accountPanel:{backgroundColor:"#2a2e32bf",borderColor:"#3f454a80",borderWidth:1,borderRadius:16,paddingHorizontal:11,paddingVertical:9,flexDirection:"row",alignItems:"center",gap:8},
  accountIdentity:{flexDirection:"row",gap:10,alignItems:"center",flex:1,minWidth:0},
- storeBadge:{height:40,width:40,borderRadius:12,alignItems:"center",justifyContent:"center",borderWidth:1,borderColor:"#82bdfa60"},
+ storeBadge:{height:40,width:40,borderRadius:12,alignItems:"center",justifyContent:"center",borderWidth:1,borderColor:"#b9bec360"},
  companyLine:{flexDirection:"row",alignItems:"center",gap:5},
  companyTitle:{fontWeight:"600",fontSize:15,color:"#fff",flexShrink:1},
- accountSubtitle:{color:"#c1d4ef",fontSize:11,marginTop:5,fontWeight:"400"},
+ accountSubtitle:{color:"#d5d8db",fontSize:11,marginTop:5,fontWeight:"400"},
  accountActions:{alignItems:"flex-end",gap:8},
- livePill:{flexDirection:"row",alignItems:"center",gap:5,borderRadius:30,paddingHorizontal:9,paddingVertical:8,backgroundColor:"#083d58",borderWidth:1,borderColor:"#328ba7"},
+ livePill:{flexDirection:"row",alignItems:"center",gap:5,borderRadius:30,paddingHorizontal:9,paddingVertical:8,backgroundColor:"#2c3034",borderWidth:1,borderColor:"#3f454a"},
  liveDot:{width:7,height:7,borderRadius:7},
- liveText:{fontSize:10,color:"#a4f6de",fontWeight:"600"},
+ liveText:{fontSize:10,color:"#c9cdd1",fontWeight:"600"},
  logoutButton:{flexDirection:"row",alignItems:"center",gap:4,paddingHorizontal:6},
- logoutText:{color:"#d8e7fa",fontSize:10,fontWeight:"500"},
- storeSelector:{backgroundColor:"#0d325d",padding:12,borderRadius:16,borderColor:"#2c70aa",borderWidth:1,marginTop:9},
- storeSelectorTitle:{fontSize:10,letterSpacing:0,fontWeight:"600",color:"#b5ddfb",marginBottom:9},
+ logoutText:{color:"#e7e9eb",fontSize:10,fontWeight:"500"},
+ storeSelector:{backgroundColor:"#313539",padding:12,borderRadius:16,borderColor:"#3f454a",borderWidth:1,marginTop:9},
+ storeSelectorTitle:{fontSize:10,letterSpacing:0,fontWeight:"600",color:"#d5d8db",marginBottom:9},
  storeOption:{paddingHorizontal:12,paddingVertical:12,flexDirection:"row",alignItems:"center",gap:10,borderRadius:10},
- storeOptionSelected:{backgroundColor:"#20558d"},
- storeOptionText:{flex:1,color:"#f5faff",fontSize:13,fontWeight:"500"},
- topNavShell:{backgroundColor:"#ffffff",borderBottomWidth:1,borderBottomColor:"#e4eefa",paddingTop:9,paddingBottom:10},
+ storeOptionSelected:{backgroundColor:"#3f454a"},
+ storeOptionText:{flex:1,color:"#fafafa",fontSize:13,fontWeight:"500"},
+ topNavShell:{backgroundColor:"#ffffff",borderBottomWidth:1,borderBottomColor:"#eeeff0",paddingTop:9,paddingBottom:10},
  topNavInner:{paddingHorizontal:15,gap:8},
- topTab:{flexDirection:"row",alignItems:"center",gap:7,backgroundColor:"#f5f8fd",borderWidth:1,borderColor:"#e7edf7",paddingHorizontal:14,paddingVertical:12,borderRadius:15,minHeight:45},
- topTabActive:{backgroundColor:"#176bd8",borderColor:"#176bd8",shadowColor:blue,shadowOpacity:0.15,shadowOffset:{width:0,height:3},shadowRadius:5,elevation:2},
- topTabText:{color:"#49607f",fontSize:12,fontWeight:"500"},
+ topTab:{flexDirection:"row",alignItems:"center",gap:7,backgroundColor:"#f9f9f9",borderWidth:1,borderColor:"#eeeff0",paddingHorizontal:14,paddingVertical:12,borderRadius:15,minHeight:45},
+ topTabActive:{backgroundColor:"#3f454a",borderColor:"#3f454a",shadowColor:blue,shadowOpacity:0.15,shadowOffset:{width:0,height:3},shadowRadius:5,elevation:2},
+ topTabText:{color:"#5c646c",fontSize:12,fontWeight:"500"},
  topTabTextActive:{color:"#fff"},
  overviewHeading:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:9,marginBottom:13,flexWrap:"wrap"},
- eyebrow:{fontSize:10,color:"#6283b0",fontWeight:"600",letterSpacing:0},
+ eyebrow:{fontSize:10,color:"#808992",fontWeight:"600",letterSpacing:0},
  overviewTitle:{fontSize:23,color:ink,fontWeight:"600",letterSpacing:0,marginTop:8},
  overviewCaption:{fontSize:12,color:muted,marginTop:5,lineHeight:18},
- datePanel:{flexDirection:"row",gap:8,alignItems:"center",paddingHorizontal:10,paddingVertical:8,backgroundColor:"#ffffff",borderWidth:1,borderColor:"#e1eaf8",borderRadius:16,shadowColor:"#234869",shadowOpacity:0.025,shadowRadius:10,elevation:1},
- dateTitle:{fontSize:10,fontWeight:"500",color:"#6682a3"},
+ datePanel:{flexDirection:"row",gap:8,alignItems:"center",paddingHorizontal:10,paddingVertical:8,backgroundColor:"#ffffff",borderWidth:1,borderColor:"#ebecee",borderRadius:16,shadowColor:"#383d42",shadowOpacity:0.025,shadowRadius:10,elevation:1},
+ dateTitle:{fontSize:10,fontWeight:"500",color:"#7b848e"},
  dateValue:{fontSize:11,fontWeight:"600",color:ink,marginTop:2},
  actionHero:{borderRadius:18,padding:14,overflow:"hidden",shadowColor:navy,shadowOpacity:0.15,shadowRadius:16,shadowOffset:{width:0,height:8},elevation:4},
- heroOrbOne:{position:"absolute",height:235,width:235,right:-105,top:-80,borderRadius:120,backgroundColor:"#3b8cee40"},
- heroOrbTwo:{position:"absolute",height:240,width:240,right:65,bottom:-160,borderRadius:120,backgroundColor:"#195da75c"},
  actionTitleRow:{flexDirection:"row",alignItems:"center",gap:9,marginBottom:12},
- boltCircle:{height:37,width:37,borderRadius:19,alignItems:"center",justifyContent:"center",backgroundColor:"#1767ae",borderColor:"#40aaf5",borderWidth:1},
+ boltCircle:{height:37,width:37,borderRadius:19,alignItems:"center",justifyContent:"center",backgroundColor:"#3f454a",borderColor:"#3f454a",borderWidth:1},
  heroTitle:{fontSize:18,fontWeight:"600",color:"#ffffff",letterSpacing:0},
- heroSubtitle:{fontSize:11,color:"#c9d9eb",marginTop:6,lineHeight:17},
+ heroSubtitle:{fontSize:11,color:"#d7dadd",marginTop:6,lineHeight:17},
  actionGrid:{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-between",gap:8},
  actionCard:{borderRadius:15,padding:11,minHeight:108,justifyContent:"space-between",flexGrow:1},
  actionTopRow:{flexDirection:"row",justifyContent:"space-between",alignItems:"center"},
@@ -287,20 +275,20 @@ const ui=StyleSheet.create({
  actionDescription:{fontSize:10,fontWeight:"400",opacity:0.8,marginTop:2},
  metricSectionRow:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",marginTop:17,marginBottom:10},
  metricSectionTitle:{fontSize:17,fontWeight:"600",color:ink},
- metricSectionCaption:{fontSize:11,color:"#7d8fa7",marginTop:4},
+ metricSectionCaption:{fontSize:11,color:"#89929b",marginTop:4},
  viewAll:{flexDirection:"row",alignItems:"center",gap:3,paddingVertical:6,paddingHorizontal:8},
  viewAllText:{fontSize:12,fontWeight:"600",color:blue},
  metricGrid:{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-between",gap:10},
- metricCard:{width:"48%",backgroundColor:"#ffffff",borderRadius:15,borderWidth:1,borderColor:"#e1eaf7",minHeight:111,padding:11,shadowColor:"#1d3d65",shadowOpacity:0.03,shadowOffset:{width:0,height:4},shadowRadius:7,elevation:1},
+ metricCard:{width:"48%",backgroundColor:"#ffffff",borderRadius:15,borderWidth:1,borderColor:"#eaecee",minHeight:111,padding:11,shadowColor:"#383d42",shadowOpacity:0.03,shadowOffset:{width:0,height:4},shadowRadius:7,elevation:1},
  metricCardTop:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginBottom:7},
  metricCircle:{width:34,height:34,borderRadius:17,justifyContent:"center",alignItems:"center"},
  metricChevron:{height:25,width:25,borderRadius:13,alignItems:"center",justifyContent:"center"},
- metricLabel:{color:"#7286a1",fontSize:11,fontWeight:"500"},
+ metricLabel:{color:"#808a93",fontSize:11,fontWeight:"500"},
  metricValue:{fontSize:16,fontWeight:"600",color:ink,letterSpacing:0,marginTop:5},
- dockOuter:{backgroundColor:"#ffffff",borderTopWidth:1,borderTopColor:"#e1e9f5",paddingHorizontal:8,paddingVertical:8},
+ dockOuter:{backgroundColor:"#ffffff",borderTopWidth:1,borderTopColor:"#e9ebed",paddingHorizontal:8,paddingVertical:8},
  dockContent:{flexDirection:"row",alignItems:"center",justifyContent:"space-around",gap:4},
  dockItem:{flex:1,borderRadius:14,alignItems:"center",justifyContent:"center",paddingVertical:7,gap:5},
- dockActive:{backgroundColor:"#e5f0ff"},
- dockLabel:{fontSize:10,fontWeight:"500",color:"#7a8da7"},
+ dockActive:{backgroundColor:"#f1f2f3"},
+ dockLabel:{fontSize:10,fontWeight:"500",color:"#889099"},
  dockLabelActive:{color:blue}
 });
