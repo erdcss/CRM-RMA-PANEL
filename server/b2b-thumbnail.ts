@@ -26,13 +26,23 @@ function remember(key: string, value: Buffer) {
 }
 
 /** ffmpeg fills in the RIFF size by seeking back, which a pipe does not allow once
- * its 32 KB buffer was flushed. Larger thumbnails then declare zero bytes and
- * browsers refuse them, so write the real size here. */
+ * its 32 KB buffer was flushed. Larger thumbnails then declare zero bytes and, with
+ * the ffmpeg in our container, carry the size as four stray bytes at the end.
+ * Browsers refuse both, so keep the complete chunks only and write the real size. */
 export function finishWebp(output: Buffer): Buffer | null {
   if (output.length < 20 || output.toString("ascii", 0, 4) !== "RIFF" ||
     output.toString("ascii", 8, 12) !== "WEBP") return null;
-  output.writeUInt32LE(output.length - 8, 4);
-  return output;
+  let end = 12;
+  while (end + 8 <= output.length) {
+    const size = output.readUInt32LE(end + 4), next = end + 8 + size + (size & 1);
+    if (next > output.length) break;
+    end = next;
+  }
+  // No complete chunk, or a truncated one: let the caller send the original photo.
+  if (end === 12 || output.length - end > 4) return null;
+  const image = output.subarray(0, end);
+  image.writeUInt32LE(end - 8, 4);
+  return image;
 }
 
 function runThumbnail(input: Buffer): Promise<Buffer | null> {
