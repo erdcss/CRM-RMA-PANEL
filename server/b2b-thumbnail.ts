@@ -25,6 +25,16 @@ function remember(key: string, value: Buffer) {
   }
 }
 
+/** ffmpeg fills in the RIFF size by seeking back, which a pipe does not allow once
+ * its 32 KB buffer was flushed. Larger thumbnails then declare zero bytes and
+ * browsers refuse them, so write the real size here. */
+export function finishWebp(output: Buffer): Buffer | null {
+  if (output.length < 20 || output.toString("ascii", 0, 4) !== "RIFF" ||
+    output.toString("ascii", 8, 12) !== "WEBP") return null;
+  output.writeUInt32LE(output.length - 8, 4);
+  return output;
+}
+
 function runThumbnail(input: Buffer): Promise<Buffer | null> {
   return new Promise(resolve => {
     let settled = false;
@@ -57,9 +67,7 @@ function runThumbnail(input: Buffer): Promise<Buffer | null> {
     });
     child.on("close", code => {
       if (code !== 0 || settled || !size || size >= input.length) return finish(null);
-      const output = Buffer.concat(chunks);
-      return finish(output.toString("ascii", 0, 4) === "RIFF" &&
-        output.toString("ascii", 8, 12) === "WEBP" ? output : null);
+      return finish(finishWebp(Buffer.concat(chunks)));
     });
     child.stdin.end(input);
   });
