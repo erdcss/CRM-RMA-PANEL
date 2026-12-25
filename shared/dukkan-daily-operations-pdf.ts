@@ -3,92 +3,110 @@ type Line={name:string;sku?:string|null;unit?:string|null;quantity:string;unit_p
 export type DailyEntry={id:string;kind:string;at:string;title:string;detail:string|null;amount:string|number|null;invoice?:{subtotal?:string;tax_total?:string;shipping_type?:string|null;lines:Line[]};payment?:{method:string;document_no?:string|null;note?:string|null;bank?:string|null}};
 export type DailyReport={storeName:string;generatedAt:string;company:{name:string;address:string;phone:string;email:string};entries:DailyEntry[]};
 export type ReportLogo={data:string;width:number;height:number};
-const NAVY=[18,42,81] as const,YELLOW=[255,205,31] as const,PALE=[240,245,252] as const,INK=[20,43,78] as const,GREY=[100,116,139] as const,LINE=[214,225,239] as const;
-type Color=readonly [number,number,number];
 const cents=(v:unknown)=>{const n=Number(v??0);if(!Number.isFinite(n))throw Error("Günlük raporda geçersiz tutar var.");return Math.round(n*100);};
-const money=(v:number)=>(v/100).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2})+" TL";
-const quantity=(v:unknown)=>Number(v).toLocaleString("tr-TR",{maximumFractionDigits:3});
+const money=(v:number)=>(v/100).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2});
+const number=(v:unknown)=>Number(v).toLocaleString("tr-TR",{maximumFractionDigits:3});
 const methods:Record<string,string>={cash:"Nakit",bank:"Havale / EFT",card:"Kart",other:"Diğer"};
-const directions:Record<string,string>={received:"Alınan",issued:"Verilen",sale:"Satış siparişi",purchase:"Alış siparişi",collection:"Tahsilat",payment:"Ödeme",deposit:"Para yatırma",withdrawal:"Para çekme",cash:"Nakit",bank:"Havale / EFT"};
-const words=(v:string|null)=>String(v||"").split(" · ").map(x=>directions[x]||x).join(" · ")||"—";
-const sections:[string,string[]][]=[["SATIŞ FATURALARI",["sale"]],["ALIŞ FATURALARI",["purchase"]],["SATIŞ İADELERİ",["sale_return"]],["ALIŞ İADELERİ",["purchase_return"]],["TAHSİLATLAR",["collection"]],["ÖDEMELER",["payment"]],["BANKA HAREKETLERİ",["bank"]],["ÇEK VE SENETLER",["cheque","promissory"]],["SİPARİŞLER",["order"]],["DİĞER CARİ HAREKETLER",["cari"]]];
-export function summarizeDailyOperations(entries:DailyEntry[]){
- const total=(kind:string,test:(e:DailyEntry)=>boolean=()=>true)=>entries.filter(e=>e.kind===kind&&test(e)).reduce((n,e)=>n+cents(e.amount),0);
- return {sales:total("sale")-total("sale_return"),purchases:total("purchase")-total("purchase_return"),collections:total("collection"),payments:total("payment"),
-  cashIn:total("collection",e=>e.payment?.method==="cash"),cashOut:total("payment",e=>e.payment?.method==="cash")};
+// Only trade and money movements belong in this report. Returns sit in their own
+// invoice section with a minus sign; every other kind is left out on purpose.
+const kinds=["sale","sale_return","purchase","purchase_return","collection","payment"];
+const column:Record<string,0|1|2|3>={sale:0,sale_return:0,purchase:1,purchase_return:1,collection:2,payment:3};
+const signed=(e:DailyEntry)=>e.kind.endsWith("_return")?-cents(e.amount):cents(e.amount);
+export function dailyReportRows(entries:DailyEntry[]){
+ return entries.filter(e=>kinds.includes(e.kind)).sort((a,b)=>kinds.indexOf(a.kind)-kinds.indexOf(b.kind)||new Date(a.at).getTime()-new Date(b.at).getTime());
 }
+/** Column totals in cents: sales, purchases, collections, payments. */
+export function dailyReportTotals(entries:DailyEntry[]){
+ const totals=[0,0,0,0];for(const e of dailyReportRows(entries))totals[column[e.kind]]+=signed(e);return totals;
+}
+const SECTIONS=[["SATIŞLAR","SATIŞ TOPLAMI"],["ALIŞLAR","ALIŞ TOPLAMI"],["TAHSİLATLAR","TAHSİLAT TOPLAMI"],["ÖDEMELER","ÖDEME TOPLAMI"]] as const;
+function describe(e:DailyEntry,time:string):string[]{
+ if(e.payment)return [[time,methods[e.payment.method]||e.payment.method,e.payment.bank,e.payment.document_no&&"Belge "+e.payment.document_no,e.payment.note].filter(Boolean).join(" · ")];
+ const type=e.kind==="sale_return"?"Satış iadesi":e.kind==="purchase_return"?"Alış iadesi":"Fatura";
+ return [time+" · "+type+(e.detail?" "+e.detail:""),...(e.invoice?.lines||[]).map(l=>number(l.quantity)+" "+(l.unit||"adet")+" × "+l.name+" · "+money(cents(l.unit_price))+(Number(l.tax_rate)>0?" + %"+number(l.tax_rate)+" KDV":""))];
+}
+type Text={v:string;name:boolean};
+type Row={no:number;value:number;texts:Text[]};
+type Block={page:number;col:0|1;y:number;h:number;section:number}&({type:"head";continued:boolean}|{type:"row";row:Row;from:number;take:number}|{type:"empty"}|{type:"total"});
+/** Same layout as the account balance report: framed letterhead, black section
+ * bars in two columns and total boxes at the foot. */
 export async function renderDailyOperationsPdf(report:DailyReport,registerFonts:(pdf:jsPDF)=>Promise<void>,logo?:ReportLogo){
  const pdf=new jsPDF({orientation:"portrait",unit:"mm",format:"a4",compress:true,putOnlyUsedFonts:true});
  await registerFonts(pdf);
- const M=10,W=190,R=M+W,BOTTOM=280,at=new Date(report.generatedAt),tz="Europe/Istanbul";
- const day=at.toLocaleDateString("tr-TR",{timeZone:tz,day:"numeric",month:"long",year:"numeric",weekday:"long"});
- const time=(v:string)=>new Date(v).toLocaleTimeString("tr-TR",{timeZone:tz,hour:"2-digit",minute:"2-digit"});
- const font=(size:number,bold=false,color:Color=INK)=>{pdf.setFont("InvoiceUnicode",bold?"bold":"normal");pdf.setFontSize(size);pdf.setTextColor(color[0],color[1],color[2]);};
- const fill=(x:number,y:number,w:number,h:number,c:Color)=>{pdf.setFillColor(c[0],c[1],c[2]);pdf.rect(x,y,w,h,"F");};
- const rule=(y:number,x=M,x2=R)=>{pdf.setDrawColor(LINE[0],LINE[1],LINE[2]);pdf.setLineWidth(.2);pdf.line(x,y,x2,y);};
- const text=(v:string,x:number,y:number,size:number,o:{bold?:boolean;color?:Color;max?:number;align?:"left"|"right"|"center"}={})=>{font(size,o.bold,o.color);const w=pdf.getTextWidth(v);if(o.max&&w>o.max)pdf.setFontSize(size*o.max/w);pdf.text(v,x,y,{align:o.align||"left"});};
- const wrap=(v:string,w:number,size:number,bold=false):string[]=>{font(size,bold);return pdf.splitTextToSize(v||"—",w) as string[];};
- let y=0;
- const header=(first:boolean)=>{
-  if(!first){fill(0,0,210,13,NAVY);fill(0,13,210,1.2,YELLOW);text("ÇALIŞKAN DÜKKAN",M,8.4,10,{bold:true,color:[255,255,255]});text("Günlük İşlem Raporu · "+day,R,8.4,8,{color:[255,255,255],align:"right"});y=20;return;}
-  fill(0,0,210,36,NAVY);fill(0,36,210,1.6,YELLOW);
-  pdf.setFillColor(255,255,255);pdf.roundedRect(M,7,54,22,2.5,2.5,"F");
-  if(logo&&logo.width>0&&logo.height>0){const s=Math.min(48/logo.width,17/logo.height),w=logo.width*s,h=logo.height*s;pdf.addImage(logo.data,"PNG",M+27-w/2,18-h/2,w,h,"daily-logo","FAST");}
-  else text("ÇALIŞKAN B2B",M+27,20,14,{bold:true,align:"center",max:48});
-  text("GÜNLÜK İŞLEM RAPORU",R,14.5,15,{bold:true,color:[255,255,255],align:"right"});
-  text(day,R,21,9.5,{bold:true,color:YELLOW,align:"right"});
-  text(report.storeName+" · Hazırlanma saati "+time(report.generatedAt),R,27,7.5,{color:[214,226,242],align:"right",max:120});
-  y=43;
-  const info=[report.company.name,report.company.address,report.company.phone&&"Tel: "+report.company.phone,report.company.email].filter(Boolean).join("  ·  ");
-  for(const l of wrap(info,W,7.2).slice(0,2)){text(l,M,y,7.2,{color:GREY});y+=3.6;}
-  y+=2;
- };
- const room=(h:number)=>{if(y+h<=BOTTOM)return false;pdf.addPage();header(false);return true;};
- header(true);
- const s=summarizeDailyOperations(report.entries);
- const cards:[string,number,string][]=[["NET SATIŞ",s.sales,"İadeler düşülmüş"],["NET ALIŞ",s.purchases,"İadeler düşülmüş"],["TAHSİLAT",s.collections,"Nakit: "+money(s.cashIn)],["ÖDEME",s.payments,"Nakit: "+money(s.cashOut)]];
- const cw=(W-9)/4;
- cards.forEach(([label,value,note],i)=>{const x=M+i*(cw+3);fill(x,y,cw,20,PALE);fill(x,y,1.4,20,i%2?NAVY:YELLOW);text(label,x+4,y+5.4,7,{bold:true,color:GREY});text(money(value),x+4,y+12,11,{bold:true,max:cw-6});text(note,x+4,y+17,6.4,{color:GREY,max:cw-6});});
- y+=26;
- if(!report.entries.length){fill(M,y,W,16,PALE);text("Bugün henüz kayıtlı işlem yok.",M+W/2,y+9.6,9.5,{align:"center"});}
- const entries=[...report.entries].sort((a,b)=>new Date(a.at).getTime()-new Date(b.at).getTime());
- const known=new Set(sections.flatMap(([,k])=>k)),others=entries.filter(e=>!known.has(e.kind));
- const groups=[...sections.map(([title,kinds])=>({title,rows:entries.filter(e=>kinds.includes(e.kind))})),{title:"DİĞER İŞLEMLER",rows:others}].filter(g=>g.rows.length);
- for(const {title,rows} of groups){
-  const invoices=rows.some(r=>r.invoice),sum=rows.reduce((n,r)=>n+cents(r.amount),0),priced=rows.some(r=>r.amount!=null);
-  const bar=(continued=false)=>{fill(M,y,W,7,NAVY);fill(M,y,1.6,7,YELLOW);text(title+(continued?" (devam)":""),M+4,y+4.8,8.4,{bold:true,color:[255,255,255]});if(!continued)text(rows.length+" kayıt"+(priced?"  ·  "+money(sum):""),R-3,y+4.8,8,{bold:true,color:[255,255,255],align:"right"});y+=7;};
-  const heads=()=>{if(invoices)return;fill(M,y,W,5.5,PALE);text("SAAT",M+2,y+3.8,6.6,{bold:true,color:GREY});text("CARİ / HESAP",M+17,y+3.8,6.6,{bold:true,color:GREY});text("AÇIKLAMA",M+82,y+3.8,6.6,{bold:true,color:GREY});text("TUTAR",R-2,y+3.8,6.6,{bold:true,color:GREY,align:"right"});y+=5.5;};
-  room(26);bar();heads();
-  for(const r of rows){
-   if(r.invoice){
-    const inv=r.invoice,names=wrap(r.title,W-70,8.6,true);
-    if(room(24+names.length*3.8))bar(true);
-    y+=2;const top=y;names.forEach((l,i)=>text(l,M+17,y+4+i*3.8,8.6,{bold:true}));
-    text(time(r.at),M+2,top+4,8,{bold:true});text(money(cents(r.amount)),R-2,top+4,9.6,{bold:true,align:"right"});
-    y+=4+(names.length-1)*3.8;
-    text([r.detail,inv.shipping_type&&"Gönderim: "+inv.shipping_type].filter(Boolean).join("  ·  "),M+17,y+4.2,7,{color:GREY,max:W-20});y+=6.6;
-    const lineHead=()=>{fill(M+17,y,W-17,4.8,PALE);([["ÜRÜN",M+19,"left"],["MİKTAR",M+124,"right"],["BİRİM FİYAT",M+149,"right"],["KDV",M+162,"right"],["TUTAR",R-2,"right"]] as const).forEach(([v,x,a])=>text(v,x,y+3.4,6.2,{bold:true,color:GREY,align:a}));y+=4.8;};
-    if(inv.lines.length)lineHead();
-    for(const l of inv.lines){
-     const n=wrap(l.name+(l.sku?"  ("+l.sku+")":""),88,7.2),h=n.length*3.3+1.8;
-     if(room(h)){bar(true);text(r.title+" · "+(r.detail||"")+" (devam)",M+17,y+4,7,{color:GREY,max:W-20});y+=6;lineHead();}
-     n.forEach((v,i)=>text(v,M+19,y+3.4+i*3.3,7.2));
-     text(quantity(l.quantity)+" "+(l.unit||"adet"),M+124,y+3.4,7.2,{align:"right",max:16});text(money(cents(l.unit_price)),M+149,y+3.4,7.2,{align:"right",max:24});text("%"+quantity(l.tax_rate),M+162,y+3.4,7.2,{align:"right"});text(money(cents(l.line_total)),R-2,y+3.4,7.2,{align:"right",bold:true,max:25});
-     y+=h;rule(y,M+17);
+ const w=210,h=297,m=7,usable=w-2*m,gap=3,colW=(usable-gap)/2,noW=7,amountW=25,nameW=colW-noW-amountW,top=38,bottom=h-28,tz="Europe/Istanbul";
+ const group=report.storeName.normalize("NFKC").trim().toLocaleLowerCase("tr-TR")==="çalışkan group";
+ const at=new Date(report.generatedAt),date=at.toLocaleDateString("tr-TR",{timeZone:tz,day:"2-digit",month:"2-digit",year:"numeric"}),weekday=at.toLocaleDateString("tr-TR",{timeZone:tz,weekday:"long"});
+ const clock=(v:string)=>new Date(v).toLocaleTimeString("tr-TR",{timeZone:tz,hour:"2-digit",minute:"2-digit"});
+ const font=(size:number,bold=false,white=false)=>{pdf.setFont("InvoiceUnicode",bold?"bold":"normal");pdf.setFontSize(size);pdf.setTextColor(white?255:17);};
+ const fit=(s:string,x:number,y:number,width:number,size=8,bold=false,align:"left"|"right"="left",white=false)=>{font(size,bold,white);const tw=pdf.getTextWidth(s);if(tw>width)pdf.setFontSize(size*width/tw);pdf.text(s,x,y,{align});};
+ const line=(x:number,y:number,x2:number,y2:number)=>{pdf.setDrawColor(17);pdf.setLineWidth(.16);pdf.line(x,y,x2,y2);};
+ const rect=(x:number,y:number,width:number,height:number,shade?:number)=>{pdf.setDrawColor(17);pdf.setLineWidth(.16);if(shade===undefined)pdf.rect(x,y,width,height,"S");else{pdf.setFillColor(shade,shade,shade);pdf.rect(x,y,width,height,"FD");}};
+ const entries=dailyReportRows(report.entries),totals=dailyReportTotals(report.entries);
+ const small=(size:number)=>size*.86,lead=(size:number)=>size*.415,PAD=1.7;
+ const plan=(size:number,streams:number[][],columns:(0|1)[][])=>{
+  const blocks:Block[]=[];let pages=1;
+  const measured=SECTIONS.map((_,s)=>entries.filter(e=>column[e.kind]===s).map((e,i):Row=>{
+   const wrap=(v:string,name:boolean):Text[]=>{font(name?size:small(size),name);return (pdf.splitTextToSize(v||"—",nameW-2.4) as string[]).map(v=>({v,name}));};
+   return {no:i+1,value:signed(e),texts:[...wrap(e.title,true),...describe(e,clock(e.at)).flatMap(v=>wrap(v,false))]};
+  }));
+  streams.forEach((sections,k)=>{
+   const cols=columns[k];let page=1,c=0,y=top;
+   const next=()=>{c++;if(c===cols.length){c=0;page++;pages=Math.max(pages,page);}y=top;};
+   const put=(b:any,height:number)=>{blocks.push({...b,page,col:cols[c],y,h:height});y+=height;};
+   for(const section of sections){
+    const rows=measured[section],full=(r:Row)=>r.texts.length*lead(size)+PAD;
+    if(y>top&&y+10+Math.min(rows.length?full(rows[0]):5,40)+5>bottom)next();
+    put({type:"head",section,continued:false},10);
+    if(!rows.length)put({type:"empty",section},5);
+    for(const row of rows){
+     let from=0;
+     // A row moves whole; only one longer than a column is split.
+     if(y+full(row)>bottom-5&&full(row)<=bottom-5-top-10){next();put({type:"head",section,continued:true},10);}
+     while(from<row.texts.length){
+      const room=Math.floor((bottom-5-y-PAD)/lead(size));
+      if(room<1){next();put({type:"head",section,continued:true},10);continue;}
+      const take=Math.min(room,row.texts.length-from);put({type:"row",section,row,from,take},take*lead(size)+PAD);from+=take;
+     }
     }
-    if(inv.subtotal!=null){if(room(6))bar(true);text("Ara toplam: "+money(cents(inv.subtotal))+"   ·   KDV: "+money(cents(inv.tax_total))+"   ·   Genel toplam: "+money(cents(r.amount)),R-2,y+4,7.2,{align:"right",bold:true});y+=6;}
-    pdf.setDrawColor(NAVY[0],NAVY[1],NAVY[2]);pdf.setLineWidth(.25);pdf.line(M,y,R,y);
+    put({type:"total",section},5);y+=2;
+   }
+  });
+  return {blocks,pages,size};
+ };
+ // Trade on the left and money on the right. A busy day runs on through both
+ // columns, and only a very long one needs a second page.
+ let layout:ReturnType<typeof plan>|undefined;
+ for(const size of [8.5,8,7.5]){const p=plan(size,[[0,1],[2,3]],[[0],[1]]);if(p.pages===1){layout=p;break;}}
+ if(!layout)for(const size of [8.5,8,7.5,7,6.5]){layout=plan(size,[[0,1,2,3]],[[0,1]]);if(layout.pages===1)break;}
+ const {blocks,pages,size}=layout!;
+ for(let page=1;page<=pages;page++){
+  if(page>1)pdf.addPage();
+  rect(m,7,usable,23);line(m+53,7,m+53,30);line(w-m-46,7,w-m-46,30);
+  if(logo&&logo.width>0&&logo.height>0){const s=Math.min(48/logo.width,18/logo.height),dw=logo.width*s,dh=logo.height*s;pdf.addImage(logo.data,"PNG",m+2.5+(48-dw)/2,9.5+(18-dh)/2,dw,dh,"daily-logo","FAST");}
+  else fit("ÇALIŞKAN B2B",m+2,20,49,15,true);
+  [report.company.name||report.storeName,report.company.address,report.company.phone,report.company.email,group?"b2b.ecalisgan.com":""].filter(Boolean).forEach((v,i)=>fit(v,m+55,11.5+i*3.7,usable-103,7,i===0));
+  fit("GÜNLÜK İŞLEM RAPORU",w-m-44,13,42,10,true);fit("Tarih: "+date+" "+weekday,w-m-44,20,42,8);fit("Sayfa: "+page+" / "+pages,w-m-44,26,42,8);
+  fit("Mağaza: "+report.storeName,m,35,usable-40,8);fit(entries.length+" işlem",w-m,35,38,8,false,"right");
+  for(const b of blocks.filter(b=>b.page===page)){
+   const x=m+b.col*(colW+gap),y=b.y,count=entries.filter(e=>column[e.kind]===b.section).length;
+   if(b.type==="head"){
+    rect(x,y,colW,5,17);fit(SECTIONS[b.section][0]+(b.continued?" (DEVAM)":""),x+1.5,y+3.45,colW-25,8,true,"left",true);fit(count+" işlem",x+colW-1.5,y+3.45,22,8,true,"right",true);
+    rect(x,y+5,colW,5,235);line(x+noW,y+5,x+noW,y+10);line(x+noW+nameW,y+5,x+noW+nameW,y+10);
+    fit("No",x+1,y+8.4,noW-1,7,true);fit("Cari adı / detay",x+noW+1,y+8.4,nameW-2,7,true);fit("Tutar (TL)",x+colW-1,y+8.4,amountW-2,7,true,"right");
+   }else if(b.type==="total"){
+    rect(x,y,colW,5,235);fit("TOPLAM · "+count+" İŞLEM",x+1,y+3.5,colW-amountW-10,7.5,true);fit(money(totals[b.section])+" TL",x+colW-1,y+3.5,amountW+6,8,true,"right");
    }else{
-    const p=r.payment,detail=p?[methods[p.method]||p.method,p.bank,p.document_no&&"Belge: "+p.document_no,p.note].filter(Boolean).join(" · "):words(r.detail);
-    const a=wrap(r.title,62,7.8,true),b=wrap(detail,74,7.4),h=Math.max(a.length,b.length)*3.5+2.6;
-    if(room(h)){bar(true);heads();}
-    text(time(r.at),M+2,y+4,7.6);a.forEach((v,i)=>text(v,M+17,y+4+i*3.5,7.8,{bold:true}));b.forEach((v,i)=>text(v,M+82,y+4+i*3.5,7.4));
-    text(r.amount==null?"—":money(cents(r.amount)),R-2,y+4,8,{bold:true,align:"right",max:32});y+=h;rule(y);
+    rect(x,y,colW,b.h,b.type==="row"&&b.row.no%2===0?248:255);line(x+noW,y,x+noW,y+b.h);line(x+noW+nameW,y,x+noW+nameW,y+b.h);
+    if(b.type==="empty"){fit("Kayıt yok",x+noW+1,y+3.5,nameW-2,8);continue;}
+    const base=y+PAD/2+size*.3;
+    b.row.texts.slice(b.from,b.from+b.take).forEach((t,i)=>{font(t.name?size:small(size),t.name);pdf.text(t.v,x+noW+1,base+i*lead(size));});
+    if(!b.from){fit(String(b.row.no),x+noW-1,base,noW-2,size,false,"right");fit(money(b.row.value),x+colW-1,base,amountW-2,size,true,"right");}
    }
   }
-  y+=5;
  }
- const pages=pdf.getNumberOfPages();
- for(let i=1;i<=pages;i++){pdf.setPage(i);fill(M,286,W,.5,YELLOW);text("Çalışkan Dükkan · Dahili günlük rapor · b2b.ecalisgan.com",M,291,6.6,{color:GREY});text("Sayfa "+i+" / "+pages,R,291,6.6,{color:GREY,align:"right"});}
+ // The foot of the last page carries the day's totals.
+ const sy=h-24,sw=usable/4;
+ SECTIONS.forEach(([,label],i)=>{const x=m+i*sw;rect(x,sy,sw,14,i>1?232:255);fit(label,x+2,sy+4.4,sw-4,8,true);fit(money(totals[i])+" TL",x+sw-2,sy+11,sw-4,11,true,"right");});
+ for(let page=1;page<=pages;page++){pdf.setPage(page);fit("Dahili ön muhasebe raporu · Hazırlanma saati "+clock(report.generatedAt)+" · İadeler eksi olarak gösterilir.",m,h-5,usable,6.7);}
  return pdf;
 }
