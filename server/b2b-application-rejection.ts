@@ -43,6 +43,9 @@ export function rejectionEmail(input:{firstName?:string|null;companyName?:string
   return {subject:"Çalışkan B2B - Firma başvuru sonucu ve yeniden başvuru",text,html};
 }
 
+export function isValidRejectionRecipient(email:string):boolean{
+  return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email);
+}
 /** Tax review is open for waiting applicants and for rejected ones being verified again. */
 export function canReviewB2BApplication(status:unknown,isActive:unknown):boolean{
   return (status==="pending"||status==="rejected")&&Number(isActive)===0;

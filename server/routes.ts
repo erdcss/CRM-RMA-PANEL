@@ -52,7 +52,7 @@ import { registerOfficialDraftRoutes } from "./edm-official-drafts";
 import { registerB2BShortageRoutes } from "./b2b-shortages";
 import { registerB2BLedgerRoutes } from "./b2b-ledger";
 import { registerB2BAdminCustomerCenter } from "./b2b-admin-customer-center";
-import {B2B_REAPPLICATION_URL,canApproveB2BApplication,ensureB2BRejectionTable,normalizeB2BRejectionReason,rejectionEmail} from "./b2b-application-rejection";
+import {B2B_REAPPLICATION_URL,canApproveB2BApplication,ensureB2BRejectionTable,isValidRejectionRecipient,normalizeB2BRejectionReason,rejectionEmail} from "./b2b-application-rejection";
 import {passwordSetupProof,validPasswordSetupProof,normalizedB2BCustomerEmail} from "./b2b-customer-credentials";
 import { registerB2BCustomerInsights } from "./b2b-customer-insights";
 import { registerB2BLedgerImportRoutes } from "./b2b-ledger-import";
@@ -3244,7 +3244,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     let emailError:string|null=null;
     let pushRecorded=false;
     try{
-      if(!/^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$/.test(entry.email))
+      if(!isValidRejectionRecipient(entry.email))
         throw Error("Alıcı e-posta adresi geçerli değil");
       await dispatchB2BMail({
         to:entry.email,
