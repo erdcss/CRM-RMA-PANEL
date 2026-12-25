@@ -78,6 +78,18 @@ export function decryptStoredCardToken(value: string) {
   return decryptSecret(value);
 }
 
+/** Same at-rest sealing for other third-party integration passwords (e.g. PTT). */
+export function encryptIntegrationSecret(value: string) {
+  if (!value || value.length > 2048) throw new Error("Geçersiz entegrasyon şifresi");
+  return encryptSecret(value);
+}
+export function decryptIntegrationSecret(value: string) {
+  return decryptSecret(value);
+}
+export function integrationSecretsReady() {
+  return encryptionKey() !== null;
+}
+
 function encryptSecret(value: string) {
   const key = encryptionKey();
   if (!key) throw new Error("PAYMENT_SETTINGS_ENCRYPTION_KEY tanımlı değil");

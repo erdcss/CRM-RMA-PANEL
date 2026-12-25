@@ -3,7 +3,9 @@ import {ensureMarketingSchema} from "./b2b-whatsapp-marketing";
 import type {Express,RequestHandler,Request} from "express";
 import {storage} from "./storage";
 import {pool} from "./db";
-import {latestB2BRejection} from "./b2b-application-rejection";
+import {normalizeTaxNumber} from "../shared/tax-number";
+import {changeB2BTaxNumber} from "./b2b-tax-number-change";
+import {canReviewB2BApplication,latestB2BRejection} from "./b2b-application-rejection";
 
 const eligible=(u:any)=>u?.role==="b2b_customer" && u.companyName!=="Çalışkan B2B - Apple İnceleme" && u.companyName!=="Çalışkan B2B - Google Play İnceleme"
   && ["pending","approved","rejected"].includes(String(u.applicationStatus));
@@ -105,6 +107,21 @@ export function registerB2BAdminCustomerCenter(app:Express,requireAdmin:RequestH
       }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
     }catch(e){return fail(res,e);}
   });
+  app.patch("/api/admin/b2b-customer-center/:id/tax-number",requireAdmin,async(req,res)=>{
+    noStore(res);
+    const id=validId(req.params.id),actor=Number(sessionUserId(req)||0);
+    const taxNumber=normalizeTaxNumber(req.body?.taxNumber);
+    if(!id)return res.status(400).json({error:"Geçersiz firma numarası."});
+    if(!taxNumber)return res.status(400).json({error:"Vergi numarası geçersiz. 10 haneli VKN veya 11 haneli TCKN girin; rakamları kontrol edin."});
+    if(!actor||!pool)return res.status(503).json({error:"Yönetici oturumu veya veritabanı erişimi yok."});
+    try{
+      const c=await pool.connect();
+      try{
+        const result=await changeB2BTaxNumber(c,{id,actor,taxNumber});
+        return result.ok?res.json(result):res.status(result.status).json({error:result.error});
+      }finally{c.release();}
+    }catch(error){console.error("[b2b-tax-number]",error);return res.status(500).json({error:"Vergi numarası kaydedilemedi."});}
+  });
     app.get("/api/admin/b2b-customers",requireAdmin,async(_req,res)=>{
     noStore(res);
     try {
@@ -135,11 +152,11 @@ export function registerB2BAdminCustomerCenter(app:Express,requireAdmin:RequestH
       const c=await pool.connect();
       try{
         await c.query("BEGIN");
-        const old=(await c.query("SELECT id,role,company_name,phone,tax_number,tax_office,tax_verified,application_status FROM users WHERE id=$1 FOR UPDATE",[id])).rows[0];
+        const old=(await c.query("SELECT id,role,company_name,phone,tax_number,tax_office,tax_verified,application_status,is_active FROM users WHERE id=$1 FOR UPDATE",[id])).rows[0];
         if(!old||old.role!=="b2b_customer"||["Çalışkan B2B - Apple İnceleme","Çalışkan B2B - Google Play İnceleme"].includes(old.company_name)){
           await c.query("ROLLBACK");return res.status(404).json({error:"Firma bulunamadı."});
         }
-        if(old.application_status!=="pending"||String(old.tax_number||"")!==taxNumber){
+        if(!canReviewB2BApplication(old.application_status,old.is_active)||String(old.tax_number||"")!==taxNumber){
           await c.query("ROLLBACK");return res.status(409).json({error:"Başvuru veya vergi numarası değişti. Sayfayı yenileyin."});
         }
         await c.query("CREATE TABLE IF NOT EXISTS b2b_tax_verification_audit (id BIGSERIAL PRIMARY KEY,customer_id INTEGER NOT NULL,admin_id INTEGER NOT NULL,old_tax_office TEXT,new_tax_office TEXT,old_verified BOOLEAN NOT NULL,new_verified BOOLEAN NOT NULL,note TEXT,created_at TIMESTAMPTZ DEFAULT NOW())");

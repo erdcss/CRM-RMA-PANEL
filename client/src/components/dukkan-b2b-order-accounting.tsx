@@ -4,6 +4,7 @@ import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {Button} from "@/components/ui/button";
 import {Link} from "wouter";
 import {DukkanShippingType,DukkanShippingLabelDialog} from "@/components/dukkan-shipping";
+import {OrderPttLabel} from "@/components/order-ptt-label";
 import {DukkanInvoicePicker} from "@/components/dukkan-invoice-picker";
 import {DukkanInvoiceStockWarning} from "@/components/dukkan-invoice-stock-warning";
 import {invoiceStockWarnings} from "@/lib/dukkan-invoice-stock-warnings";
@@ -23,7 +24,7 @@ export function DukkanB2BInvoicePanel({storeId,orderId}:{storeId:string;orderId:
   return <section className={box}><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-bold text-[#18385b]">Dükkan Satış Faturası</h3><p className="text-xs text-slate-500">Sipariş kalemlerini Yeni Satış Faturası ekranında açın.</p></div><Button asChild><Link href={href}>Faturasını oluştur</Link></Button></div></section>;
 }
 export function DukkanB2BInvoiceCreate({storeId,orderId,onCreated}:{storeId:string;orderId:string;onCreated:(id:string)=>void}){
-  const [printId,setPrintId]=useState("");
+  const [printId,setPrintId]=useState(""),[pttId,setPttId]=useState("");
   const base="/api/dukkan/stores/"+encodeURIComponent(storeId);
   const key=["dukkan-b2b-invoice",storeId,orderId];
   const path="/api/dukkan/stores/"+encodeURIComponent(storeId)+"/b2b-orders/"+encodeURIComponent(orderId)+"/invoice";
@@ -33,11 +34,12 @@ export function DukkanB2BInvoiceCreate({storeId,orderId,onCreated}:{storeId:stri
     {q.isLoading&&<p className="text-sm">Sipariş kontrol ediliyor…</p>}
     {q.isError&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{(q.error as Error).message}</p>}
     {q.data?.existing?.status==="voided"?<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Bu siparişin faturası iptal edilmiş. Tahsilat ve stok kontrolü için muhasebeye başvurun.</p>:q.data?.existing&&<div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Fatura daha önce oluşturuldu: <Link className="font-bold underline" href={"/dukkan/faturalar/"+encodeURIComponent(q.data.existing.id)+"?storeId="+encodeURIComponent(storeId)+"&mode=view&from=sales"}>{q.data.existing.invoice_no}</Link></div>}
-    {q.data&&!q.data.existing&&<InvoiceForm key={storeId+":"+orderId} preview={q.data} path={path} base={base} onSaved={(id,print)=>{if(print)setPrintId(id);else{void q.refetch();onCreated(id);}}}/>}
+    {q.data&&!q.data.existing&&!pttId&&<InvoiceForm key={storeId+":"+orderId} preview={q.data} path={path} base={base} onSaved={(id,print,ptt)=>{if(print&&ptt)setPttId(id);else if(print)setPrintId(id);else{void q.refetch();onCreated(id);}}}/>}
+    {pttId&&<><p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Fatura kaydedildi.</p><OrderPttLabel storeId={storeId} orderId={orderId} printNow/><div className="flex justify-end"><Button variant="outline" onClick={()=>onCreated(pttId)}>Faturaya git</Button></div></>}
     {printId&&<DukkanShippingLabelDialog base={base} invoiceId={printId} onClose={()=>{const id=printId;setPrintId("");onCreated(id);}}/>}
   </section>;
 }
-function InvoiceForm({preview,path,base,onSaved}:{preview:Preview;path:string;base:string;onSaved:(id:string,print:boolean)=>void}){
+function InvoiceForm({preview,path,base,onSaved}:{preview:Preview;path:string;base:string;onSaved:(id:string,print:boolean,ptt:boolean)=>void}){
   const [party,setParty]=useState(preview.suggestedPartyId);
   const [date,setDate]=useState(()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Istanbul",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()));
   const [shippingType,setShippingType]=useState(preview.shippingType||"");
@@ -52,7 +54,9 @@ function InvoiceForm({preview,path,base,onSaved}:{preview:Preview;path:string;ba
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const warnings=stock==="deduct"?invoiceStockWarnings(preview.lines.map(l=>({productId:l.productId,quantity:String(l.quantity)})),preview.lines.map(l=>({id:l.productId,name:l.name,stock:l.stock}))):new Map();
-  const save=async(print=false)=>{if(busy||savedId)return;if(shippingType&&(!Number.isInteger(Number(packageCount))||Number(packageCount)<1||Number(packageCount)>999999)){setError("Toplam koli miktarını girin.");return;}setBusy(true);setError("");try{const saved=await api(path,{partyId:Number(party),taxRates:rates.map(Number),stockMode:stock,confirmed,date,shippingType,shippingCarrierName:shippingCarrierName||null,...shippingCostFormPayload("sale",shippingType,shippingCostPayer,shippingCostAmount,true),packageCount:shippingType&&packageCount?Number(packageCount):null});setSavedId(String(saved.id));onSaved(String(saved.id),print);}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
+  // PTT cargo gets the PTT label with its own barcode; other carriers keep the invoice label.
+  const ptt=preview.shippingType==="Kargo"&&shippingType.trim().toLocaleLowerCase("tr-TR")==="kargo"&&/ptt/i.test(shippingCarrierName);
+  const save=async(print=false)=>{if(busy||savedId)return;if(shippingType&&(!Number.isInteger(Number(packageCount))||Number(packageCount)<1||Number(packageCount)>999999)){setError("Toplam koli miktarını girin.");return;}setBusy(true);setError("");try{const saved=await api(path,{partyId:Number(party),taxRates:rates.map(Number),stockMode:stock,confirmed,date,shippingType,shippingCarrierName:shippingCarrierName||null,...shippingCostFormPayload("sale",shippingType,shippingCostPayer,shippingCostAmount,true),packageCount:shippingType&&packageCount?Number(packageCount):null});setSavedId(String(saved.id));onSaved(String(saved.id),print,ptt);}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
   return <div className="space-y-3">
     <div className="rounded-lg bg-[#f0f5fb] p-3 text-sm"><strong>{preview.customer}</strong> · {preview.taxNumber||"VKN belirtilmemiş"}<div className="mt-1 text-xs text-slate-500">Sipariş: {preview.orderNumber}</div><div className="mt-1 font-bold">Tahsil edilen toplam: {currency(preview.total)}</div></div>
     <label className="block text-xs font-bold">Fatura Tarihi<input type="date" className={field+" mt-1"} value={date} onChange={e=>setDate(e.target.value)} disabled={busy||Boolean(savedId)}/></label>
@@ -65,7 +69,7 @@ function InvoiceForm({preview,path,base,onSaved}:{preview:Preview;path:string;ba
     <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/><span>Ürünleri, cariyi, KDV oranlarını ve stok durumunu kontrol ettim. Bu siparişin faturası ve tahsilatı Dükkan'a önceden kaydedilmedi.</span></label>
     <p className="text-xs text-slate-500">Bu işlem dahili satış faturası ve doğrulanmış tahsilat kaydı oluşturur; GİB e-Fatura/e-Arşiv göndermez.</p>
     {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}
-    <div className="flex flex-wrap justify-end gap-2">{shippingType&&<Button variant="outline" disabled={busy||!!savedId||!date||!party||rates.some(v=>v==="")||!confirmed} onClick={()=>void save(true)}>Kaydet ve Barkod Etiketi Yazdır</Button>}<Button disabled={busy||!!savedId||!date||!party||rates.some(v=>v==="")||!confirmed} onClick={()=>void save()}>{busy?"Fatura oluşturuluyor…":"Kaydet ve İşle"}</Button></div>
+    <div className="flex flex-wrap justify-end gap-2">{shippingType&&<Button variant="outline" disabled={busy||!!savedId||!date||!party||rates.some(v=>v==="")||!confirmed} onClick={()=>void save(true)}>{ptt?"Kaydet ve PTT Etiketi Yazdır":"Kaydet ve Barkod Etiketi Yazdır"}</Button>}<Button disabled={busy||!!savedId||!date||!party||rates.some(v=>v==="")||!confirmed} onClick={()=>void save()}>{busy?"Fatura oluşturuluyor…":"Kaydet ve İşle"}</Button></div>
   </div>;
 }
 type ReturnRow={id:string;order_id:string;order_number:string;customer:string;reason:string;status:string;invoice_id?:string;received_id?:string;created_at:string};

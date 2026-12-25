@@ -43,6 +43,18 @@ export function rejectionEmail(input:{firstName?:string|null;companyName?:string
   return {subject:"Çalışkan B2B - Firma başvuru sonucu ve yeniden başvuru",text,html};
 }
 
+export function isValidRejectionRecipient(email:string):boolean{
+  return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email);
+}
+/** Tax review is open for waiting applicants and for rejected ones being verified again. */
+export function canReviewB2BApplication(status:unknown,isActive:unknown):boolean{
+  return (status==="pending"||status==="rejected")&&Number(isActive)===0;
+}
+/** A rejected applicant can only be approved after its tax details were verified again. */
+export function canApproveB2BApplication(status:unknown,isActive:unknown,taxVerified:unknown):boolean{
+  return canReviewB2BApplication(status,isActive)&&(status==="pending"||Number(taxVerified)===1);
+}
+
 /** Append-only history: reapplications keep the prior rejection and delivery status. */
 let tableReady:Promise<void>|null=null;
 export async function ensureB2BRejectionTable():Promise<void>{
