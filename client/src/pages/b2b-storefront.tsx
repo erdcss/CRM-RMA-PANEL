@@ -12,7 +12,7 @@ import { searchB2BProducts } from "@/lib/b2b-product-search";
 import { loadApprovedSupplierProducts, type UnifiedB2BProduct } from "@/lib/b2b-marketplace-products";
 import { loadB2BHomepageCategories, b2bCategoryImage, b2bCategoryHref, b2bSubcategoryHref, type HomeBanner, type B2BHomepageCategories } from "@/lib/b2b-categories";
 import { B2BCategoryTiles } from "@/components/b2b-category-tiles";
-import { availableProductsFirst, splitHomepageProducts, nextHomepageArrivalExpiry } from "@/lib/b2b-homepage-products";
+import { homepageCategorySections, availableProductsFirst, splitHomepageProducts, nextHomepageArrivalExpiry } from "@/lib/b2b-homepage-products";
 import {B2BRoundCampaignButton} from "@/components/b2b-round-campaign-button";
 import { B2BTimedOffer } from "@/components/b2b-timed-offer";
 
@@ -137,6 +137,7 @@ export default function B2BStorefront() {
   );
   // New arrivals are showcased separately but still belong to the full catalog.
   const catalogProducts = useMemo(() => availableProductsFirst(filtered), [filtered]);
+  const categorySections = useMemo(() => homepageCategorySections(products), [products]);
 
   return (
     <div className="min-h-screen w-full min-w-0 max-w-full bg-[#f6f7f9] text-slate-950">
@@ -297,6 +298,19 @@ export default function B2BStorefront() {
             <B2BProductRail products={catalogProducts} loggedIn={loggedIn} title="Toptan Ürünler" autoScroll />
           </div>
         )}
+
+        {!isLoading && categorySections.map(section => (
+          <section key={section.key} className="mt-9 min-w-0" aria-label={section.name + " kategorisi"}>
+            <div className="mb-4 flex min-w-0 items-end justify-between gap-4">
+              <div className="min-w-0">
+                <h2 className="break-words text-xl font-bold">{section.name}</h2>
+                <p className="mt-1 text-sm text-slate-500">{section.products.length} ürün</p>
+              </div>
+              <Link href={b2bCategoryHref(section.name)} aria-label={section.name + " kategorisindeki tüm ürünler"} className="shrink-0 text-sm font-bold text-amber-800 hover:underline">Tümünü gör →</Link>
+            </div>
+            <B2BProductRail products={section.products} loggedIn={loggedIn} title={section.name + " ürünleri"} autoScroll />
+          </section>
+        ))}
         </>}
       </main>
       {!isSearching && <B2BRoundCampaignButton config={homepage.roundBottomBanner}/>}

@@ -1,5 +1,6 @@
 import type { UnifiedB2BProduct } from "./b2b-marketplace-products";
 import { isNewArrival, newArrivalExpiry } from "./b2b-new-arrivals";
+import { groupedCategoryKey } from "@shared/category-grouping";
 
 export type HomepageProductSections = {
   newArrivals: UnifiedB2BProduct[];
@@ -43,4 +44,45 @@ export function nextHomepageArrivalExpiry(
     if (expiry !== null && (closest === null || expiry < closest)) closest = expiry;
   }
   return closest;
+}
+
+export const MIN_CATEGORY_SECTION_PRODUCTS = 6;
+// Placeholder written by the spreadsheet importer, not a category for customers.
+const HIDDEN_CATEGORY_KEYS = new Set(["", groupedCategoryKey("Excel Aktarım")]);
+
+export type HomepageCategorySection = {
+  key: string;
+  name: string;
+  products: UnifiedB2BProduct[];
+};
+
+const isAvailable = (product: UnifiedB2BProduct) =>
+  product.allow_backorder === true || Number(product.stock) > 0;
+
+/**
+ * Homepage sections built from each product's own category. Spelling variants
+ * ("TERMOS" / "Termos") share one section, so no product is repeated.
+ * Categories with the most orderable products come first.
+ */
+export function homepageCategorySections(
+  products: readonly UnifiedB2BProduct[],
+  minimum: number = MIN_CATEGORY_SECTION_PRODUCTS,
+): HomepageCategorySection[] {
+  const groups = new Map<string, UnifiedB2BProduct[]>();
+  for (const product of products) {
+    const key = groupedCategoryKey(product.category);
+    if (HIDDEN_CATEGORY_KEYS.has(key)) continue;
+    const group = groups.get(key);
+    if (group) group.push(product);
+    else groups.set(key, [product]);
+  }
+  return Array.from(groups, ([key, items]) => ({
+    key,
+    name: key.split(" ").map(word => word.charAt(0).toLocaleUpperCase("tr-TR") + word.slice(1)).join(" "),
+    products: availableProductsFirst(items),
+    available: items.filter(isAvailable).length,
+  }))
+    .filter(section => section.products.length >= minimum)
+    .sort((a, b) => b.available - a.available || b.products.length - a.products.length || a.name.localeCompare(b.name, "tr-TR"))
+    .map(({ key, name, products: items }) => ({ key, name, products: items }));
 }

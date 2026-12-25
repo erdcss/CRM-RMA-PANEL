@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { availableProductsFirst, splitHomepageProducts, nextHomepageArrivalExpiry } from "./b2b-homepage-products";
+import { homepageCategorySections, availableProductsFirst, splitHomepageProducts, nextHomepageArrivalExpiry } from "./b2b-homepage-products";
 import type { UnifiedB2BProduct } from "./b2b-marketplace-products";
 
 const at = Date.parse("2026-11-18T12:00:00.000Z");
@@ -66,4 +66,27 @@ test("full two-column catalog keeps new arrivals and older products together onc
   assert.equal(new Set(fullCatalog.map(p => p.id)).size, input.length);
   const featuredNew = splitHomepageProducts(input, at).newArrivals;
   assert.ok(featuredNew.every(p => fullCatalog.some(item => item.id === p.id)));
+});
+
+test("category sections merge spellings, need six products and never repeat one", () => {
+  const items = (prefix: string, categories: Array<string | null>, stock = 5): UnifiedB2BProduct[] =>
+    categories.map((category, index) => ({ id: prefix + index, category, stock }));
+  const sections = homepageCategorySections([
+    ...items("umbrella", ["ŞEMSİYE", "şemsiye", "ŞEMSİYE", "ŞEMSİYE", "ŞEMSİYE", "ŞEMSİYE", "Şemsiye"], 0),
+    ...items("heater", Array(5).fill("ISITICI")),
+    ...items("thermos", ["TERMOS", "Termos", " termos ", "TERMOS", "TERMOS", "TERMOS"]),
+    ...items("tea", ["ÇAY MAKİNESİ", "Çay Makineleri", "Çay makinesi", "Elektrikli Çay Makinesi", "ÇAY MAKİNESİ", "Çay Makinesi", "Çay Makineleri"]),
+    ...items("import", Array(8).fill("Excel Aktarım")),
+    ...items("none", Array(8).fill(null)),
+  ]);
+  assert.deepEqual(sections.map(section => [section.name, section.products.length]), [
+    ["Çay Makineleri", 7], ["Termos", 6], ["Şemsiye", 7],
+  ]);
+  const ids = sections.flatMap(section => section.products.map(item => item.id));
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test("orderable products lead inside a category section", () => {
+  const [section] = homepageCategorySections([0, 3, 0, 4, 5, 6].map((stock, id) => ({ id, category: "Kurutmalık", stock })));
+  assert.deepEqual(section.products.map(item => item.id), [1, 3, 4, 5, 0, 2]);
 });
