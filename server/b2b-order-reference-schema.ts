@@ -79,6 +79,11 @@ export const B2B_INVOICE_AUTO_SCHEMA_SQL=`
       file_name TEXT NOT NULL,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+`;
+
+// Kept apart from the schema above: each statement runs on its own, so it never
+// holds a lock on b2b_invoices while waiting for the mail queue.
+export const B2B_INVOICE_MAIL_SCHEMA_SQL=`
     CREATE TABLE IF NOT EXISTS b2b_invoice_mails (
       id BIGSERIAL PRIMARY KEY,
       invoice_id BIGINT NOT NULL,
@@ -100,4 +105,4 @@ export const B2B_INVOICE_AUTO_SCHEMA_SQL=`
       id INTEGER PRIMARY KEY CHECK(id=1),
       baseline_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-`;
+`.split(";").map(sql=>sql.trim()).filter(Boolean);

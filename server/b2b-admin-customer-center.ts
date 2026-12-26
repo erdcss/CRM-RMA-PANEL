@@ -3,6 +3,7 @@ import {ensureMarketingSchema} from "./b2b-whatsapp-marketing";
 import type {Express,RequestHandler,Request} from "express";
 import {storage} from "./storage";
 import {pool} from "./db";
+import {ensureInvoiceMailTables} from "./b2b-invoice-mail";
 import {normalizeTaxNumber} from "../shared/tax-number";
 import {changeB2BTaxNumber} from "./b2b-tax-number-change";
 import {canReviewB2BApplication,latestB2BRejection} from "./b2b-application-rejection";
@@ -247,6 +248,7 @@ export function registerB2BAdminCustomerCenter(app:Express,requireAdmin:RequestH
          AND COALESCE(o.status,'') <> 'payment_failed'
          AND COALESCE(o.payment_status,'') NOT IN ('FAILURE','initialize_failed')
          AND COALESCE(o.payment_status,'') NOT LIKE '3ds_failed%'`;
+      await ensureInvoiceMailTables(pool as any);
       const [s,orders,returns,invoices,support,addresses,misc,reg]=await Promise.all([
         pool.query(`SELECT COUNT(*)::int AS count,
           COALESCE(SUM(o.total_amount),0)::text AS order_total,

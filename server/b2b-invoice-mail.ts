@@ -1,7 +1,7 @@
 // E-mails each official or uploaded invoice PDF to its B2B customer once.
 // Rows are queued from b2b_invoices, so every way of adding an invoice (admin
 // upload, EDM official document) is covered and a restart loses nothing.
-import { B2B_INVOICE_AUTO_SCHEMA_SQL, INVOICE_DOCUMENT_SCHEMA_SQL } from "./b2b-order-reference-schema";
+import { B2B_INVOICE_AUTO_SCHEMA_SQL, B2B_INVOICE_MAIL_SCHEMA_SQL, INVOICE_DOCUMENT_SCHEMA_SQL } from "./b2b-order-reference-schema";
 
 type Row = Record<string, any>;
 export type InvoiceMailDb = { query: (sql: string, params?: unknown[]) => Promise<{ rows: Row[]; rowCount?: number | null }> };
@@ -15,9 +15,22 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, v => ({ "&": "&amp;", "<
 const emailOK = (s: string) => s.length <= 254 && /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(s);
 const oneLine = (v: unknown, max = 120) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
+const tables = new WeakMap<object, Promise<void>>();
+/** Create the mail queue once per process. */
+export function ensureInvoiceMailTables(db: InvoiceMailDb) {
+  let ready = tables.get(db);
+  if (!ready) {
+    ready = (async () => { for (const sql of B2B_INVOICE_MAIL_SCHEMA_SQL) await db.query(sql); })()
+      .catch(error => { tables.delete(db); throw error; });
+    tables.set(db, ready);
+  }
+  return ready;
+}
+
 export async function ensureInvoiceMailSchema(db: InvoiceMailDb) {
   await db.query(INVOICE_DOCUMENT_SCHEMA_SQL);
   for (const sql of B2B_INVOICE_AUTO_SCHEMA_SQL.split(";").map(s => s.trim()).filter(Boolean)) await db.query(sql);
+  await ensureInvoiceMailTables(db);
   // Invoices already in customer accounts before the first run are not mailed.
   await db.query("INSERT INTO b2b_invoice_mail_state(id) VALUES(1) ON CONFLICT(id) DO NOTHING");
 }
