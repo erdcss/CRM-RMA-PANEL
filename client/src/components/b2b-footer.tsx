@@ -130,13 +130,14 @@ export function B2BFooter() {
     <div className="-mb-[var(--b2b-nav-space,0px)] bg-[#0b0b0b] pb-[var(--b2b-nav-space,0px)] text-white">
       <div className="mx-auto w-full max-w-6xl px-4 py-6">
         <B2BSocialAndStores bannerImage={bannerImage} bannerUrl={bannerUrl}/>
-        <div className="mt-6 flex flex-col items-center gap-3 border-t border-white/10 pt-5 text-xs text-white/60 md:flex-row-reverse md:justify-between">
-          <nav aria-label="Yasal bağlantılar" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
+        {/* Left aligned until 1360px: the floating campaign button covers the right corner. */}
+        <div className="mt-6 flex flex-col items-start gap-x-8 gap-y-2 border-t border-white/10 pr-24 pt-5 text-xs text-white/60 md:flex-row md:flex-wrap md:items-center min-[1360px]:justify-between min-[1360px]:pr-0">
+          <nav aria-label="Yasal bağlantılar" className="flex flex-wrap items-center gap-x-5 gap-y-1">
             <Link href="/mesafeli-satis-sozlesmesi" className="py-1.5 transition-colors hover:text-[#ffcc00]">Mesafeli Satış Sözleşmesi</Link>
             <Link href="/teslimat-iade" className="py-1.5 transition-colors hover:text-[#ffcc00]">Teslimat ve İade</Link>
             <button type="button" className="py-1.5 transition-colors hover:text-[#ffcc00]" onClick={()=>window.dispatchEvent(new Event("caliskan-meta-open-consent"))}>Çerez izni</button>
           </nav>
-          <p className="text-center">© {new Date().getFullYear()} Çalışkan B2B · Tüm hakları saklıdır.</p>
+          <p>© {new Date().getFullYear()} Çalışkan B2B · Tüm hakları saklıdır.</p>
         </div>
       </div>
     </div>
