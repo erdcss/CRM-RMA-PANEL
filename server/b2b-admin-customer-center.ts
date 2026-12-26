@@ -262,8 +262,11 @@ export function registerB2BAdminCustomerCenter(app:Express,requireAdmin:RequestH
           WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`,[id]),
         pool.query(`SELECT i.id::text,i.invoice_number,i.order_number,i.total_amount::text,i.created_at,
           COALESCE(i.source,'manual') AS source,
-          COALESCE(i.download_url LIKE '/api/b2b/invoices/%/file',FALSE) AS has_file
-          FROM b2b_invoices i WHERE i.user_id=$1 ORDER BY i.created_at DESC,i.id DESC LIMIT 100`,[id]),
+          COALESCE(i.download_url LIKE '/api/b2b/invoices/%/file',FALSE) AS has_file,
+          mail.state AS mail_state,mail.sent_at AS mail_sent_at
+          FROM b2b_invoices i LEFT JOIN LATERAL (SELECT m.state,m.sent_at FROM b2b_invoice_mails m
+            WHERE m.invoice_id=i.id AND m.user_id=i.user_id ORDER BY m.id DESC LIMIT 1) mail ON TRUE
+          WHERE i.user_id=$1 ORDER BY i.created_at DESC,i.id DESC LIMIT 100`,[id]),
         pool.query(`SELECT id::text,subject,status,created_at FROM b2b_support_tickets
           WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`,[id]),
         pool.query(`SELECT id::text,title,recipient,phone,city,district,address_line,postal_code,

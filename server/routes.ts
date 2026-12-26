@@ -47,6 +47,7 @@ import { createMobileSignupEnrollment, claimMobileSignupEnrollment } from "./b2b
 import { registerB2BBankPaymentApproval } from "./b2b-bank-payment-approval";
 import { registerB2BInvoiceDocumentRoutes, B2B_INVOICE_AUTO_SCHEMA_SQL } from "./b2b-invoice-documents";
 import { startB2BInvoiceSync } from "./b2b-invoice-sync";
+import { startB2BInvoiceMails } from "./b2b-invoice-mail";
 import { registerEdmRoutes } from "./edm";
 import { registerOfficialDraftRoutes } from "./edm-official-drafts";
 import { registerB2BShortageRoutes } from "./b2b-shortages";
@@ -3859,6 +3860,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   registerB2BInvoiceDocumentRoutes(app, requireAdmin, requireB2B);
   startB2BInvoiceSync();
+  startB2BInvoiceMails({ provider: b2bMailProvider, send: dispatchB2BMail });
   registerEdmRoutes(app, requireAdmin);
   registerOfficialDraftRoutes(app, requireAdmin, pool);
   void ensureB2BNotificationTables().catch(error => console.error("B2B notifications init failed:", error));

@@ -79,4 +79,25 @@ export const B2B_INVOICE_AUTO_SCHEMA_SQL=`
       file_name TEXT NOT NULL,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE TABLE IF NOT EXISTS b2b_invoice_mails (
+      id BIGSERIAL PRIMARY KEY,
+      invoice_id BIGINT NOT NULL,
+      user_id INTEGER NOT NULL,
+      invoice_number TEXT NOT NULL,
+      sha256 TEXT NOT NULL,
+      recipient TEXT,
+      state TEXT NOT NULL DEFAULT 'pending',
+      attempts INTEGER NOT NULL DEFAULT 0,
+      error TEXT,
+      retry_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      lease_until TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      sent_at TIMESTAMPTZ,
+      UNIQUE(user_id,invoice_number,sha256)
+    );
+    CREATE INDEX IF NOT EXISTS b2b_invoice_mails_invoice_idx ON b2b_invoice_mails(invoice_id,id DESC);
+    CREATE TABLE IF NOT EXISTS b2b_invoice_mail_state (
+      id INTEGER PRIMARY KEY CHECK(id=1),
+      baseline_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
 `;
