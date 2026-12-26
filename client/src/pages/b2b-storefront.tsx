@@ -30,7 +30,7 @@ async function loadTimedCampaigns(): Promise<TimedCampaign[]> {
   return Array.isArray(result) ? result as TimedCampaign[] : [];
 }
 
-type VerifiedStore = {id:number;slug:string;company_name:string;followers:number;description?:string;content?:{logoUrl?:string;bannerUrl?:string;tagline?:string}};
+type VerifiedStore = {id:number;slug:string;company_name:string;followers:number;product_count?:number;description?:string;content?:{logoUrl?:string;bannerUrl?:string;tagline?:string}};
 
 async function loadSession(): Promise<SessionUser | null> {
   const response = await fetch("/api/auth/me", { credentials: "include" });
@@ -52,6 +52,9 @@ async function loadVerifiedStores(): Promise<VerifiedStore[]> {
   const result: VerifiedStore[] = await response.json();
   return Array.isArray(result) ? result : [];
 }
+
+/** A supplier store is featured on the homepage once it has this many live products. */
+const MIN_FEATURED_STORE_PRODUCTS = 5;
 
 export default function B2BStorefront() {
   // "query" is the search shown on the page; typing happens in the search window.
@@ -91,6 +94,7 @@ export default function B2BStorefront() {
     queryFn: loadVerifiedStores,
     staleTime: 30_000,
   });
+  const featuredStores = verifiedStores.filter(shop => Number(shop.product_count) >= MIN_FEATURED_STORE_PRODUCTS);
   const products = useMemo(() => [...supplierProducts, ...ownProducts], [supplierProducts, ownProducts]);
   const { data: timedCampaigns = [] } = useQuery({
     queryKey:["/api/public/timed-campaigns"],
@@ -248,14 +252,14 @@ export default function B2BStorefront() {
           )}
         </section>
 
-        {verifiedStores.length > 0 ? (
+        {featuredStores.length > 0 ? (
           <section className="mb-9" aria-label="Onaylı tedarikçi mağazaları">
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
               <div><h2 className="text-xl font-bold">Onaylı Tedarikçi Mağazaları</h2><p className="mt-1 text-sm text-slate-500">Tüm mağazaları Çalışkan B2B üzerinden görüntüleyin.</p></div>
               <Link href="/magazalar" className="text-sm font-bold text-amber-800 hover:underline">Tüm mağazalar →</Link>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-              {verifiedStores.slice(0, 4).map(shop => (
+              {featuredStores.slice(0, 4).map(shop => (
                 <Link key={shop.id} href={"/magaza/" + encodeURIComponent(shop.slug)} className="group min-w-0 overflow-hidden rounded-2xl border bg-white transition hover:border-amber-300 hover:shadow-md">
                   <div className="relative aspect-[3/1] bg-[#FFCD00]">
                     {shop.content?.bannerUrl ? <img src={shop.content.bannerUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover"/> : null}

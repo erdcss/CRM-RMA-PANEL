@@ -322,7 +322,9 @@ export function registerMarketplaceRoutes(
   app.get("/api/marketplace/stores", handle(async(req,res)=>{
     const db=await ready();
     const q=await db.query(`SELECT s.id,s.slug,s.company_name,s.description,COALESCE(v.content,'{}'::jsonb) AS content,
-      (SELECT COUNT(*)::int FROM mp_follows f WHERE f.supplier_id=s.id) AS followers
+      (SELECT COUNT(*)::int FROM mp_follows f WHERE f.supplier_id=s.id) AS followers,
+      (SELECT COUNT(*)::int FROM mp_products p WHERE p.supplier_id=s.id AND p.is_enabled=TRUE
+        AND EXISTS(SELECT 1 FROM mp_product_versions pv WHERE pv.product_id=p.id AND pv.is_live=TRUE AND pv.status='approved')) AS product_count
       FROM mp_suppliers s LEFT JOIN mp_store_versions v ON v.supplier_id=s.id AND v.is_live=TRUE
       WHERE s.status='approved' AND s.is_holiday=FALSE AND s.is_admin_paused=FALSE
       ORDER BY ((SELECT COUNT(*) FROM mp_follows f WHERE f.supplier_id=s.id) - (s.holiday_popularity_penalty*10)) DESC,s.id DESC LIMIT 100`);
