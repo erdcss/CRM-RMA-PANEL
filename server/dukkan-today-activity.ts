@@ -1,30 +1,31 @@
-/** Activity date is the actual event timestamp in Europe/Istanbul, not the invoice's issue date.
+/** Lists operations whose own document date is today in Europe/Istanbul. A record
+ * entered today for another date is left out; without a document date the entry time counts.
  * Invoice revisions stay in audit history and are not separate dashboard events.
  * Stock changes and imported documents have their own pages and are left out here. */
 export const dukkanTodaySql = `
 WITH bounds AS (
- SELECT date_trunc('day',NOW() AT TIME ZONE 'Europe/Istanbul') AT TIME ZONE 'Europe/Istanbul' AS start_at,
- (date_trunc('day',NOW() AT TIME ZONE 'Europe/Istanbul')+interval '1 day') AT TIME ZONE 'Europe/Istanbul' AS end_at
+ SELECT (NOW() AT TIME ZONE 'Europe/Istanbul')::date AS today
 ), events AS (
  SELECT 'invoice:'||i.id AS id,i.kind AS kind,i.created_at AS at,
- p.name AS title,'Fatura #'||i.invoice_no AS detail,i.grand_total AS amount,NULL::numeric AS quantity
+ p.name AS title,'Fatura #'||i.invoice_no AS detail,i.grand_total AS amount,NULL::numeric AS quantity,COALESCE(i.issued_at,(i.created_at AT TIME ZONE 'Europe/Istanbul')::date) AS on_date
  FROM dukkan_invoices i JOIN dukkan_parties p ON p.store_id=i.store_id AND p.id=i.party_id
  WHERE i.store_id=$1 AND i.status='posted'
- UNION ALL SELECT 'payment:'||a.id,a.direction,a.created_at,p.name,COALESCE(a.note,a.method),a.amount,NULL
+ UNION ALL SELECT 'payment:'||a.id,a.direction,a.created_at,p.name,COALESCE(a.note,CASE a.method WHEN 'cash' THEN 'Nakit' WHEN 'bank' THEN 'Havale / EFT' WHEN 'card' THEN 'Kart' ELSE 'Diğer' END),a.amount,NULL,COALESCE(a.paid_on,(a.created_at AT TIME ZONE 'Europe/Istanbul')::date)
  FROM dukkan_payments a JOIN dukkan_parties p ON p.store_id=a.store_id AND p.id=a.party_id WHERE a.store_id=$1
- UNION ALL SELECT 'bank:'||a.id,'bank',a.created_at,b.name,COALESCE(a.note,a.type),a.amount,NULL
+ UNION ALL SELECT 'bank:'||a.id,'bank',a.created_at,b.name,COALESCE(a.note,a.type),a.amount,NULL,(a.created_at AT TIME ZONE 'Europe/Istanbul')::date
  FROM dukkan_bank_movements a JOIN dukkan_banks b ON b.store_id=a.store_id AND b.id=a.bank_id
  WHERE a.store_id=$1 AND a.payment_id IS NULL
- UNION ALL SELECT 'instrument:'||a.id,a.kind,a.created_at,p.name,a.document_no||' · '||a.direction,a.amount,NULL
+ UNION ALL SELECT 'instrument:'||a.id,a.kind,a.created_at,p.name,a.document_no||' · '||a.direction,a.amount,NULL,COALESCE(a.issued_on,(a.created_at AT TIME ZONE 'Europe/Istanbul')::date)
  FROM dukkan_instruments a JOIN dukkan_parties p ON p.store_id=a.store_id AND p.id=a.party_id WHERE a.store_id=$1
- UNION ALL SELECT 'order:'||a.id,'order',a.created_at,p.name,a.order_no||' · '||a.kind,NULL,NULL
+ UNION ALL SELECT 'order:'||a.id,'order',a.created_at,p.name,a.order_no||' · '||a.kind,NULL,NULL,(a.created_at AT TIME ZONE 'Europe/Istanbul')::date
  FROM dukkan_orders a JOIN dukkan_parties p ON p.store_id=a.store_id AND p.id=a.party_id WHERE a.store_id=$1
- UNION ALL SELECT 'cari:'||a.id,'cari',a.created_at,p.name,a.description,a.debit-a.credit,NULL
+ UNION ALL SELECT 'cari:'||a.id,'cari',a.created_at,p.name,a.description,a.debit-a.credit,NULL,COALESCE(o.opened_on,a.corrected_document_date,(a.created_at AT TIME ZONE 'Europe/Istanbul')::date)
  FROM dukkan_cari_entries a JOIN dukkan_parties p ON p.store_id=a.store_id AND p.id=a.party_id
+ LEFT JOIN dukkan_cari_openings o ON o.store_id=a.store_id AND o.party_id=a.party_id AND o.entry_id=a.id
  WHERE a.store_id=$1 AND a.invoice_id IS NULL AND a.payment_id IS NULL
  AND NOT EXISTS(SELECT 1 FROM dukkan_cari_import_entries ie WHERE ie.entry_id=a.id)
 ), today AS (
- SELECT events.* FROM events CROSS JOIN bounds WHERE at>=start_at AND at<end_at
+ SELECT id,kind,at,title,detail,amount,quantity FROM events CROSS JOIN bounds WHERE on_date=bounds.today
 )
 SELECT *,COUNT(*) OVER() AS total_count FROM today ORDER BY at DESC,id DESC LIMIT $2 OFFSET $3
 `;

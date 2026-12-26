@@ -5,7 +5,7 @@ import {loadB2BPrintLogo} from "./dukkan-b2b-print-logo";
 /** Two identical, data-driven copies on a single portrait A4 page.
  * Match the approved monochrome layout, retaining real signature space.
  */
-export async function exportFreightReceipt(data:ShippingLabelData,date:string,print:boolean,win:Window|null){
+export async function renderFreightReceipt(data:ShippingLabelData,date:string):Promise<jsPDF>{
  if(!Number.isInteger(data.packageCount)||Number(data.packageCount)<1||Number(data.packageCount)>999999)throw Error("Geçerli toplam koli miktarını girin.");
  const W=600,H=848,half=424;
  const canvas=document.createElement("canvas");canvas.width=W*4;canvas.height=H*4;
@@ -133,5 +133,9 @@ export async function exportFreightReceipt(data:ShippingLabelData,date:string,pr
  const pdf=new jsPDF({orientation:"portrait",unit:"mm",format:"a4",compress:true});
  pdf.addImage(canvas.toDataURL("image/png"),"PNG",0,0,210,297);
  if(pdf.getNumberOfPages()!==1)throw Error("Ambar fişi tek sayfaya sığmadı.");
+ return pdf;
+}
+export async function exportFreightReceipt(data:ShippingLabelData,date:string,print:boolean,win:Window|null){
+ const pdf=await renderFreightReceipt(data,date);
  if(print)showDukkanInvoicePrint(pdf,win);else pdf.save("Ambar-Fisi-"+data.invoiceNo+".pdf");
 }
