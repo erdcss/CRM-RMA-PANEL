@@ -3,6 +3,7 @@ import {ensureMarketingSchema} from "./b2b-whatsapp-marketing";
 import type {Express,RequestHandler,Request} from "express";
 import {storage} from "./storage";
 import {pool} from "./db";
+import {ensureInvoiceMailTables} from "./b2b-invoice-mail";
 import {normalizeTaxNumber} from "../shared/tax-number";
 import {changeB2BTaxNumber} from "./b2b-tax-number-change";
 import {canReviewB2BApplication,latestB2BRejection} from "./b2b-application-rejection";
@@ -247,6 +248,7 @@ export function registerB2BAdminCustomerCenter(app:Express,requireAdmin:RequestH
          AND COALESCE(o.status,'') <> 'payment_failed'
          AND COALESCE(o.payment_status,'') NOT IN ('FAILURE','initialize_failed')
          AND COALESCE(o.payment_status,'') NOT LIKE '3ds_failed%'`;
+      await ensureInvoiceMailTables(pool as any);
       const [s,orders,returns,invoices,support,addresses,misc,reg]=await Promise.all([
         pool.query(`SELECT COUNT(*)::int AS count,
           COALESCE(SUM(o.total_amount),0)::text AS order_total,
@@ -262,8 +264,11 @@ export function registerB2BAdminCustomerCenter(app:Express,requireAdmin:RequestH
           WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`,[id]),
         pool.query(`SELECT i.id::text,i.invoice_number,i.order_number,i.total_amount::text,i.created_at,
           COALESCE(i.source,'manual') AS source,
-          COALESCE(i.download_url LIKE '/api/b2b/invoices/%/file',FALSE) AS has_file
-          FROM b2b_invoices i WHERE i.user_id=$1 ORDER BY i.created_at DESC,i.id DESC LIMIT 100`,[id]),
+          COALESCE(i.download_url LIKE '/api/b2b/invoices/%/file',FALSE) AS has_file,
+          mail.state AS mail_state,mail.sent_at AS mail_sent_at
+          FROM b2b_invoices i LEFT JOIN LATERAL (SELECT m.state,m.sent_at FROM b2b_invoice_mails m
+            WHERE m.invoice_id=i.id AND m.user_id=i.user_id ORDER BY m.id DESC LIMIT 1) mail ON TRUE
+          WHERE i.user_id=$1 ORDER BY i.created_at DESC,i.id DESC LIMIT 100`,[id]),
         pool.query(`SELECT id::text,subject,status,created_at FROM b2b_support_tickets
           WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`,[id]),
         pool.query(`SELECT id::text,title,recipient,phone,city,district,address_line,postal_code,

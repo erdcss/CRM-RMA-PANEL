@@ -172,3 +172,15 @@ test("production shows official invoices only and withdraws internal documents",
     assert.equal((await pg.query<any>("SELECT COUNT(*)::int AS n FROM dukkan_invoices")).rows[0].n, 2);
   } finally { await pg.close(); }
 });
+
+test("the locking schema statements run once, not on every sync", async () => {
+  const { pg, deps } = await setup();
+  try {
+    let ddl = 0;
+    const db: SyncDb = { query: (sql, params) => { if (/ALTER TABLE|CREATE /.test(sql)) ddl++; return deps.db.query(sql, params); } };
+    await syncB2BInvoices({ ...deps, db });
+    const first = ddl;
+    await syncB2BInvoices({ ...deps, db });
+    assert.ok(first > 0); assert.equal(ddl, first);
+  } finally { await pg.close(); }
+});

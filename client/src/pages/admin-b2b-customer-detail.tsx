@@ -35,7 +35,9 @@ type Item={id:string;order_number?:string;invoice_number?:string;total_amount?:s
   reason?:string;subject?:string;title?:string;recipient?:string;phone?:string;
   city?:string;district?:string;address_line?:string;postal_code?:string;
   is_default?:boolean;type?:string;description?:string;effective_on?:string;
-  voided_at?:string|null;contact_name?:string;source?:string;has_file?:boolean;};
+  voided_at?:string|null;contact_name?:string;source?:string;has_file?:boolean;mail_state?:string|null;mail_sent_at?:string|null;};
+const invoiceMailLabel=(state?:string|null,at?:string|null)=>state==="sent"?"Müşteriye e-posta gönderildi"+(at?" · "+trDate(at):"")
+  :state==="pending"||state==="retry"?"E-posta gönderiliyor":state==="failed"?"E-posta gönderilemedi":state==="no_email"?"Geçerli e-posta adresi yok":"";
 const invoiceSourceLabel=(source?:string)=>source==="edm"?"Resmi e-Fatura / e-Arşiv":source==="dukkan"?"Dükkan satış faturası":"Yüklenen fatura";
 type MarketingWhatsAppPreference={optedIn:boolean;source:string|null;agreedAt:string|null;updatedAt:string|null;sendable:boolean};
 const marketingSourceLabel=(source:string|null)=>({web_settings:"Web · Ayarlar",mobile_settings:"Mobil uygulama · Ayarlar",web_signup:"Web · Üyelik başvurusu",mobile_signup:"Mobil · Üyelik başvurusu"} as Record<string,string>)[source||""]||"Belirtilmedi";
@@ -153,6 +155,9 @@ function ItemList({items,kind,limit=100}:{items:Item[];kind:string;limit?:number
               :statusText(item.status)}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">{trDate(item.created_at)}</div>
+          {kind==="invoices"&&invoiceMailLabel(item.mail_state,item.mail_sent_at)?<div className={"mt-1 text-xs font-medium "+(item.mail_state==="sent"?"text-emerald-700":["failed","no_email"].includes(item.mail_state||"")?"text-red-700":"text-muted-foreground")}>
+            {invoiceMailLabel(item.mail_state,item.mail_sent_at)}
+          </div>:null}
         </div>
         <div className="text-right">
           {["orders","invoices","ledger"].includes(kind)?<div className="font-bold">

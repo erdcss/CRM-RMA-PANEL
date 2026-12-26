@@ -62,12 +62,16 @@ export const EDM_SOURCE_SQL = `
   JOIN b2b_orders o ON o.id::text=l.order_id
   JOIN users u ON u.id=o.user_id AND u.role='b2b_customer'`;
 
+// The DDL takes exclusive locks, so it runs once per process, not on every sync.
+const prepared = new WeakSet<object>();
 export async function ensureInvoiceSyncSchema(db: SyncDb) {
+  if (prepared.has(db)) return;
   await db.query(B2B_INVOICE_AUTO_SCHEMA_SQL);
   await db.query(`CREATE TABLE IF NOT EXISTS b2b_invoice_sync_state(
     id INTEGER PRIMARY KEY CHECK(id=1),baseline_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   // Invoices that existed before the first run are added without a notification.
   await db.query("INSERT INTO b2b_invoice_sync_state(id) VALUES(1) ON CONFLICT(id) DO NOTHING");
+  prepared.add(db);
 }
 
 async function tableExists(db: SyncDb, name: string) {
