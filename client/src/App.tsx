@@ -271,7 +271,7 @@ function B2BWebsite() {
   },[routePath]);
 
   return (
-    <div className={`b2b-site h-dvh min-h-0 overflow-x-hidden overflow-y-auto overscroll-y-contain ${hideBottomNav ? "pb-0" : "pb-[calc(106px+env(safe-area-inset-bottom,0px))] md:pb-[116px]"}`}>
+    <div className={`b2b-site h-dvh min-h-0 overflow-x-hidden overflow-y-auto overscroll-y-contain pb-[var(--b2b-nav-space)] ${hideBottomNav ? "[--b2b-nav-space:0px]" : "[--b2b-nav-space:calc(106px+env(safe-area-inset-bottom,0px))] md:[--b2b-nav-space:116px]"}`}>
       <B2BMetaPixelConsent />
       <B2BMobileDownloadHeader />
       <B2BMobilePullToRefresh />

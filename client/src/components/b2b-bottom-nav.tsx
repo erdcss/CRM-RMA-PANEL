@@ -15,6 +15,9 @@ async function loadSession(): Promise<SessionUser> {
   return response.json();
 }
 
+/** Height of the dark footer area on phones, in pixels. */
+const FOOTER_REVEAL_DISTANCE = 360;
+
 const tabs = [
   { key: "home" as const, label: "Ana Sayfa", href: "/", icon: House },
   { key: "categories" as const, label: "Kategoriler", href: "/kategoriler", icon: Grid2X2 },
@@ -53,6 +56,9 @@ export function B2BBottomNav() {
       const maxY=Math.max(0,scroller.scrollHeight-scroller.clientHeight);
       const position=Math.max(0,Math.min(scroller.scrollTop,maxY));
       scrollTrack.current=updateB2BBottomNavScroll(scrollTrack.current,position);
+      // The translucent compact bar is unreadable over the dark page footer.
+      if(maxY-position<FOOTER_REVEAL_DISTANCE)
+        scrollTrack.current={...scrollTrack.current,travel:0,compact:false};
       setCompact(scrollTrack.current.compact);
     };
     const onViewportChange=()=>{

@@ -69,48 +69,42 @@ export function B2BSocialAndStores({
     </div>
   ) : null;
 
-  const banner = !compact && bannerImage ? (
-    bannerUrl ? (
-      <a href={bannerUrl} target="_blank" rel="noopener noreferrer"
-        aria-label="Çalışkan B2B WhatsApp destek bannerını aç"
-        className="relative block aspect-[199/54] w-[165px] shrink-0 sm:w-[199px] overflow-hidden rounded-[14px] transition-transform duration-150 hover:scale-[1.03] active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcc00]">
-        <img src={bannerImage} alt="Çalışkan B2B WhatsApp destek hattı"
-          loading="lazy" decoding="async"
-          className="absolute inset-0 h-full w-full rounded-[14px] object-contain object-center"/>
-      </a>
-    ) : (
-      <div className="relative aspect-[199/54] w-[165px] shrink-0 sm:w-[199px] overflow-hidden rounded-[14px]">
-        <img src={bannerImage} alt="Çalışkan B2B WhatsApp destek hattı"
-          loading="lazy" decoding="async"
-          className="absolute inset-0 h-full w-full rounded-[14px] object-contain object-center"/>
-      </div>
-    )
+  const socialLinks = social.map(({ key, Icon, title }) => urls[key] ? (
+    <a key={key} href={urls[key]} target="_blank" rel="noopener noreferrer"
+      title={title} aria-label={title}
+      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/20 text-[#ffcc00] transition hover:border-[#ffcc00] hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcc00]">
+      <Icon className="h-5 w-5"/>
+    </a>
+  ) : null);
+
+  if (compact) return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">{socialLinks}</div>
+      {storeBadges}
+    </div>
+  );
+
+  const bannerPicture = bannerImage ? (
+    <img src={bannerImage} alt="Çalışkan B2B WhatsApp destek hattı"
+      loading="lazy" decoding="async" className="h-11 w-auto max-w-[180px] rounded-xl object-contain sm:h-12"/>
   ) : null;
 
+  // Phones: contact row first, payment logos below. From md up: one row.
   return (
-    <div className={compact ? "space-y-4" : "bg-[#0b0b0b] text-white"}>
-      <div className={compact
-        ? "space-y-4"
-        : "mx-auto flex w-full max-w-6xl flex-col gap-3 px-3 py-3 sm:gap-4 sm:px-4 md:py-4"}>
-        <div className={compact
-          ? "flex flex-wrap items-center gap-3"
-          : "flex w-full min-w-0 items-center justify-between gap-2 sm:gap-4"}>
-          <div className={compact
-            ? "flex flex-wrap items-center gap-3"
-            : "flex shrink-0 items-center gap-1.5 sm:gap-3"}>
-            {social.map(({ key, Icon, title }) => urls[key] ? (
-              <a key={key} href={urls[key]} target="_blank" rel="noopener noreferrer"
-                title={title} aria-label={title}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/20 text-[#ffcc00] transition hover:border-[#ffcc00] hover:bg-white/10 sm:h-11 sm:w-11 sm:rounded-xl">
-                <Icon className="h-4 w-4 sm:h-5 sm:w-5"/>
-              </a>
-            ) : null)}
-          </div>
-          {banner || (!compact && storeBadges)}
-        </div>
-        {compact ? storeBadges : banner ? storeBadges : null}
+    <>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-5">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">{socialLinks}</div>
+        <div className="order-last w-full min-w-0 md:order-none md:w-auto"><B2BPaymentLogos compact /></div>
+        {bannerPicture && bannerUrl ? (
+          <a href={bannerUrl} target="_blank" rel="noopener noreferrer"
+            aria-label="Çalışkan B2B WhatsApp destek hattını aç"
+            className="shrink-0 rounded-xl transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffcc00]">
+            {bannerPicture}
+          </a>
+        ) : bannerPicture ?? storeBadges}
       </div>
-    </div>
+      {bannerPicture && storeBadges ? <div className="mt-5 flex justify-center md:justify-end">{storeBadges}</div> : null}
+    </>
   );
 }
 export function B2BFooter() {
@@ -120,7 +114,7 @@ export function B2BFooter() {
   const bannerImage=branding?.b2b_footer_banner;
   const bannerUrl=footerLinks?.footerBannerUrl?.trim();
   return <footer className="mt-12 border-t border-[#e6e2d6] bg-[#f8f8f6] text-[#171717]">
-    <div className="mx-auto grid max-w-6xl grid-cols-1 px-4 py-9 lg:grid-cols-5 md:gap-6 md:py-14">
+    <div className="mx-auto grid max-w-6xl grid-cols-1 px-4 py-6 md:grid-cols-3 md:gap-6 md:py-12 lg:grid-cols-5">
       {footerGroups.map(group => <section key={group.title} className="border-b border-black/10 py-2 md:border-0 md:py-0">
         <button type="button" className="flex min-h-12 w-full items-center justify-between text-left text-base font-extrabold md:pointer-events-none" aria-expanded={open===group.title} onClick={()=>setOpen(open===group.title?null:group.title)}>
           {group.title}<ChevronDown className={`h-5 w-5 text-[#c99f00] transition-transform md:hidden ${open===group.title?"rotate-180":""}`}/>
@@ -132,10 +126,20 @@ export function B2BFooter() {
         </div>
       </section>)}
     </div>
-    <B2BSocialAndStores bannerImage={bannerImage} bannerUrl={bannerUrl}/>
-    <B2BPaymentLogos compact />
-    <div className="pb-5 text-center text-xs text-zinc-600"> <Link href="/mesafeli-satis-sozlesmesi" className="underline underline-offset-2">Mesafeli Satış Sözleşmesi</Link> · <Link href="/teslimat-iade" className="underline underline-offset-2">Teslimat ve İade</Link> </div>
-    <div className="bg-[#080808] px-4 pb-5 text-center text-xs text-white/50">© {new Date().getFullYear()} Çalışkan B2B · Tüm hakları saklıdır. <button type="button" className="ml-3 underline underline-offset-2 hover:text-white" onClick={()=>window.dispatchEvent(new Event("caliskan-meta-open-consent"))}>Çerez izni</button></div>
+    {/* Continue the dark area behind the floating bottom navigation. */}
+    <div className="-mb-[var(--b2b-nav-space,0px)] bg-[#0b0b0b] pb-[var(--b2b-nav-space,0px)] text-white">
+      <div className="mx-auto w-full max-w-6xl px-4 py-6">
+        <B2BSocialAndStores bannerImage={bannerImage} bannerUrl={bannerUrl}/>
+        <div className="mt-6 flex flex-col items-center gap-3 border-t border-white/10 pt-5 text-xs text-white/60 md:flex-row-reverse md:justify-between">
+          <nav aria-label="Yasal bağlantılar" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
+            <Link href="/mesafeli-satis-sozlesmesi" className="py-1.5 transition-colors hover:text-[#ffcc00]">Mesafeli Satış Sözleşmesi</Link>
+            <Link href="/teslimat-iade" className="py-1.5 transition-colors hover:text-[#ffcc00]">Teslimat ve İade</Link>
+            <button type="button" className="py-1.5 transition-colors hover:text-[#ffcc00]" onClick={()=>window.dispatchEvent(new Event("caliskan-meta-open-consent"))}>Çerez izni</button>
+          </nav>
+          <p className="text-center">© {new Date().getFullYear()} Çalışkan B2B · Tüm hakları saklıdır.</p>
+        </div>
+      </div>
+    </div>
   </footer>;
 }
 
