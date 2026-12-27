@@ -46,6 +46,7 @@ import AdminCategoryEdit from "@/pages/admin-category-edit";
 import AdminPaymentSettingsPage from "@/pages/admin-payment-settings";
 import AdminReels from "@/pages/admin-reels";
 import AdminNotifications from "@/pages/admin-notifications";
+import AdminStockAlerts from "@/pages/admin-stock-alerts";
 import Dukkan from "@/pages/dukkan";
 import DukkanProductEdit from "@/pages/dukkan-product-edit";
 import DukkanCariEdit from "@/pages/dukkan-cari-edit";
@@ -149,6 +150,7 @@ function Router() {
       <Route path="/odeme-ekrani" component={AdminPaymentSettingsPage} />
       <Route path="/reelsler" component={AdminReels} />
       <Route path="/bildirimler" component={AdminNotifications} />
+      <Route path="/stok-bildirim-talepleri" component={AdminStockAlerts} />
       <Route component={NotFound} />
     </Switch>
   );
