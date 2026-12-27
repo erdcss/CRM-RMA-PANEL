@@ -162,6 +162,9 @@ export type B2BProduct = {
   seller_logo_url?: string | null;
 };
 
+/** Company and supplier products have separate id spaces. */
+export type ProductRef = { kind: 'b2b' | 'marketplace'; id: string };
+
 // Approved marketplace products use their own IDs and must never be mixed with b2b_products IDs.
 export type MarketplaceProduct = {
   id: string | number;
@@ -802,8 +805,10 @@ export const rmaApi = {
     request<MarketplaceProduct>(`/api/marketplace/stores/${encodeURIComponent(slug)}/products/${encodeURIComponent(String(id))}`),
   getB2BProduct: (id: string | number) =>
     request<B2BProduct>(`/api/b2b/products/${encodeURIComponent(String(id))}`),
-  getStockAlert: (kind: 'b2b' | 'marketplace', id: string | number) =>
-    request<{subscribed:boolean;status:string}>(`/api/b2b/stock-alerts/${kind}/${encodeURIComponent(String(id))}`),
+  listStockAlerts: () => request<ProductRef[]>('/api/b2b/stock-alerts'),
+  listFavorites: () => request<ProductRef[]>('/api/b2b/favorites'),
+  setFavorite: (ref: ProductRef, favorite: boolean) =>
+    request<{favorite:boolean}>(`/api/b2b/favorites/${ref.kind}/${encodeURIComponent(ref.id)}`,{method:favorite?'PUT':'DELETE'}),
   subscribeStockAlert: (kind: 'b2b' | 'marketplace', id: string | number) =>
     request<{subscribed:boolean;status:string}>(`/api/b2b/stock-alerts/${kind}/${encodeURIComponent(String(id))}`,{method:'POST',body:'{}'}),
   cancelStockAlert: (kind: 'b2b' | 'marketplace', id: string | number) =>

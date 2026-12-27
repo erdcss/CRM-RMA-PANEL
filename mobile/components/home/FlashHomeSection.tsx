@@ -2,10 +2,9 @@ import {useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {Image} from 'expo-image';
 import {Ionicons} from '@expo/vector-icons';
-import {absoluteMediaUrl,homepageMediaUrl,type B2BProduct,type B2BTimedCampaign} from '@/lib/api';
-import {activeFlashGroups,flashClock,flashDiscount} from '@/lib/flash-products';
-
-function currency(value:string|number){return Number(value).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₺';}
+import {CompactProductCard,stripProductWidth} from '@/components/products/CompactProductCard';
+import {homepageMediaUrl,type B2BProduct,type B2BTimedCampaign} from '@/lib/api';
+import {activeFlashGroups,flashClock} from '@/lib/flash-products';
 
 export function FlashCountdown({endAt,now}:{endAt:string;now:number}){
   return <View style={styles.timerWrap} accessibilityLabel="Fırsatın bitmesine kalan süre">
@@ -17,26 +16,6 @@ export function FlashCountdown({endAt,now}:{endAt:string;now:number}){
       </View>)}
     </View>
   </View>;
-}
-function FlashTile({product,width,signedIn,onPress}:{product:B2BProduct;width:number;signedIn:boolean;onPress:()=>void}){
-  const image=absoluteMediaUrl(product.image_data||product.images?.find(value=>typeof value==='string'&&Boolean(value.trim()))||product.image_url);
-  const price=product.price,discount=flashDiscount(product);
-  const hasPrice=signedIn&&price!=null&&String(price).trim()!==''&&Number.isFinite(Number(price))&&Number(price)>0;
-  return <Pressable accessibilityRole="button" accessibilityLabel={product.name+' ürün detayını aç'}
-    onPress={onPress} style={[styles.tile,{width}]}>
-    <View style={styles.imageFrame}>
-      {image?<Image source={{uri:image}} style={styles.productImage} contentFit="contain" cachePolicy="memory-disk"/>:
-        <Ionicons name="cube-outline" color="#BFC1C4" size={20}/>}
-    </View>
-    <View style={styles.tileBody}>
-      <Text style={styles.productName} numberOfLines={2}>{product.name}</Text>
-      {hasPrice?<>
-        {discount>0?<View style={styles.discountBadge}><Text style={styles.discountText}>%{discount}</Text></View>:null}
-        {discount>0&&product.original_price!=null?<Text style={styles.oldPrice} numberOfLines={1}>{currency(product.original_price)}</Text>:null}
-        <Text style={styles.price} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{currency(price!)}</Text>
-      </>:<Text style={styles.noPrice} numberOfLines={2}>{signedIn?'Fiyat belirtilmedi':'Fiyat için giriş yapın'}</Text>}
-    </View>
-  </Pressable>;
 }
 export function FlashHomeSection({title,imageId,campaigns,products,signedIn,onRefresh,onRoute}:{
   title:string;imageId?:string;campaigns:B2BTimedCampaign[];products:B2BProduct[];signedIn:boolean;onRefresh:()=>void;onRoute:(path:string)=>void;
@@ -62,7 +41,7 @@ export function FlashHomeSection({title,imageId,campaigns,products,signedIn,onRe
   },[campaigns,now]);
   const groups=activeFlashGroups(campaigns,products,now);
   if(!groups.length)return null;
-  const tileWidth=viewport?Math.max(80,Math.floor((viewport-8)/3)):112;
+  const tileWidth=stripProductWidth(viewport||320);
   return <View style={styles.shell}>
     {groups.map(({campaign,offers})=><View key={campaign.id} style={styles.group}>
       <View style={styles.header}>
@@ -86,8 +65,9 @@ export function FlashHomeSection({title,imageId,campaigns,products,signedIn,onRe
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} onLayout={event=>setViewport(event.nativeEvent.layout.width)}
         contentContainerStyle={styles.tiles}>
-        {offers.slice(0,12).map(product=><FlashTile key={String(product.id)} product={product} width={tileWidth}
-          signedIn={signedIn} onPress={()=>onRoute('/product/'+encodeURIComponent(String(product.id)))}/>)}
+        {offers.slice(0,12).map(product=><CompactProductCard key={String(product.id)} product={product} width={tileWidth}
+          signedIn={signedIn} onLogin={()=>onRoute('/login')} onExpire={onRefresh}
+          onPress={()=>onRoute('/product/'+encodeURIComponent(String(product.id)))}/>)}
       </ScrollView>
     </View>)}
   </View>;
@@ -111,15 +91,5 @@ const styles=StyleSheet.create({
   timerUnit:{fontSize:6,lineHeight:7,color:'#151515',fontWeight:'400'},
   allButton:{maxWidth:'28%',flexDirection:'row',alignItems:'center',gap:2,backgroundColor:'#FFCD00',borderRadius:10,paddingHorizontal:5,paddingVertical:4},
   allText:{fontSize:8,lineHeight:11,color:'#151515',fontWeight:'400',flexShrink:1},
-  tiles:{flexDirection:'row',gap:4},
-  tile:{height:79,borderRadius:7,borderWidth:1,borderColor:'#625A48',backgroundColor:'#2B2925',flexDirection:'row',alignItems:'center',padding:4,gap:4,overflow:'hidden'},
-  imageFrame:{width:'37%',height:'100%',borderRadius:4,backgroundColor:'#FFFFFF',alignItems:'center',justifyContent:'center',overflow:'hidden'},
-  productImage:{width:'100%',height:'100%'},
-  tileBody:{flex:1,minWidth:0,gap:2},
-  productName:{fontSize:9,lineHeight:12,color:'#FFFFFF',fontWeight:'400'},
-  discountBadge:{alignSelf:'flex-start',backgroundColor:'#D72638',borderRadius:4,paddingHorizontal:3},
-  discountText:{fontSize:8,lineHeight:10,color:'#FFFFFF',fontWeight:'400'},
-  oldPrice:{fontSize:8,lineHeight:10,color:'#C7C7C7',fontWeight:'400',textDecorationLine:'line-through'},
-  noPrice:{fontSize:8,lineHeight:10,color:'#C7C7C7',fontWeight:'400'},
-  price:{fontSize:12,lineHeight:15,color:'#FFCD00',fontWeight:'400'},
+  tiles:{flexDirection:'row',alignItems:'stretch',gap:8},
 });

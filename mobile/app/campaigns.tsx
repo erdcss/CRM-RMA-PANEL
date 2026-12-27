@@ -3,28 +3,16 @@ import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,View,useWindowDim
 import {Image} from 'expo-image';
 import {Ionicons} from '@expo/vector-icons';
 import {useFocusEffect,useRouter} from 'expo-router';
+import {CompactProductCard, gridProductWidth} from '@/components/products/CompactProductCard';
 import {Screen} from '@/components/ui/Screen';
 import {useAppearance} from '@/contexts/AppearanceContext';
 import {useAuth} from '@/contexts/AuthContext';
-import {absoluteMediaUrl,homepageMediaUrl,rmaApi,type B2BHomepage,type B2BProduct} from '@/lib/api';
+import {homepageMediaUrl,rmaApi,type B2BHomepage,type B2BProduct} from '@/lib/api';
 const heroRules=require('@/lib/campaign-hero-layout.cjs') as {
   campaignHeroLayout:(width:number,sourceWidth:number,sourceHeight:number,cropPercent:number)=>{width:number;imageHeight:number;frameHeight:number;top:number;cropPercent:number};
   showOnlyCampaignArtwork:(imageId:unknown)=>boolean;
 };
 
-function photo(product:B2BProduct):string|null {
-  const image=(typeof product.image_data==='string'&&product.image_data.trim()
-    ? product.image_data : Array.isArray(product.images)
-      ? product.images.find(v=>typeof v==='string'&&v.trim()) : null)||
-      product.image_url||null;
-  return absoluteMediaUrl(image);
-}
-function currency(value:unknown){
-  const number=Number(value);
-  return Number.isFinite(number)
-    ?number.toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₺'
-    :'Fiyat belirtilmedi';
-}
 function remaining(endAt:string,now:number) {
   const difference=Math.max(0,new Date(endAt).getTime()-now);
   if(!Number.isFinite(difference)||difference===0)return 'Kampanya sona erdi';
@@ -75,7 +63,7 @@ export default function CampaignsScreen(){
   const crop= config?.heroMobileImageId?0:(config?.heroCropPercent??12);
   const heroFrame=heroRules.campaignHeroLayout(width,heroDimensions?.width||1448,heroDimensions?.height||378,crop);
   useEffect(()=>{setHeroDimensions(null);},[heroUrl]);
-  const cardWidth=Math.max(140,Math.floor((width-44)/2));
+  const cardWidth=gridProductWidth(Math.max(1,width-32));
   const back=()=>{if(router.canGoBack())router.back();else router.replace('/(tabs)' as never);};
 
   return <Screen style={{backgroundColor:'#081226'}}>
@@ -137,33 +125,9 @@ export default function CampaignsScreen(){
             <Ionicons name="cube-outline" size={42} color={palette.muted}/>
             <Text style={[styles.emptyTitle,{color:palette.text}]}>Henüz yayında ürün bulunmuyor.</Text>
           </View>:<View style={styles.cards}>
-            {ordered.map(item=>{
-              const image=photo(item);
-              const hasPrice=config!.showPrices&&Boolean(session)&&item.price!==null&&item.price!==undefined;
-              return <Pressable key={String(item.id)} accessibilityRole="button"
-                accessibilityLabel={item.name+' ürün detayını aç'}
-                onPress={()=>router.push({pathname:'/product/[id]',params:{id:String(item.id)}} as never)}
-                style={[styles.card,{width:cardWidth,backgroundColor:'#152033',borderColor:'#45556F'}]}>
-                <View style={[styles.imageFrame,{backgroundColor:'#FFFFFF',
-                  height:config!.cardStyle==='compact'?cardWidth*0.75:cardWidth*1.04}]}>
-                  {image?<Image source={{uri:image}} style={{width:'100%',height:'100%'}} contentFit="contain"
-                    cachePolicy="memory-disk"/>:
-                    <Ionicons name="cube-outline" size={38} color={palette.muted}/>}
-                  <View style={[styles.flashBadge,{backgroundColor:accent}]}><Text style={styles.flashText}>FIRSAT</Text></View>
-                </View>
-                <View style={styles.cardBody}>
-                  <Text numberOfLines={1} style={[styles.sku,{color:'#B6C4D5'}]}>{item.sku||'ÜRÜN'}</Text>
-                  <Text numberOfLines={2} style={[styles.itemTitle,{color:'#FFFFFF'}]}>{item.name}</Text>
-                  {hasPrice?<Text style={[styles.price,{color:'#FFFFFF'}]}>{currency(item.price)}</Text>:
-                    <Text style={[styles.priceHidden,{color:'#D6DFE9'}]}>
-                      {config!.showPrices&&!session?'Fiyat için giriş yapın':'Fiyat bilgisi gizli'}
-                    </Text>}
-                  {config!.cardStyle==='standard'&&<View style={[styles.pack,{backgroundColor:'#222F40'}]}>
-                    <Text style={[styles.packText,{color:'#D6DFE9'}]}>Koli: {Math.max(1,Number(item.units_per_box)||1)} adet · Min: {Math.max(1,Number(item.min_order_qty)||1)} koli</Text>
-                  </View>}
-                </View>
-              </Pressable>;
-            })}
+            {ordered.map(item=><CompactProductCard key={String(item.id)} product={item} width={cardWidth}
+              signedIn={Boolean(session)} hidePrice={!config!.showPrices} onLogin={()=>router.push('/login')}
+              onPress={()=>router.push({pathname:'/product/[id]',params:{id:String(item.id)}} as never)}/>)}
           </View>}
         </>
       }
@@ -194,16 +158,5 @@ const styles=StyleSheet.create({
   listTitle:{fontSize:19,fontWeight:'900'},
   count:{fontSize:12,fontWeight:'700'},
   alert:{paddingHorizontal:16,marginBottom:14},
-  cards:{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',gap:12,paddingHorizontal:16},
-  card:{borderWidth:1,borderRadius:16,overflow:'hidden',marginBottom:3},
-  imageFrame:{width:'100%',justifyContent:'center',alignItems:'center',position:'relative'},
-  flashBadge:{position:'absolute',top:9,left:9,borderRadius:7,paddingVertical:5,paddingHorizontal:8},
-  flashText:{fontSize:10,fontWeight:'900',color:'#111827'},
-  cardBody:{padding:10,gap:5},
-  sku:{fontSize:10,fontWeight:'600'},
-  itemTitle:{fontSize:13,fontWeight:'800',minHeight:35,lineHeight:18},
-  price:{fontSize:15,fontWeight:'900',marginTop:5},
-  priceHidden:{fontSize:11,fontWeight:'600',marginTop:5},
-  pack:{padding:7,borderRadius:8,marginTop:5},
-  packText:{fontSize:10,fontWeight:'600'},
+  cards:{flexDirection:'row',flexWrap:'wrap',gap:8,paddingHorizontal:16},
 });

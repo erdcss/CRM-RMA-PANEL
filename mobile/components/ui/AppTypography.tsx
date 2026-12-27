@@ -20,4 +20,13 @@ export const TextInput = forwardRef<ComponentRef<typeof NativeTextInput>, Compon
     return <NativeTextInput {...props} ref={ref} style={[style,LOCKED_TYPOGRAPHY]} />;
   },
 );
+
+/**
+ * The only exception to the regular weight, requested by the owner for the product card
+ * (name, wholesale price and buttons). Do not use it anywhere else.
+ */
+export const CARD_BOLD_FONT_FAMILY = 'PoppinsBold';
+export function ProductCardBoldText({style,...props}: ComponentProps<typeof NativeText>) {
+  return <NativeText {...props} style={[style,LOCKED_TYPOGRAPHY,{fontFamily:CARD_BOLD_FONT_FAMILY}]} />;
+}
 export const AnimatedText = Animated.createAnimatedComponent(Text);

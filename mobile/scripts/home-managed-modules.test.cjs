@@ -153,11 +153,12 @@ test('flash section uses a compact header, live campaign data and admin artwork'
  assert.match(flash,/homepageMediaUrl\(imageId\)/);
  assert.match(flash,/onRoute\('\/flash-products'\)/);
  assert.match(flash,/setInterval\(tick,1000\)/);
- assert.match(flash,/signedIn&&price!=null/);
+ assert.match(flash,/<CompactProductCard[\s\S]*?signedIn=\{signedIn\} onLogin/);
+ assert.match(read('components/products/CompactProductCard.tsx'),/!signedIn \? <Text style=\{styles.priceNote\}/);
 });
 
 
-test('flash header artwork fills its left slot at the intrinsic ratio and the strip has taller product tiles',()=>{
+test('flash header artwork fills its left slot at the intrinsic ratio and the strip uses the shared product card',()=>{
  const flash=read('components/home/FlashHomeSection.tsx');
  assert.match(flash,/artwork:\{width:'100%',alignSelf:'stretch'\}/);
  assert.match(flash,/aspectRatio:artworkRatio/);
@@ -165,8 +166,8 @@ test('flash header artwork fills its left slot at the intrinsic ratio and the st
  assert.match(flash,/contentFit="contain"/);
  assert.match(flash,/contentPosition="left"/);
  assert.match(flash,/header:\{[^}]*minHeight:46/);
- assert.match(flash,/tile:\{height:79/);
- assert.match(flash,/\(viewport-8\)\/3/);
+ assert.match(flash,/<CompactProductCard/);
+ assert.match(flash,/stripProductWidth\(viewport/);
 });
 
 

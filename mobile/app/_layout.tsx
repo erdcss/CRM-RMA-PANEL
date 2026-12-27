@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useFonts } from 'expo-font';
-import { APP_FONT_FAMILY } from '@/components/ui/AppTypography';
+import { APP_FONT_FAMILY, CARD_BOLD_FONT_FAMILY } from '@/components/ui/AppTypography';
 import { useRouter, useSegments } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
@@ -233,6 +233,7 @@ function AppContent() {
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     [APP_FONT_FAMILY]: require('../assets/fonts/Poppins-Regular.ttf'),
+    [CARD_BOLD_FONT_FAMILY]: require('../assets/fonts/Poppins-Bold.ttf'),
   });
   if (fontError) throw fontError;
   if (!fontsLoaded) return null;

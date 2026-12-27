@@ -1,21 +1,20 @@
 import { useCallback, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Image } from 'expo-image';
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useAppearance } from '@/contexts/AppearanceContext';
-import { absoluteMediaUrl, rmaApi, type MarketplaceProduct } from '@/lib/api';
+import { useAuth } from '@/contexts/AuthContext';
+import { CompactProductCard, gridProductWidth } from '@/components/products/CompactProductCard';
+import { asCatalogProduct, productParams } from '@/lib/marketplace-products';
+import { rmaApi, type MarketplaceProduct } from '@/lib/api';
 
 const yellow = '#FFCD00';
 
-function money(value: number | string | null | undefined) {
-  if (value == null) return 'Fiyat için giriş yapın';
-  const amount = Number(value);
-  return Number.isFinite(amount) ? amount.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺' : 'Fiyat için giriş yapın';
-}
-
 export default function MarketplaceProductsScreen() {
   const { palette } = useAppearance();
+  const { session } = useAuth();
+  const { width: screenWidth } = useWindowDimensions();
+  const cardWidth = gridProductWidth(Math.max(1, screenWidth - 24));
   const router = useRouter();
   const [products, setProducts] = useState<MarketplaceProduct[]>([]);
   const [query, setQuery] = useState('');
@@ -72,32 +71,9 @@ export default function MarketplaceProductsScreen() {
       ListHeaderComponent={<Text style={[styles.count, { color: palette.textSecondary }]}>
         {loading ? 'Ürünler yükleniyor…' : filtered.length + ' onaylı ürün'}
       </Text>}
-      renderItem={({ item }) => <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={item.content.name + ', ' + item.seller_name}
-        style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
-        onPress={() => router.push({ pathname: '/product/[id]',
-          params: { slug: item.seller_slug, id: 'mp-' + String(item.id) } } as never)}
-      >
-        <View style={styles.photo}>
-          {item.content.imageUrl
-            ? <Image source={{ uri: absoluteMediaUrl(item.content.imageUrl) || undefined }}
-                style={styles.photoImage} contentFit="contain" />
-            : <Ionicons name="cube-outline" size={36} color="#94A3B8" />}
-        </View>
-        <View style={styles.info}>
-          <Text style={[styles.name, { color: palette.text }]} numberOfLines={2}>{item.content.name}</Text>
-          <View style={styles.sellerLine}>
-            <Ionicons name="storefront-outline" size={14} color="#92400E"/>
-            <Text style={[styles.sellerName, { color: palette.textSecondary }]} numberOfLines={1}>{item.seller_name}</Text>
-            <Ionicons name="checkmark-circle" size={13} color="#16A34A"/>
-          </View>
-          <Text style={[styles.price, { color: palette.text }]} numberOfLines={2}>{money(item.content.price)}</Text>
-          <Text style={[styles.meta, { color: palette.textSecondary }]} numberOfLines={1}>
-            {Math.max(1, Number(item.content.unitsPerBox) || 1)} adet / koli
-          </Text>
-        </View>
-      </Pressable>}
+      renderItem={({ item }) => { const product = asCatalogProduct(item); return <CompactProductCard product={product}
+        width={cardWidth} signedIn={Boolean(session)} onLogin={() => router.push('/login')}
+        onPress={() => router.push({ pathname: '/product/[id]', params: productParams(product) } as never)} />; }}
       ListEmptyComponent={!loading
         ? <View style={styles.empty}>
             <Ionicons name={error ? 'cloud-offline-outline' : 'storefront-outline'} size={42} color={palette.textSecondary}/>
@@ -124,17 +100,8 @@ const styles = StyleSheet.create({
   search: { flexDirection: 'row', alignItems: 'center', height: 44, borderRadius: 12, borderWidth: 1, paddingHorizontal: 12, gap: 8 },
   searchInput: { flex: 1, fontSize: 14, paddingVertical: 0 },
   list: { padding: 12, paddingBottom: 24, flexGrow: 1 },
-  columns: { gap: 12, marginBottom: 12 },
+  columns: { gap: 8, marginBottom: 8 },
   count: { fontSize: 12, fontWeight: '700', marginBottom: 12, marginHorizontal: 3 },
-  card: { flex: 1, minWidth: 0, borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
-  photo: { height: 148, backgroundColor: '#FFFFFF', justifyContent: 'center', alignItems: 'center', padding: 8 },
-  photoImage: { width: '100%', height: '100%' },
-  info: { gap: 7, padding: 10 },
-  name: { fontSize: 13, lineHeight: 18, fontWeight: '800', minHeight: 36 },
-  sellerLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  sellerName: { flex: 1, fontSize: 11, fontWeight: '700' },
-  price: { fontSize: 15, fontWeight: '900' },
-  meta: { fontSize: 10 },
   empty: { alignItems: 'center', padding: 24, marginTop: 65, gap: 16 },
   emptyText: { textAlign: 'center', fontSize: 13, lineHeight: 19 },
   retry: { padding: 13, borderRadius: 12, backgroundColor: yellow },

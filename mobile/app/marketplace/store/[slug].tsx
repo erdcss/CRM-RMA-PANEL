@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import { Video, ResizeMode } from 'expo-av';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,18 +8,16 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useAppearance } from '@/contexts/AppearanceContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { absoluteMediaUrl, rmaApi, type B2BReel, type MarketplaceProduct, type MarketplaceStore } from '@/lib/api';
+import { CompactProductCard, gridProductWidth } from '@/components/products/CompactProductCard';
 import { asCatalogProduct, productParams } from '@/lib/marketplace-products';
 import { appAlert } from '@/lib/appAlert';
 
-function price(value: number | string | null | undefined) {
-  if(value == null) return 'Fiyat için giriş yapın';
-  const number=Number(value);
-  return Number.isFinite(number) ? number.toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₺' : 'Fiyat için giriş yapın';
-}
 export default function SellerStore() {
   const { slug }=useLocalSearchParams<{slug:string}>();
   const router=useRouter();
   const {session}=useAuth();
+  const {width:screenWidth}=useWindowDimensions();
+  const cardWidth=gridProductWidth(Math.max(1,screenWidth-28));
   const {palette}=useAppearance();
   const [store,setStore]=useState<MarketplaceStore|null>(null);
   const [products,setProducts]=useState<MarketplaceProduct[]>([]);
@@ -108,18 +106,8 @@ export default function SellerStore() {
     <View style={styles.grid}>{products.map(item=>{
       const product=asCatalogProduct({...item,seller_slug:String(slug),seller_name:store.company_name,
         seller_logo_url:store.content?.logoUrl||null});
-      return <Pressable key={String(item.id)} style={[styles.card,{backgroundColor:palette.surface,borderColor:palette.border}]}
-        onPress={()=>router.push({pathname:'/product/[id]',params:productParams(product)} as never)}>
-        <View style={styles.imageBox}>{item.content.imageUrl
-          ? <Image source={{uri:absoluteMediaUrl(item.content.imageUrl)||undefined}} style={styles.full} contentFit="contain"/>
-          : <Ionicons name="cube-outline" color="#94A3B8" size={35}/>}</View>
-        <View style={styles.cardInfo}>
-          <Text numberOfLines={1} style={[styles.sku,{color:palette.textSecondary}]}>{item.sku||'STOK'}</Text>
-          <Text numberOfLines={2} style={[styles.productName,{color:palette.text}]}>{item.content.name}</Text>
-          <Text style={[styles.price,{color:palette.text}]}>{price(item.content.price)}</Text>
-          <Text numberOfLines={1} style={[styles.sku,{color:palette.textSecondary}]}>Koli içi {Math.max(1,Number(item.content.unitsPerBox)||1)} · Min. {Math.max(1,Number(item.content.minBoxes)||1)}</Text>
-        </View>
-      </Pressable>
+      return <CompactProductCard key={String(item.id)} product={product} width={cardWidth} signedIn={Boolean(session)}
+        onLogin={()=>router.push('/login')} onPress={()=>router.push({pathname:'/product/[id]',params:productParams(product)} as never)}/>;
     })}</View>
     {!products.length&&!error ? <Text style={[styles.info,{color:palette.textSecondary}]}>Henüz onaylı ürün yayınlanmamış.</Text>:null}
   </ScrollView></SafeAreaView>;
@@ -138,9 +126,7 @@ const styles=StyleSheet.create({
   section:{fontSize:21,fontWeight:'900',marginVertical:17},
   reelsRow:{gap:12,paddingBottom:5},reelCard:{width:142,height:205,borderRadius:14,borderWidth:1,overflow:'hidden',justifyContent:'center',alignItems:'center'},
   reelOverlay:{...StyleSheet.absoluteFillObject,alignItems:'center',justifyContent:'center',backgroundColor:'rgba(0,0,0,0.22)'},
-  reelTitle:{position:'absolute',bottom:0,left:0,right:0,padding:9,color:'#FFFFFF',backgroundColor:'rgba(0,0,0,0.7)',fontWeight:'800',fontSize:12},grid:{flexDirection:'row',flexWrap:'wrap',gap:10},
-  card:{width:'48%',minWidth:0,borderRadius:16,borderWidth:1,overflow:'hidden'},
-  imageBox:{aspectRatio:1,backgroundColor:'#FAFAFA',alignItems:'center',justifyContent:'center'},
-  cardInfo:{padding:12,gap:5},productName:{fontSize:14,fontWeight:'700',minHeight:42,marginTop:2},sku:{fontSize:10},
-  price:{fontSize:16,fontWeight:'800',marginTop:7},info:{padding:20,textAlign:'center'},
+  reelTitle:{position:'absolute',bottom:0,left:0,right:0,padding:9,color:'#FFFFFF',backgroundColor:'rgba(0,0,0,0.7)',fontWeight:'800',fontSize:12},grid:{flexDirection:'row',flexWrap:'wrap',gap:8},
+  productName:{fontSize:14,fontWeight:'700',minHeight:42,marginTop:2},sku:{fontSize:10},
+  info:{padding:20,textAlign:'center'},
 });

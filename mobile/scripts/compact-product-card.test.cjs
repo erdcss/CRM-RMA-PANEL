@@ -3,25 +3,31 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
-test('home and catalog share premium box-aware product cards without decorative ratings',()=>{
+test('every product list uses the shared card with the requested stock, favourite, price and cart parts',()=>{
  const card=read('components/products/CompactProductCard.tsx');
- const home=read('app/(tabs)/index.tsx');
- const catalog=read('app/(tabs)/products.tsx');
+ const rules=read('lib/product-order.ts');
  assert.match(card,/\(viewport - 2 \* spacing\.sm\) \/ 2\.5/);
  assert.match(card,/backgroundColor:'#FFFFFF'/);
- assert.match(card,/Siparişe açık/);
- assert.doesNotMatch(card,/stock\.toLocaleString/);
- assert.match(card,/Koli içi: \{pack\} adet/);
- assert.match(card,/Min\. alım: \{minBoxes\} koli/);
- assert.match(card,/canOrder = product\.allow_backorder===true \|\| stock >= pack \* minBoxes/);
- assert.match(card,/name:\{[^\n]*fontWeight:'800'/);
- assert.match(card,/price:\{[^\n]*fontWeight:'900'/);
- assert.doesNotMatch(card,/heart|star-outline|cart-outline|Sepete Ekle|Değerlendirme/i);
- assert.match(home,/<CompactProductCard/);
- assert.match(catalog,/<CompactProductCard/);
- assert.match(catalog,/numColumns=\{2\}/);
+ assert.match(card,/'Stokta':'Stokta Yok'/);
+ assert.doesNotMatch(card,/Siparişe (açık|kapalı)|Çalışkan logo/);
+ assert.match(card,/'Sepete Ekle'/);
+ assert.match(card,/'Bildirim Açık':'Stok Gelince Haber Ver'/);
+ assert.match(card,/heart-outline/);
+ assert.match(card,/cart-outline/);
+ assert.match(card,/Koli \{pack\} adet · Min\. \{minBoxes\} koli/);
+ assert.match(card,/contentFit="contain"/);
+ assert.match(rules,/canOrder = product\.allow_backorder === true \|\| stock >= pack \* minBoxes/);
+ for(const list of ['app/(tabs)/index.tsx','app/(tabs)/products.tsx','app/(tabs)/marketplace.tsx','app/collection/[category].tsx',
+   'app/marketplace/store/[slug].tsx','app/campaigns.tsx','app/flash-products.tsx','app/favorites.tsx'])
+   assert.match(read(list),/<CompactProductCard/,list);
+ assert.match(read('app/(tabs)/products.tsx'),/numColumns=\{2\}/);
 });
 
+test('bold text is limited to the product card',()=>{
+ const walk=dir=>fs.readdirSync(path.resolve(__dirname,'..',dir),{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(dir+'/'+e.name):[dir+'/'+e.name]);
+ const users=['app','components','contexts','hooks','lib'].flatMap(walk).filter(f=>/\.tsx?$/.test(f)&&read(f).includes('ProductCardBoldText'));
+ assert.deepEqual(users.sort(),['components/products/CompactProductCard.tsx','components/ui/AppTypography.tsx']);
+});
 
 test('standard cards replace the timer panel with an active flash circle on the right middle of the photo',()=>{
  const card=read('components/products/CompactProductCard.tsx');

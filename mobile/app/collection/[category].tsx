@@ -10,17 +10,18 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { CompactProductCard, gridProductWidth } from '@/components/products/CompactProductCard';
 import { Screen } from '@/components/ui/Screen';
 import { useAppearance, type AppPalette } from '@/contexts/AppearanceContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { radius, spacing, typography } from '@/constants/theme';
 import {
   rmaApi,
-  absoluteMediaUrl,
   homepageMediaUrl,
   type B2BProduct,
   type HomeCategoryCard,
@@ -33,19 +34,6 @@ import {
 } from '@/lib/category-collections';
 import { asCatalogProduct, productParams } from '@/lib/marketplace-products';
 
-function money(price: string | number | null | undefined) {
-  const value = Number(price);
-  return Number.isFinite(value)
-    ? value.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺'
-    : '—';
-}
-
-function imageFor(product: B2BProduct) {
-  const raw = product.image_data || product.image_url ||
-    (Array.isArray(product.images) ? product.images.find(img => typeof img === 'string' && img.trim()) : null);
-  return absoluteMediaUrl(raw);
-}
-
 function matchesSearch(product: B2BProduct, term: string) {
   if (!term) return true;
   return [
@@ -55,6 +43,8 @@ function matchesSearch(product: B2BProduct, term: string) {
 }
 
 export default function CollectionScreen() {
+  const { width: screenWidth } = useWindowDimensions();
+  const cardWidth = gridProductWidth(Math.max(1, screenWidth - 2 * spacing.md));
   // Using a route parameter keeps the same navigable screen for parent and child
   // without creating a duplicate catalog, just like the web /kategori/.../alt/... route.
   const { category: routeCategory, subcategoryId: routeSubcategoryId } =
@@ -257,29 +247,9 @@ export default function CollectionScreen() {
             ) : null}
           </View>
         }
-        renderItem={({ item }) => {
-          const image = imageFor(item);
-          const priceVisible = Boolean(session) && item.price !== null && item.price !== undefined;
-          return (
-            <Pressable style={styles.card}
-              accessibilityRole="button"
-              onPress={() => router.push({ pathname: '/product/[id]', params: productParams(item) } as never)}>
-              <View style={styles.imageBox}>
-                {image ? <Image source={{ uri: image }} contentFit="contain" style={styles.image}
-                  cachePolicy="memory-disk" /> :
-                  <Ionicons name="cube-outline" size={30} color={palette.muted} />}
-              </View>
-              <View style={styles.details}>
-                <Text style={styles.sku} numberOfLines={1}>{item.sku || 'STOK'}</Text>
-                <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
-                {priceVisible ? <Text style={styles.price}>{money(item.price)}</Text> :
-                  <Text style={styles.locked}>Giriş yaparak fiyatı görün</Text>}
-                {item.seller_name ? <Text style={styles.seller} numberOfLines={1}>{item.seller_name}</Text> : null}
-                <Text style={styles.meta}>Koli içi {Number(item.units_per_box || 1)} adet</Text>
-              </View>
-            </Pressable>
-          );
-        }}
+        renderItem={({ item }) => <CompactProductCard product={item} width={cardWidth} signedIn={Boolean(session)}
+          onPress={() => router.push({ pathname: '/product/[id]', params: productParams(item) } as never)}
+          onLogin={() => router.push('/login')} />}
         ListEmptyComponent={
           <View style={styles.empty}>
             {loading ? (
@@ -357,18 +327,6 @@ const buildStyles = (palette: AppPalette) => StyleSheet.create({
   subcategoryBody: { padding: spacing.sm, minHeight: 70 },
   subcategoryName: { ...typography.bodyMedium, color: palette.text, fontWeight: '800', lineHeight: 19 },
   subcategoryCount: { ...typography.caption, color: palette.textSecondary, marginTop: 5 },
-  card: { width: '48.5%', borderRadius: radius.lg, borderWidth: 1,
-    borderColor: palette.border, backgroundColor: palette.surface, overflow: 'hidden' },
-  imageBox: { width: '100%', aspectRatio: 1, backgroundColor: palette.surfaceSecondary,
-    alignItems: 'center', justifyContent: 'center' },
-  image: { width: '100%', height: '100%' },
-  details: { padding: spacing.sm, gap: 4 },
-  sku: { fontSize: 10, color: palette.muted },
-  name: { ...typography.bodyMedium, color: palette.text, fontWeight: '700', minHeight: 38 },
-  price: { ...typography.subtitle, color: palette.text, fontWeight: '900' },
-  locked: { ...typography.caption, color: palette.textSecondary },
-  seller: { ...typography.caption, color: palette.textSecondary },
-  meta: { fontSize: 10, color: palette.muted },
   empty: { padding: spacing.xxl, alignItems: 'center', gap: spacing.md },
   emptyText: { ...typography.body, color: palette.textSecondary, textAlign: 'center' },
   error: { padding: spacing.md, backgroundColor: palette.surfaceSecondary, borderRadius: radius.md },
