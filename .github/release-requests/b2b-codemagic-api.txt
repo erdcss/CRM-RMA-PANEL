@@ -1,11 +1,11 @@
-ÇALIŞKAN B2B iOS 1.3.23 — Animated checkout summary drawer
+ÇALIŞKAN B2B iOS 1.3.24 — New product card, stock alerts and favourites
 Operation: testflight
-Request: b2b-checkout-drawer-20261208-1323
+Request: b2b-product-card-stock-alerts-20261227-1324
 Repository: erdcss/CRM-RMA-PANEL
 Branch: main
-App version: 1.3.23
+App version: 1.3.24
 Bundle ID: com.caliskangroup.rma
 Codemagic Workflow: caliskan-b2b-testflight
-Included: sticky collapsible order summary, animated 4% EFT discount and savings, persistent payment button, safe area and keyboard handling, mandatory agreement approval, unchanged payment validation.
+Included: shared product card, out-of-stock state, restock notifications for all products, favourites, add to cart from lists.
 Publishing: TestFlight only. Public App Store submission disabled.
 Exactly one iOS build requested.
