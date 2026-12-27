@@ -22,7 +22,7 @@ import {
   Images,
   WalletCards,
   Film,
-  Bell,
+  Bell, BellRing,
   Megaphone,
   Network,
   Store,
@@ -76,6 +76,7 @@ const standaloneItems = [
   { title: "Ödeme Ekranı", url: "/odeme-ekrani", icon: WalletCards },
   { title: "Reelsler", url: "/reelsler", icon: Film },
   { title: "Bildirimler", url: "/bildirimler", icon: Bell },
+  { title: "Stok Bildirim Talepleri", url: "/stok-bildirim-talepleri", icon: BellRing },
   { title: "Ayarlar", url: "/ayarlar", icon: Settings },
   { title: "Yapay Zeka", url: "/yapay-zeka", icon: Sparkles },
 ];

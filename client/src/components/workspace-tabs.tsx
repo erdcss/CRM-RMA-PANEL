@@ -13,7 +13,7 @@ const adminPages: Record<string,string> = {
   "/urunler/ai-aktar":"AI Ürün Aktarımı", "/iade-islemleri":"İade İşlemleri",
   "/stok-durumu":"Stok Durumu", "/siparisler":"Siparişler", "/basvurular":"Başvurular",
   "/b2b-musteriler":"B2B Müşteriler", "/whatsapp-kampanyalar":"WhatsApp Merkezi",
-  "/odeme-ekrani":"Ödeme Ekranı", "/reelsler":"Reelsler", "/bildirimler":"Bildirimler",
+  "/odeme-ekrani":"Ödeme Ekranı", "/reelsler":"Reelsler", "/bildirimler":"Bildirimler", "/stok-bildirim-talepleri":"Stok Bildirim Talepleri",
   "/ayarlar":"Ayarlar", "/yapay-zeka":"Yapay Zeka", "/meta":"Meta",
   "/kampanyalar/sureli":"Süreli Kampanyalar", "/destek":"Destek", "/yoneticiler":"Yöneticiler"
 };
