@@ -38,6 +38,8 @@ import { makeBusinessApplicationAlert } from "./business-application-alerts";
 import { registerB2BNotificationCenter, notifyB2BEvent, notifyB2BSupportMessage, ensureB2BNotificationTables } from "./b2b-notification-center";
 import { registerB2BLocationAdmin } from "./b2b-location-admin";
 import { registerB2BStockAlertRoutes, startB2BStockAlertWorker } from "./b2b-stock-alerts";
+import { registerB2BStockAlertAdmin } from "./b2b-stock-alert-admin";
+import { registerB2BFavoriteRoutes } from "./b2b-favorites";
 import { createMobileSignupEnrollment, claimMobileSignupEnrollment } from "./b2b-push-enrollment";
 import { registerB2BBankPaymentApproval } from "./b2b-bank-payment-approval";
 import { registerB2BInvoiceDocumentRoutes, B2B_INVOICE_AUTO_SCHEMA_SQL } from "./b2b-invoice-documents";
@@ -3691,6 +3693,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerB2BNotificationCenter(app, requireAdmin, requireB2B);
   registerB2BAbandonedCartRoutes(app, requireAdmin, requireB2B);
   registerB2BStockAlertRoutes(app, requireB2B);
+  registerB2BStockAlertAdmin(app, requireAdmin, requireMarketplaceSuperAdmin, sessionUserId);
+  registerB2BFavoriteRoutes(app, requireB2B);
   registerB2BLocationAdmin(app, requireAdmin, requireB2B);
   registerB2BBankPaymentApproval(app, requireAdmin, sessionUserId);
   registerB2BShortageRoutes(app, requireB2B, sessionUserId, requireAdmin);
