@@ -18,5 +18,7 @@ ENV NODE_ENV=production
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+COPY --from=build /app/apricot-import.mjs ./apricot-import.mjs
+COPY --from=build /app/apricot_import.json ./apricot_import.json
 EXPOSE 8080
 CMD ["npm", "run", "start"]
