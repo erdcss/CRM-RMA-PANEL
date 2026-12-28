@@ -146,13 +146,13 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
             const image=b2bCategoryImage(item.imageId);
             const count=products.filter(product => matchesB2BSubcategory(product,item,category)).length;
             return <Link key={item.id} href={b2bSubcategoryHref(category,item.id)}
-              className="group w-[176px] min-w-[176px] shrink-0 snap-start overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:w-[190px] sm:min-w-[190px]">
-              <div className="flex h-24 w-full items-center justify-center overflow-hidden bg-slate-50 sm:h-28">
-                {image ? <img src={image} alt="" loading="lazy" className="block h-full w-full object-cover transition-transform group-hover:scale-105"/>
-                  : <Boxes className="h-12 w-12 text-slate-300" aria-hidden="true"/>}
+              className="group flex h-[104px] w-[250px] min-w-[250px] shrink-0 snap-start overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:w-[270px] sm:min-w-[270px]">
+              <div className="flex h-full w-[104px] shrink-0 items-center justify-center overflow-hidden bg-slate-50 p-1">
+                {image ? <img src={image} alt="" loading="lazy" className="block h-full w-full object-contain transition-transform group-hover:scale-105"/>
+                  : <Boxes className="h-10 w-10 text-slate-300" aria-hidden="true"/>}
               </div>
-              <div className="p-3">
-                <h3 className="line-clamp-2 text-sm font-bold text-slate-900">{item.name}</h3>
+              <div className="flex min-w-0 flex-1 flex-col justify-center p-3">
+                <h3 className="line-clamp-2 text-sm font-bold leading-tight text-slate-900">{item.name}</h3>
                 <p className="mt-1 text-xs text-slate-500">{isLoading ? "Yükleniyor…" : count + " ürün"}</p>
               </div>
             </Link>;
