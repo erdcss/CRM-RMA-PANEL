@@ -14,8 +14,8 @@ const states: Record<string, { label: string; tone: Tone }> = {
 const stateOf = (status: string, live?: boolean) => live ? { label: "Yayında", tone: "good" as Tone } : states[status] || states.pending;
 
 export type StorePage = "design" | "reels" | "status";
-export function StoreTab({ profile, stats, blocked, onPage, onUnblock, onLogout }: {
-  profile: SupplierProfile | null; stats: SupplierStats | null; blocked: number;
+export function StoreTab({ profile, stats, blocked, onAdminDemo, onPage, onUnblock, onLogout }: {
+  profile: SupplierProfile | null; stats: SupplierStats | null; blocked: number; onAdminDemo?: () => void;
   onPage: (p: StorePage) => void; onUnblock: () => void; onLogout: () => void | Promise<void>;
 }) {
   const open = !!profile && !profile.is_admin_paused && !profile.is_holiday;
@@ -42,6 +42,7 @@ export function StoreTab({ profile, stats, blocked, onPage, onUnblock, onLogout 
       {blocked ? <View style={u.divider}><Row icon="person-remove-outline" title="Engellenen müşteriler" value={String(blocked)}
         onPress={() => Alert.alert("Engeller kaldırılsın mı?", blocked + " müşterinin mesajları yeniden görünür.", [
           { text: "Vazgeç", style: "cancel" }, { text: "Engelleri kaldır", onPress: onUnblock }])} /></View> : null}
+      {onAdminDemo ? <View style={u.divider}><Row icon="swap-horizontal-outline" title="Yönetici görünümü" text="Demo hesaba özel örnek ekranlar" onPress={onAdminDemo} /></View> : null}
       <View style={u.divider}><Row icon="log-out-outline" title="Çıkış yap" danger onPress={logout} /></View>
     </Card>
   </View>;

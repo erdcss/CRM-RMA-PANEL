@@ -32,8 +32,8 @@ type Open = { kind: "order"; order: SupplierOrder } | { kind: "add" } | { kind: 
 const MODAL_GAP = 450;
 
 /** The whole supplier side of the app. Administrators never render this component. */
-export function SupplierApp({ tab: wanted, onTab, onAiProduct, onLogout }: {
-  tab?: string; onTab: (tab: SupplierTab) => void; onAiProduct: () => void; onLogout: () => void | Promise<void>;
+export function SupplierApp({ tab: wanted, demo, onAdminDemo, onTab, onAiProduct, onLogout }: {
+  tab?: string; demo?: boolean; onAdminDemo?: () => void; onTab: (tab: SupplierTab) => void; onAiProduct: () => void; onLogout: () => void | Promise<void>;
 }) {
   const tab = asTab(wanted);
   const insets = useSafeAreaInsets();
@@ -105,6 +105,7 @@ export function SupplierApp({ tab: wanted, onTab, onAiProduct, onLogout }: {
   return <View style={[a.root, { paddingTop: insets.top }]}>
     <StatusBar barStyle="light-content" backgroundColor={P.ink} />
     <TopBar title={tab === "overview" ? company : TABS.find(t => t.key === tab)!.label}
+      subtitle={demo ? "Demo hesap, örnek veriler" : undefined}
       right={tab === "overview" || tab === "products" ? add : undefined} />
     <ScrollView ref={scroll} style={a.page} contentContainerStyle={a.grow} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       refreshControl={<RefreshControl refreshing={refreshing} tintColor={tab === "overview" ? P.onInk : P.ink}
@@ -119,7 +120,7 @@ export function SupplierApp({ tab: wanted, onTab, onAiProduct, onLogout }: {
       {tab === "products" ? <ProductsTab products={products} filter={filter} onFilter={setFilter}
         onOpen={product => setOpen({ kind: "product", product })} onAdd={() => setOpen({ kind: "add" })} /> : null}
       {tab === "messages" ? <MessagesTab chats={visibleChats} onOpen={chat => setOpen({ kind: "chat", chat })} /> : null}
-      {tab === "settings" ? <StoreTab profile={profile} stats={stats} blocked={blocked.length} onPage={page => setOpen({ kind: "store", page })}
+      {tab === "settings" ? <StoreTab profile={profile} stats={stats} blocked={blocked.length} onAdminDemo={demo ? onAdminDemo : undefined} onPage={page => setOpen({ kind: "store", page })}
         onUnblock={() => void saveBlocked([]).catch(() => setToast("Engeller kaldırılamadı."))} onLogout={onLogout} /> : null}
     </ScrollView>
     {toast ? <View style={a.toast} pointerEvents="none" accessibilityLiveRegion="polite"><Text style={a.toastText}>{toast}</Text></View> : null}

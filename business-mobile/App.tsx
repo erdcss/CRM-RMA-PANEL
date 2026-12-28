@@ -16,6 +16,7 @@ import { isBusinessSessionUnreadable, restoreBusinessSession, signOut, type Busi
 import { apiRead, BUSINESS_PRODUCTS_PATH } from "./lib/api";
 import { startPendingWidget, stopPendingWidget, refreshPendingWidget } from "./lib/pending-widget";
 import { canShowPendingApplications, isPendingApplicationsWidgetUrl } from "./lib/pending-widget-model";
+import { resetSupplierDemo } from "./lib/supplier-demo";
 import { supplierBackAction } from "./lib/supplier-back";
 import { useMobileBranding } from "./lib/branding";
 import { getLastBusinessApplicationPress, listenBusinessNotificationPress, registerBusinessPush, unregisterBusinessPush } from "./lib/push";
@@ -76,7 +77,7 @@ export default function App() {
       .then((session) => {
         if (!mounted || !session) return;
         setUser(session.user);
-        setScreen(session.user.role === "b2b_seller" ? { name: "marketplace" } : { name: "dashboard" });
+        setScreen(["b2b_seller", "business_reviewer"].includes(session.user.role) ? { name: "marketplace" } : { name: "dashboard" });
       })
       .catch((error) => console.warn("Business session restoration failed:", error))
       .finally(() => { if (mounted) setSessionReady(true); });
@@ -234,17 +235,20 @@ export default function App() {
           <LoginScreen
             background={branding.business_mobile_splash}
             onSuccess={(nextUser) => {
+              resetSupplierDemo();
               setUser(nextUser);
-              setScreen(nextUser.role === "b2b_seller" ? { name: "marketplace" } : { name: "dashboard" });
+              setScreen(["b2b_seller", "business_reviewer"].includes(nextUser.role) ? { name: "marketplace" } : { name: "dashboard" });
             }}
           />
-        ) : user?.role === "b2b_seller" && screen.name === "aiProductStudio" ? (
+        ) : (user?.role === "b2b_seller" || user?.role === "business_reviewer") && screen.name === "aiProductStudio" ? (
           <AiProductScreen
             onBack={() => setScreen({ name: "marketplace", tab: "products" })}
             onCreated={() => setScreen({ name: "marketplace", tab: "products" })}
           />
-        ) : user?.role === "b2b_seller" ? (
+        ) : user?.role === "b2b_seller" || (user?.role === "business_reviewer" && screen.name === "marketplace") ? (
           <SupplierApp
+            demo={user.role === "business_reviewer"}
+            onAdminDemo={() => setScreen({ name: "dashboard" })}
             tab={screen.name === "marketplace" ? screen.tab : screen.name === "supplierOrderDetail" ? "orders" : undefined}
             onTab={(tab) => setScreen({ name: "marketplace", tab })}
             onAiProduct={() => setScreen({ name: "aiProductStudio", mode: "supplier" })}
@@ -285,7 +289,7 @@ export default function App() {
             ) : null}
           </SafeAreaView>
         ) : screen.name === "dashboard" ? (
-          <AdminShell reviewer={user?.role === "business_reviewer"} active="dashboard" onTab={openTab}>
+          <AdminShell reviewer={user?.role === "business_reviewer"} onSupplierDemo={() => setScreen({ name: "marketplace" })} active="dashboard" onTab={openTab}>
             <DashboardScreen
               user={user}
               onOrders={() => setScreen({ name: "orders" })}
@@ -297,7 +301,7 @@ export default function App() {
             />
           </AdminShell>
         ) : screen.name === "orders" ? (
-          <AdminShell reviewer={user?.role === "business_reviewer"} active="orders" onTab={openTab}>
+          <AdminShell reviewer={user?.role === "business_reviewer"} onSupplierDemo={() => setScreen({ name: "marketplace" })} active="orders" onTab={openTab}>
             <OrdersScreen
               filter={orderFilter} onFilterChange={setOrderFilter}
               onOpenOrder={(id) => setScreen({ name: "orderDetail", id })}
@@ -311,7 +315,7 @@ export default function App() {
             />
           </SafeAreaView>
         ) : screen.name === "products" ? (
-          <AdminShell reviewer={user?.role === "business_reviewer"} active="products" onTab={openTab}>
+          <AdminShell reviewer={user?.role === "business_reviewer"} onSupplierDemo={() => setScreen({ name: "marketplace" })} active="products" onTab={openTab}>
             <ProductsScreen onAdd={() => setScreen({ name: "productAdd" })}
               onEdit={openProduct}
               onAiAdd={user?.role === "super_admin" ? () => setScreen({ name: "aiProductStudio", mode: "super_admin" }) : undefined} />
@@ -348,7 +352,7 @@ export default function App() {
             />
           </SafeAreaView>
         ) : screen.name === "customers" ? (
-          <AdminShell reviewer={user?.role === "business_reviewer"} active="customers" onTab={openTab}>
+          <AdminShell reviewer={user?.role === "business_reviewer"} onSupplierDemo={() => setScreen({ name: "marketplace" })} active="customers" onTab={openTab}>
             <CustomersScreen
               onOpenCustomer={(id) => setScreen({ name: "customerDetail", id })}
             />
@@ -386,7 +390,7 @@ export default function App() {
               isSuperAdmin={user?.role === "super_admin"} />
           </SafeAreaView>
         ) : screen.name === "more" ? (
-          <AdminShell reviewer={user?.role === "business_reviewer"} active="more" onTab={openTab}>
+          <AdminShell reviewer={user?.role === "business_reviewer"} onSupplierDemo={() => setScreen({ name: "marketplace" })} active="more" onTab={openTab}>
             <MoreScreen
               user={user}
               onSupport={() => setScreen({ name: "support" })}
@@ -438,11 +442,13 @@ function AdminShell({
   onTab,
   children,
   reviewer = false,
+  onSupplierDemo,
 }: {
   active: MainTab;
   onTab: (tab: MainTab) => void;
   children: ReactNode;
   reviewer?: boolean;
+  onSupplierDemo?: () => void;
 }) {
   return (
     <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
@@ -452,6 +458,7 @@ function AdminShell({
             <Text style={s.reviewNoticeText}>
               İnceleme hesabı · Temsilî veriler · Salt okunur
             </Text>
+            <Text accessibilityRole="button" onPress={onSupplierDemo} style={s.reviewSwitch}>Tedarikçi görünümüne dön</Text>
           </View>
         ) : null}
         {children}
@@ -467,6 +474,7 @@ const s = StyleSheet.create({
   fullSafe: { flex: 1, backgroundColor: C.bg },
   shell: { flex: 1, backgroundColor: C.bg },
   reviewNotice: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: C.panel, borderBottomColor: C.line, borderBottomWidth: 1 },
+  reviewSwitch: { fontSize: 14, fontWeight: "700", color: C.text, textAlign: "center", textDecorationLine: "underline", paddingVertical: 12 },
   reviewNoticeText: { fontSize: 11, fontWeight: "600", color: C.text2, textAlign: "center" },
   splash: {
     ...StyleSheet.absoluteFill,
