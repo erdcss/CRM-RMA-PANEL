@@ -327,6 +327,11 @@ export default function B2BProductPage() {
             {product.collection_name ? <div className="mt-2 text-sm text-slate-500">{product.collection_name}</div> : null}
 
             <div className="mt-5 border-y py-4">
+              {loggedIn && product.price !== null && product.price !== undefined ? (
+                <div className="mb-2 inline-flex items-center rounded-md bg-green-100 px-2.5 py-1 text-xs font-extrabold text-green-800">
+                  Havale/EFT %4 indirimli fiyat: {formatProductPrice(Number(product.price) * 0.96)}
+                </div>
+              ) : null}
               <div className="text-sm text-slate-500">B2B fiyatı</div>
               {hasCampaign && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
