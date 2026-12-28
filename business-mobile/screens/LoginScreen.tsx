@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { BusinessAuthUser } from "../lib/auth";
 import { signIn } from "../lib/auth";
 import { openPublicPage, PRIVACY_URL, SUPPORT_URL } from "../lib/legal-links";
@@ -10,6 +10,7 @@ import { Btn, Field, Notice, P, u } from "./supplier/ui";
 export function LoginScreen({ onSuccess }: { background?: string | null; onSuccess: (user: BusinessAuthUser) => void }) {
   const [email, setEmail] = useState(""), [password, setPassword] = useState("");
   const [visible, setVisible] = useState(false), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
+  const insets = useSafeAreaInsets();
   const submit = async () => {
     const address = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address) || !password) { setMessage("Geçerli e-posta adresinizi ve şifrenizi girin."); return; }
@@ -19,7 +20,7 @@ export function LoginScreen({ onSuccess }: { background?: string | null; onSucce
     catch (error) { setMessage(error instanceof Error ? error.message : "Giriş yapılamadı. Yeniden deneyin."); }
     finally { setBusy(false); }
   };
-  return <SafeAreaView style={l.root} edges={["top"]}>
+  return <View style={[l.root, { paddingTop: insets.top }]}>
     <StatusBar barStyle="light-content" backgroundColor={P.ink} />
     <KeyboardAvoidingView style={l.page} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={l.scroll} keyboardShouldPersistTaps="handled" bounces={false} keyboardDismissMode="on-drag">
@@ -49,7 +50,7 @@ export function LoginScreen({ onSuccess }: { background?: string | null; onSucce
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
-  </SafeAreaView>;
+  </View>;
 }
 const l = StyleSheet.create({
   root: { flex: 1, backgroundColor: P.ink }, page: { flex: 1, backgroundColor: P.bg }, scroll: { flexGrow: 1 },

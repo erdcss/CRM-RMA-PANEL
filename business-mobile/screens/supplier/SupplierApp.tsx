@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { SupplierTab } from "../../components/SupplierWorkspaceShell";
 import { apiFetch } from "../../lib/api";
 import { getBusinessSession } from "../../lib/auth";
@@ -36,6 +36,7 @@ export function SupplierApp({ tab: wanted, onTab, onAiProduct, onLogout }: {
   tab?: string; onTab: (tab: SupplierTab) => void; onAiProduct: () => void; onLogout: () => void | Promise<void>;
 }) {
   const tab = asTab(wanted);
+  const insets = useSafeAreaInsets();
   const [profile, setProfile] = useState<SupplierProfile | null>(null);
   const [stats, setStats] = useState<SupplierStats | null>(null);
   const [orders, setOrders] = useState<SupplierOrder[] | null>(null);
@@ -101,7 +102,7 @@ export function SupplierApp({ tab: wanted, onTab, onAiProduct, onLogout }: {
   }
   const add = <TopAction icon="add" label="Ürün ekle" onPress={() => setOpen({ kind: "add" })} />;
   const company = profile?.company_name || "Çalışkan Business";
-  return <SafeAreaView style={a.root} edges={["top"]}>
+  return <View style={[a.root, { paddingTop: insets.top }]}>
     <StatusBar barStyle="light-content" backgroundColor={P.ink} />
     <TopBar title={tab === "overview" ? company : TABS.find(t => t.key === tab)!.label}
       right={tab === "overview" || tab === "products" ? add : undefined} />
@@ -122,7 +123,7 @@ export function SupplierApp({ tab: wanted, onTab, onAiProduct, onLogout }: {
         onUnblock={() => void saveBlocked([]).catch(() => setToast("Engeller kaldırılamadı."))} onLogout={onLogout} /> : null}
     </ScrollView>
     {toast ? <View style={a.toast} pointerEvents="none" accessibilityLiveRegion="polite"><Text style={a.toastText}>{toast}</Text></View> : null}
-    <SafeAreaView edges={["bottom"]} style={a.nav}><View style={a.navRow} accessibilityRole="tablist">
+    <View style={[a.nav, { paddingBottom: insets.bottom }]}><View style={a.navRow} accessibilityRole="tablist">
       {TABS.map(t => {
         const on = t.key === tab;
         return <TouchableOpacity key={t.key} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={t.label} onPress={() => go(t.key)} style={a.navItem}>
@@ -130,7 +131,7 @@ export function SupplierApp({ tab: wanted, onTab, onAiProduct, onLogout }: {
           <Text style={[a.navText, on && a.navTextOn]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{t.label}</Text>
         </TouchableOpacity>;
       })}
-    </View></SafeAreaView>
+    </View></View>
 
     {open?.kind === "order" ? <OrderSheet order={open.order} onClose={() => setOpen(null)} /> : null}
     {open?.kind === "add" ? <AddProductSheet onClose={() => setOpen(null)} onAi={() => { setOpen(null); onAiProduct(); }}
@@ -141,7 +142,7 @@ export function SupplierApp({ tab: wanted, onTab, onAiProduct, onLogout }: {
     {open?.kind === "store" && open.page === "design" ? <DesignSheet company={profile?.company_name || ""} verified={verified} onClose={() => setOpen(null)} onSaved={done} /> : null}
     {open?.kind === "store" && open.page === "reels" ? <ReelsSheet reels={stats?.reels || []} onClose={() => setOpen(null)} onChanged={load} /> : null}
     {open?.kind === "store" && open.page === "status" && profile ? <StatusSheet profile={profile} onClose={() => setOpen(null)} onChanged={load} /> : null}
-  </SafeAreaView>;
+  </View>;
 }
 const a = StyleSheet.create({
   root: { flex: 1, backgroundColor: P.ink }, page: { flex: 1, backgroundColor: P.bg }, grow: { flexGrow: 1 },

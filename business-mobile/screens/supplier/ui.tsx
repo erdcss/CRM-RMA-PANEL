@@ -4,7 +4,7 @@ import {
   Text, TextInput, TouchableOpacity, View, type TextInputProps,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { orderImageUri } from "../../lib/order-image";
 
 /** Supplier workspace look: ink header, light work surface, yellow kept for the next action. */
@@ -156,14 +156,17 @@ export function Row({ icon, title, text, value, onPress, danger }: {
 export function Sheet({ title, onClose, children, footer }: {
   title: string; onClose: () => void; children: ReactNode; footer?: ReactNode;
 }) {
+  // SafeAreaView measures no insets inside an iOS Modal, which put the back button under the camera.
+  // The hook reads them from the app root, so they stay correct here.
+  const insets = useSafeAreaInsets();
   return <Modal visible animationType="slide" onRequestClose={onClose} presentationStyle="fullScreen">
-    <SafeAreaView style={u.sheetTop} edges={["top"]}>
+    <View style={[u.sheetTop, { paddingTop: insets.top }]}>
       <TopBar title={title} onBack={onClose} />
       <KeyboardAvoidingView style={u.sheetBody} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         {children}
-        {footer ? <SafeAreaView edges={["bottom"]} style={u.footer}>{footer}</SafeAreaView> : null}
+        {footer ? <View style={[u.footer, { paddingBottom: Math.max(11, insets.bottom) }]}>{footer}</View> : null}
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   </Modal>;
 }
 export const u = StyleSheet.create({

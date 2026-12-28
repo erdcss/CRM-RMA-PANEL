@@ -7,6 +7,7 @@ import * as ImagePicker from "expo-image-picker";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { apiFetch } from "../../lib/api";
 import { P, TopBar } from "./ui";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type ProductKey =
   | "sku" | "name" | "barcode" | "brand" | "category" | "description"
@@ -74,6 +75,7 @@ function Tile({label,value}:{label:string;value:string}){
 export function AiProductScreen({onBack,onCreated}:{
   onBack:()=>void;onCreated:()=>void;
 }) {
+  const insets=useSafeAreaInsets();
   const [photos,setPhotos]=useState<string[]>([]);
   const [renderEnabled,setRenderEnabled]=useState(false);
   const [includePackaging,setIncludePackaging]=useState(false);
@@ -362,9 +364,9 @@ export function AiProductScreen({onBack,onCreated}:{
   const opacity=pulse.interpolate({inputRange:[0,1],outputRange:[0.3,0.85]});
   const barWidth=progress.interpolate({inputRange:[0,100],outputRange:["0%","100%"]});
 
-  return <KeyboardAvoidingView style={styles.root} behavior={Platform.OS==="ios"?"padding":undefined}>
+  return <KeyboardAvoidingView style={[styles.root,{paddingTop:insets.top,backgroundColor:P.ink}]} behavior={Platform.OS==="ios"?"padding":undefined}>
     <TopBar title="Fotoğraftan ürün ekle" onBack={onBack}/>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+    <ScrollView style={{backgroundColor:P.bg}} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content,{paddingBottom:48+insets.bottom}]}>
       <View style={styles.status}>
         <View><Text style={styles.statusTitle}>Ürün kartı hazırlık durumu</Text><Text style={styles.statusSub}>{done}/{required.length} zorunlu alan tamamlandı</Text></View>
         <Text style={styles.percent}>{completion}%</Text>
@@ -520,7 +522,7 @@ export function AiProductScreen({onBack,onCreated}:{
       {!!error?<View style={styles.errorBox}><Text style={styles.errorTitle}>Kontrol gerekli</Text><Text style={styles.errorText}>{error}</Text></View>:null}
     </ScrollView>
     <Modal visible={scannerOpen} animationType="slide" onRequestClose={()=>setScannerOpen(false)}>
-      <View style={styles.scannerRoot}>
+      <View style={[styles.scannerRoot,{paddingTop:insets.top+12,paddingBottom:insets.bottom+16}]}>
         <View style={styles.scannerHeader}><Text style={styles.scannerTitle}>Ürün barkodunu okut</Text><TouchableOpacity onPress={()=>setScannerOpen(false)} accessibilityLabel="Barkod tarayıcıyı kapat"><Text style={styles.scannerClose}>Kapat ✕</Text></TouchableOpacity></View>
         {scannerOpen?<CameraView style={styles.camera} facing="back" barcodeScannerSettings={{barcodeTypes:["ean13","ean8","upc_a","upc_e","code128","code39","code93","itf14","qr"]}} onBarcodeScanned={({data})=>handleBarcodeScan(data)}/>:null}
         <Text style={styles.scannerHelp}>Barkodu kameranın ortasına hizalayın. Okununca ürün kartına otomatik eklenir.</Text>

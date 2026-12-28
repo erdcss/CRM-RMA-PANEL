@@ -239,12 +239,10 @@ export default function App() {
             }}
           />
         ) : user?.role === "b2b_seller" && screen.name === "aiProductStudio" ? (
-          <SafeAreaView style={s.supplierSafe} edges={["top"]}>
-            <AiProductScreen
-              onBack={() => setScreen({ name: "marketplace", tab: "products" })}
-              onCreated={() => setScreen({ name: "marketplace", tab: "products" })}
-            />
-          </SafeAreaView>
+          <AiProductScreen
+            onBack={() => setScreen({ name: "marketplace", tab: "products" })}
+            onCreated={() => setScreen({ name: "marketplace", tab: "products" })}
+          />
         ) : user?.role === "b2b_seller" ? (
           <SupplierApp
             tab={screen.name === "marketplace" ? screen.tab : screen.name === "supplierOrderDetail" ? "orders" : undefined}
@@ -467,7 +465,6 @@ const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   safe: { flex: 1, backgroundColor: C.bg },
   fullSafe: { flex: 1, backgroundColor: C.bg },
-  supplierSafe: { flex: 1, backgroundColor: "#0B1626" },
   shell: { flex: 1, backgroundColor: C.bg },
   reviewNotice: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: C.panel, borderBottomColor: C.line, borderBottomWidth: 1 },
   reviewNoticeText: { fontSize: 11, fontWeight: "600", color: C.text2, textAlign: "center" },
