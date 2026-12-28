@@ -370,7 +370,7 @@ export default function DukkanProductEdit({id}:{id:string}){
                 </div>
               </div>
               {field("unitsPerBox","Koli İçi Adet","number",true)}
-              {field("minOrderQty","Minimum Sipariş Adedi","number",true)}
+              {field("minOrderQty","Minimum Sipariş Edilecek Koli Sayısı","number",true)}
               <div className="sm:col-span-2 lg:col-span-3 rounded-2xl border border-[#d9e6f6] bg-[#f7faff] p-4 sm:p-5">
                 <div className="grid gap-4 sm:grid-cols-[minmax(150px,1fr)_minmax(160px,1fr)_minmax(210px,2fr)_auto] sm:items-end">
                   <div>
