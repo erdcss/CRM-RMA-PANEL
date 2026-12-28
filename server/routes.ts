@@ -1,3 +1,4 @@
+import { generateSupplierPassword } from "./supplier-password";
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
@@ -3732,6 +3733,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(409).json({error:"Bu e-posta veya firma bilgisiyle zaten kayıt mevcut."});
       console.error("Admin supplier onboarding failed",error);
       return res.status(500).json({error:"Tedarikçi hesabı oluşturulamadı. Lütfen yeniden deneyin."});
+    }finally{client.release();}
+  });
+
+  // New sign-in password for one supplier. It is returned once and stored only as a hash.
+  app.post("/api/admin/marketplace/suppliers/:id/reset-password",requireMarketplaceSuperAdmin,async(req,res)=>{
+    res.setHeader("Cache-Control","private, no-store");
+    const supplierId=Number(req.params.id),actor=sessionUserId(req);
+    if(!Number.isSafeInteger(supplierId)||supplierId<1)return res.status(400).json({error:"Geçersiz tedarikçi"});
+    if(!pool||!actor)return res.status(503).json({error:"Veritabanı bağlantısı kullanılamıyor"});
+    const client=await pool.connect();
+    try{
+      await client.query("BEGIN");
+      const password=generateSupplierPassword();
+      // Role is part of the condition, so this can never change an administrator or customer login.
+      const changed=await client.query(
+        `UPDATE users u SET password=$1,must_change_password=0 FROM mp_suppliers s
+         WHERE s.id=$2 AND u.id=s.owner_user_id AND u.role='b2b_seller'
+         RETURNING u.username,u.email`,[hashPassword(password),supplierId]);
+      if(!changed.rows[0]){
+        await client.query("ROLLBACK");
+        return res.status(404).json({error:"Bu tedarikçiye ait giriş hesabı bulunamadı."});
+      }
+      await client.query("INSERT INTO mp_audit_log(actor_user_id,action,entity_id,notes) VALUES($1,$2,$3,$4)",
+        [actor,"supplier_password_reset",supplierId,"Yönetici tedarikçi şifresini yeniledi"]);
+      await client.query("COMMIT");
+      return res.json({email:changed.rows[0].email||changed.rows[0].username,password});
+    }catch(error){
+      await client.query("ROLLBACK").catch(()=>undefined);
+      console.error("Supplier password reset failed:",error instanceof Error?error.message:"unknown");
+      return res.status(500).json({error:"Şifre yenilenemedi. Tekrar deneyin."});
     }finally{client.release();}
   });
 
