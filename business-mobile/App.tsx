@@ -23,6 +23,8 @@ import { getLastBusinessApplicationPress, listenBusinessNotificationPress, regis
 import { CustomersScreen } from "./screens/CustomersScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { LoginScreen } from "./screens/LoginScreen";
+import { SupplierApp } from "./screens/supplier/SupplierApp";
+import { AiProductScreen } from "./screens/supplier/AiProductScreen";
 import { LowStockScreen } from "./screens/LowStockScreen";
 import { MarketplaceScreen } from "./screens/MarketplaceScreen";
 import { ModuleScreen } from "./screens/ModuleScreen";
@@ -119,7 +121,7 @@ export default function App() {
         setScreen(action.screen);
       } else {
         Alert.alert("Uygulamadan çıkılsın mı?",
-          "Oturumunuz geri tuşuyla kapatılmaz. Çıkış için menüde Güvenli Çıkış Yap seçeneğini kullanın.", [
+          "Oturumunuz geri tuşuyla kapatılmaz. Çıkış için Mağazam sekmesindeki Çıkış yap seçeneğini kullanın.", [
             { text: "Vazgeç", style: "cancel" },
             { text: "Uygulamadan Çık", onPress: () => BackHandler.exitApp() },
           ]);
@@ -162,7 +164,8 @@ export default function App() {
         else setScreen({ name: "orders" });
       }
       if (type === "support" && user?.role === "super_admin") setScreen({ name: "support" });
-      if (["supplier_order_paid","supplier_paused","supplier_resumed"].includes(type) && user?.role === "b2b_seller") setScreen({name:"marketplace"});
+      if (["supplier_order_paid","supplier_paused","supplier_resumed"].includes(type) && user?.role === "b2b_seller")
+        setScreen({name:"marketplace",tab:type==="supplier_order_paid"?"orders":"overview"});
     });
     return () => subscription.remove();
   }, [user?.role]);
@@ -225,7 +228,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <View style={s.root}>
-        <StatusBar barStyle={screen.name === "login" ? "dark-content" : "light-content"} backgroundColor={screen.name === "login" ? "#F5F7FB" : C.bg} />
+        <StatusBar barStyle="light-content" backgroundColor={C.bg} />
 
         {screen.name === "login" ? (
           <LoginScreen
@@ -233,6 +236,26 @@ export default function App() {
             onSuccess={(nextUser) => {
               setUser(nextUser);
               setScreen(nextUser.role === "b2b_seller" ? { name: "marketplace" } : { name: "dashboard" });
+            }}
+          />
+        ) : user?.role === "b2b_seller" && screen.name === "aiProductStudio" ? (
+          <SafeAreaView style={s.supplierSafe} edges={["top"]}>
+            <AiProductScreen
+              onBack={() => setScreen({ name: "marketplace", tab: "products" })}
+              onCreated={() => setScreen({ name: "marketplace", tab: "products" })}
+            />
+          </SafeAreaView>
+        ) : user?.role === "b2b_seller" ? (
+          <SupplierApp
+            tab={screen.name === "marketplace" ? screen.tab : screen.name === "supplierOrderDetail" ? "orders" : undefined}
+            onTab={(tab) => setScreen({ name: "marketplace", tab })}
+            onAiProduct={() => setScreen({ name: "aiProductStudio", mode: "supplier" })}
+            onLogout={async () => {
+              await stopPendingWidget();
+              await unregisterBusinessPush();
+              await signOut();
+              setUser(null);
+              setScreen({ name: "login" });
             }}
           />
         ) : screen.name === "marketplace" ? (
@@ -444,6 +467,7 @@ const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   safe: { flex: 1, backgroundColor: C.bg },
   fullSafe: { flex: 1, backgroundColor: C.bg },
+  supplierSafe: { flex: 1, backgroundColor: "#0B1626" },
   shell: { flex: 1, backgroundColor: C.bg },
   reviewNotice: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: C.panel, borderBottomColor: C.line, borderBottomWidth: 1 },
   reviewNoticeText: { fontSize: 11, fontWeight: "600", color: C.text2, textAlign: "center" },
