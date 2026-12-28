@@ -1,3 +1,4 @@
+import { withDemoRole } from "./supplier-demo";
 import { Platform } from "react-native";
 import { deleteBackgroundItem, readBackgroundItem, writeBackgroundItem } from "./background-secure-store";
 import { businessReadCache } from "./read-cache";
@@ -95,6 +96,7 @@ export async function restoreBusinessSession(): Promise<BusinessSession | null> 
         appAccess: profile.appAccess,
         isActive: profile.isActive,
       };
+      session.user = withDemoRole(session.user);
     }
   } catch {
     // Keep a validly shaped local session during temporary network failures.
@@ -195,7 +197,7 @@ export async function signIn(email: string, password: string): Promise<BusinessS
   }
 
   businessReadCache.clear();
-  currentSession = { user, token };
+  currentSession = { user: withDemoRole(user), token };
   sessionUnreadable = false;
   if (Platform.OS !== "web") {
     try {
