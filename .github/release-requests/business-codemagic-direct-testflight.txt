@@ -1,6 +1,6 @@
-request=business-supplier-safe-area-20261228
-source=supplier-header-safe-area
+request=business-supplier-demo-20261228
+source=in-memory-supplier-demo
 workflow=caliskan-business-ios-testflight
 bundle=com.caliskangroup.business
-requestedSource=fa31cf7cfa0bdf2599df175ddc843172a0c8db48
+requestedSource=b98666b5234049b218d9801af7cc9ee3e2e4f45a
 requireNiimbot=true
