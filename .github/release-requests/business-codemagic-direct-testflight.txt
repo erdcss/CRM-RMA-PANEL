@@ -1,6 +1,6 @@
-request=business-supplier-demo-20261228
-source=in-memory-supplier-demo
+request=business-full-demo-20261228
+source=full-demo-store-review-login
 workflow=caliskan-business-ios-testflight
 bundle=com.caliskangroup.business
-requestedSource=b98666b5234049b218d9801af7cc9ee3e2e4f45a
+requestedSource=1bf6e6c30555022a5e77ca876c6abd12972f70ec
 requireNiimbot=true
