@@ -389,7 +389,7 @@ export default function Dukkan() {
           ?[{key:"stock",label:"Stok Adedi (Açılış)",type:"number" as const}]
           :[]),
         {key:"unitsPerBox",label:"Koli İçi Adet",type:"number"},
-        {key:"minOrderQty",label:"Minimum Koli",type:"number"},
+        {key:"minOrderQty",label:"Minimum Sipariş Edilecek Koli Sayısı",type:"number"},
         {key:"description",label:"Ürün Açıklaması"}];
       case "parties":case "suppliers":return [
         {key:"name",label:"Firma / Kişi Adı",required:true},
