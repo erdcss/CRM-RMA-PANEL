@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useEffect } from "react";
 import { flushSync } from "react-dom";
-import { Search, Package, BadgeCheck, Store, X, Truck, Boxes, ShieldCheck, Headphones, Laptop, Wrench, Zap, CookingPot, Shirt, ToyBrick, ChevronRight } from "lucide-react";
+import { Search, Package, BadgeCheck, Store, X, Truck, Boxes, ShieldCheck, Headphones, Laptop, Wrench, Zap, CookingPot, Shirt, ToyBrick, ChevronRight, Heater } from "lucide-react";
+import { CezveIcon, DryingRackIcon, OvenIcon, TeaMakerIcon, VacuumIcon } from "@/components/b2b-category-icons";
 import { B2BHeader } from "@/components/b2b-header";
 import { B2BFooter, B2BDesktopAppBanners } from "@/components/b2b-footer";
 import { B2BProductRail } from "@/components/b2b-product-rail";
@@ -332,7 +333,7 @@ function WebFeaturedCategories(){
   });
   const categories=Array.isArray(data?.categories)?data.categories:[];
   if(!categories.length)return null;
-  const iconFor=(name:string)=>{const s=name.toLocaleLowerCase("tr-TR");if(/elektronik|bilgisayar|uydu/.test(s))return Laptop;if(/hırdavat|el alet|nalbur/.test(s))return Wrench;if(/elektrik|aydınlatma/.test(s))return Zap;if(/züccaciye|mutfak|çay|tencere/.test(s))return CookingPot;if(/tekstil|giyim/.test(s))return Shirt;if(/oyuncak/.test(s))return ToyBrick;return Package;};
+  const iconFor=(name:string)=>{const s=name.toLocaleLowerCase("tr-TR");if(/cezve/.test(s))return CezveIcon;if(/süpürge/.test(s))return VacuumIcon;if(/kurutmalı/.test(s))return DryingRackIcon;if(/ısıtıcı|soba/.test(s))return Heater;if(/fırın/.test(s))return OvenIcon;if(/çay/.test(s))return TeaMakerIcon;if(/elektronik|bilgisayar|uydu/.test(s))return Laptop;if(/hırdavat|el alet|nalbur/.test(s))return Wrench;if(/elektrik|aydınlatma/.test(s))return Zap;if(/züccaciye|mutfak|tencere/.test(s))return CookingPot;if(/tekstil|giyim/.test(s))return Shirt;if(/oyuncak/.test(s))return ToyBrick;return Package;};
   return <section aria-label="Seçili ürün kategorileri" className="mx-auto w-full min-w-0 max-w-6xl px-4 pb-1 pt-4 sm:pt-5">
     <div className="flex w-full min-w-0 max-w-full flex-nowrap gap-2 overflow-x-auto overscroll-x-contain snap-x snap-proximity pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-3 md:gap-3 lg:grid-cols-6">
       {categories.map(name=>{const Icon=iconFor(name);return <Link key={name} href={b2bCategoryHref(name)} className="group flex w-[174px] shrink-0 snap-start min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-transparent md:w-auto px-2.5 py-3 text-slate-950 transition hover:border-[#ffcc00] hover:bg-amber-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 sm:px-3 sm:py-4">
