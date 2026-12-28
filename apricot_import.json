@@ -1,0 +1,2162 @@
+[
+  {
+    "no": 1,
+    "model": "APC-A120L",
+    "sku": "39093",
+    "name": "Apricot APC-A120L Lightning 1M 2.4A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "42.40",
+    "source_final_tl": "35.33",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A120L-00.jpg"
+    ]
+  },
+  {
+    "no": 2,
+    "model": "APC-A120T",
+    "sku": "39092",
+    "name": "Apricot APC-A120T Type-C 1M 2.4A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "42.40",
+    "source_final_tl": "35.33",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A120T-00.jpg"
+    ]
+  },
+  {
+    "no": 3,
+    "model": "APC-A120M",
+    "sku": "39094",
+    "name": "Apricot APC-A120M Micro USB 1M 2.4A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "42.40",
+    "source_final_tl": "35.33",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A120M-00.jpg"
+    ]
+  },
+  {
+    "no": 4,
+    "model": "APC-A130L",
+    "sku": "39097",
+    "name": "Apricot APC-A130L Lightning 1M. 3.4A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "60.06",
+    "source_final_tl": "50.05",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A130L-00.jpg"
+    ]
+  },
+  {
+    "no": 5,
+    "model": "APC-A130T",
+    "sku": "39095",
+    "name": "Apricot APC-A130T Type-C 1M 3.4A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "60.06",
+    "source_final_tl": "50.05",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A130T-00.jpg"
+    ]
+  },
+  {
+    "no": 6,
+    "model": "APC-A130M",
+    "sku": "39096",
+    "name": "Apricot APC-A130M Micro USB 1M 3.4A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "60.06",
+    "source_final_tl": "50.05",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A130M-00.jpg"
+    ]
+  },
+  {
+    "no": 7,
+    "model": "APC-A140L",
+    "sku": "39100",
+    "name": "Apricot APC-A140L Lightning 1M 3.4A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "88.32",
+    "source_final_tl": "73.60",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A140L-00.jpg"
+    ]
+  },
+  {
+    "no": 8,
+    "model": "APC-A140T",
+    "sku": "39098",
+    "name": "Apricot APC-A140T Type-C 1M 3.4A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "88.32",
+    "source_final_tl": "73.60",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A140T-00.jpg"
+    ]
+  },
+  {
+    "no": 9,
+    "model": "APC-A140M",
+    "sku": "39099",
+    "name": "Apricot APC-A140M Micro USB 1M 3.4A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "88.32",
+    "source_final_tl": "73.60",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A140M-00.jpg"
+    ]
+  },
+  {
+    "no": 10,
+    "model": "APC-PD15L",
+    "sku": "39925",
+    "name": "Apricot APC-PD15L Type-C to Lightning 1M 20W Şarj + Dat...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "77.72",
+    "source_final_tl": "64.77",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/39925.jpg"
+    ]
+  },
+  {
+    "no": 11,
+    "model": "APC-PD10T",
+    "sku": "39924",
+    "name": "Apricot APC-PD10T Type-C to Type-C 1M 25W Şarj + Data K...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "77.72",
+    "source_final_tl": "64.77",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/39924.jpg"
+    ]
+  },
+  {
+    "no": 12,
+    "model": "APC-A160T",
+    "sku": "39956",
+    "name": "Apricot APC-A160T Type-C to Type-C 1M 5 Amper Siyah Şar...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "77.72",
+    "source_final_tl": "64.77",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/39956.jpg"
+    ]
+  },
+  {
+    "no": 13,
+    "model": "APC-A160T",
+    "sku": "39957",
+    "name": "Apricot APC-A160T Type-C to Type-C 1M 5 Amper Beyaz Şar...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "77.72",
+    "source_final_tl": "64.77",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/39957.jpg"
+    ]
+  },
+  {
+    "no": 14,
+    "model": "APC-A150L",
+    "sku": "39108",
+    "name": "Apricot APC-A150L Type-C to Lightning 1M 25W Şarj + Dat...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "98.92",
+    "source_final_tl": "82.43",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A150L-00.jpg"
+    ]
+  },
+  {
+    "no": 15,
+    "model": "APC-A150T",
+    "sku": "39107",
+    "name": "Apricot APC-A150T Type-C to Type-C 1M 25W Şarj + Data K...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "98.92",
+    "source_final_tl": "82.43",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A150T-00.jpg"
+    ]
+  },
+  {
+    "no": 16,
+    "model": "APC-A250L",
+    "sku": "39110",
+    "name": "Apricot APC-A250L Type-C to Lightning 2M 25W Şarj + Dat...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "158.98",
+    "source_final_tl": "132.48",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A250L-00.jpg"
+    ]
+  },
+  {
+    "no": 17,
+    "model": "APC-A250T",
+    "sku": "39109",
+    "name": "Apricot APC-A250T Type-C to Type-C 2M 25W Şarj + Data K...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "158.98",
+    "source_final_tl": "132.48",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A250T-00.jpg"
+    ]
+  },
+  {
+    "no": 18,
+    "model": "APC-A230L",
+    "sku": "39102",
+    "name": "Apricot APC-A230L Lightning 2M 2A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "88.32",
+    "source_final_tl": "73.60",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A230L-00.jpg"
+    ]
+  },
+  {
+    "no": 19,
+    "model": "APC-A230T",
+    "sku": "39101",
+    "name": "Apricot APC-A230T Type-C 2M 2A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "88.32",
+    "source_final_tl": "73.60",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A230T-00.jpg"
+    ]
+  },
+  {
+    "no": 20,
+    "model": "APC-A230M",
+    "sku": "39103",
+    "name": "Apricot APC-A230M Micro USB 2M 2A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "88.32",
+    "source_final_tl": "73.60",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A230M-00.jpg"
+    ]
+  },
+  {
+    "no": 21,
+    "model": "APC-A240L",
+    "sku": "39105",
+    "name": "Apricot APC-A240L Lightning 2M 3A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "105.98",
+    "source_final_tl": "88.32",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A240L-00.jpg"
+    ]
+  },
+  {
+    "no": 22,
+    "model": "APC-A240T",
+    "sku": "39104",
+    "name": "Apricot APC-A240T Type-C 2M 3A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "105.98",
+    "source_final_tl": "88.32",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A240T-00.jpg"
+    ]
+  },
+  {
+    "no": 23,
+    "model": "APC-A240M",
+    "sku": "39106",
+    "name": "Apricot APC-A240M Micro USB 2M 3A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "105.98",
+    "source_final_tl": "88.32",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A240M-00.jpg"
+    ]
+  },
+  {
+    "no": 25,
+    "model": "APC-S220L",
+    "sku": "40124",
+    "name": "Apricot APC-S220L 1 Metre QC3.0 Lightning Beyaz Hızlı D...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "60.06",
+    "source_final_tl": "50.05",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-S220L_01.jpg"
+    ]
+  },
+  {
+    "no": 26,
+    "model": "APC-S220T",
+    "sku": "40123",
+    "name": "Apricot APC-S220T 1 Metre QC3.0 Type-C Beyaz Hızlı Data...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "60.06",
+    "source_final_tl": "50.05",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-S220T_01.jpg"
+    ]
+  },
+  {
+    "no": 27,
+    "model": "APC-PD27L",
+    "sku": "40133",
+    "name": "Apricot APC-PD27L PD 1 Metre Type C to Lightning PD 27W...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "88.32",
+    "source_final_tl": "73.60",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-PD27L_01.jpg"
+    ]
+  },
+  {
+    "no": 28,
+    "model": "APC-PD260T-W",
+    "sku": "40134",
+    "name": "Apricot APC-PD260T-W PD 1 Metre Type C to Type C PD 40W...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "88.32",
+    "source_final_tl": "73.60",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC_260T_Beyaz_01.jpg"
+    ]
+  },
+  {
+    "no": 29,
+    "model": "APC-PD260T-B",
+    "sku": "40135",
+    "name": "Apricot APC-PD260T-B PD 1 Metre Type C to Type C PD 40W...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "88.32",
+    "source_final_tl": "73.60",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC_260T_Siyah_01.jpg"
+    ]
+  },
+  {
+    "no": 30,
+    "model": "APC-S240T",
+    "sku": "40127",
+    "name": "Apricot APC-S240T 1 Metre QC3.4 Type-C Beyaz Metal Başl...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "98.92",
+    "source_final_tl": "82.43",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-S240T_01.jpg"
+    ]
+  },
+  {
+    "no": 31,
+    "model": "APC-S240L",
+    "sku": "40128",
+    "name": "Apricot APC-S240L 1Metre QC3.4 Lightning Beyaz Metal Ba...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "98.92",
+    "source_final_tl": "82.43",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-S240L_01.jpg"
+    ]
+  },
+  {
+    "no": 32,
+    "model": "APC-S250T",
+    "sku": "40131",
+    "name": "Apricot APC-S250T PD 1 Metre Type C to Type C 40W Meta...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "113.05",
+    "source_final_tl": "94.21",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-S250T_01.jpg"
+    ]
+  },
+  {
+    "no": 33,
+    "model": "APC-S250L",
+    "sku": "40132",
+    "name": "Apricot APC-S250L PD 1 Metre Type C to Lightning 27W Me...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "113.05",
+    "source_final_tl": "94.21",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-S250L_01.jpg"
+    ]
+  },
+  {
+    "no": 34,
+    "model": "APC-PD35L",
+    "sku": "40137",
+    "name": "Apricot APC-PD35L PD 2m Type C to Lightning C PD 27W Qu...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "141.31",
+    "source_final_tl": "117.76",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-PD35L_01.jpg"
+    ]
+  },
+  {
+    "no": 35,
+    "model": "APC-PD360T",
+    "sku": "40136",
+    "name": "Apricot APC-PD360T PD 2 Metre Type C to Type C 40W Quic...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "141.31",
+    "source_final_tl": "117.76",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-PD360T_01.jpg"
+    ]
+  },
+  {
+    "no": 36,
+    "model": "APC-S350T",
+    "sku": "40129",
+    "name": "Apricot APC-S350T 1 Metre Type C to Type C PD 40W Sarı ...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "113.05",
+    "source_final_tl": "94.21",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-S350T_01.jpg"
+    ]
+  },
+  {
+    "no": 37,
+    "model": "APC-S350L",
+    "sku": "40130",
+    "name": "Apricot APC-S350L 1 Metre Type C to Lightning PD 27W S...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "113.05",
+    "source_final_tl": "94.21",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-S350L_01.jpg"
+    ]
+  },
+  {
+    "no": 38,
+    "model": "APC-S330T",
+    "sku": "40125",
+    "name": "Apricot APC-S330T 2 Metre QC3.4 Type-C Beyaz Hızlı Data...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "98.92",
+    "source_final_tl": "82.43",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-S330T_01.jpg"
+    ]
+  },
+  {
+    "no": 39,
+    "model": "APC-S330L",
+    "sku": "40126",
+    "name": "Apricot APC-S330L 2 Metre QC3.4 Lightning Beyaz Hızlı ...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "98.92",
+    "source_final_tl": "82.43",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-S330L_01.jpg"
+    ]
+  },
+  {
+    "no": 40,
+    "model": "APC-PD460",
+    "sku": "40141",
+    "name": "Apricot APC-PD460 PD 1 Metre Type C to Type C 45 Watt Ö...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "98.92",
+    "source_final_tl": "82.43",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-PD460_01.jpg"
+    ]
+  },
+  {
+    "no": 41,
+    "model": "APC-PD560T",
+    "sku": "40140",
+    "name": "Apricot APC-PD560T 1 Metre Type C to Type C PD 5 Amper ...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "98.92",
+    "source_final_tl": "82.43",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-PD560T_01.jpg"
+    ]
+  },
+  {
+    "no": 42,
+    "model": "APC-X120",
+    "sku": "42014",
+    "name": "Apricot APC-X120 3in1 USB-A to Type-C + Lightning + Mic...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "141.31",
+    "source_final_tl": "117.76",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-X120_00.jpg"
+    ]
+  },
+  {
+    "no": 43,
+    "model": "APC-MK3IN1",
+    "sku": "42015",
+    "name": "Apricot APC-MK3IN1 3in1 Makaralı USB to Type-C + Lightn...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "211.97",
+    "source_final_tl": "176.64",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-MK3N1_00.jpg"
+    ]
+  },
+  {
+    "no": 44,
+    "model": "APC-X65",
+    "sku": "42013",
+    "name": "Apricot APC-X65 2in1 USB-A to Type-C + Lightning 65W Hı...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "123.65",
+    "source_final_tl": "103.04",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-X65_00.jpg"
+    ]
+  },
+  {
+    "no": 45,
+    "model": "APC-SP4IN1",
+    "sku": "42016",
+    "name": "Apricot APC-SP4IN1 4in1 Spiral USB-A + Type-C to Type-C...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "134.24",
+    "source_final_tl": "111.87",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-SP4N1_00.jpg"
+    ]
+  },
+  {
+    "no": 46,
+    "model": "APC-PD2IN1",
+    "sku": "42010",
+    "name": "Apricot APC-PD2IN1 2in1 Type-C to Type-C + Lightning 24...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "169.58",
+    "source_final_tl": "141.32",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-PD2N1_00.jpg"
+    ]
+  },
+  {
+    "no": 47,
+    "model": "APC-ST240T",
+    "sku": "42011",
+    "name": "Apricot APC-ST240T Telefon Standlı Type-C to Type-C 240...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "194.30",
+    "source_final_tl": "161.92",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-ST240T_00.jpg"
+    ]
+  },
+  {
+    "no": 48,
+    "model": "APC-ST240L",
+    "sku": "42012",
+    "name": "Apricot APC-ST240L Telefon Standlı Type-C to Lightning ...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "194.30",
+    "source_final_tl": "161.92",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-ST240L_00.jpg"
+    ]
+  },
+  {
+    "no": 49,
+    "model": "APC-LED27L",
+    "sku": "42018",
+    "name": "Apricot APC-LED27L Type-C to Lightning 27W LED Işıklı H...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "130.72",
+    "source_final_tl": "108.93",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-LED27L_00.jpg"
+    ]
+  },
+  {
+    "no": 50,
+    "model": "APC-LED60C",
+    "sku": "42017",
+    "name": "Apricot APC-LED60C Type-C to Type-C 60W LED Işıklı Hızl...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "130.72",
+    "source_final_tl": "108.93",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-LED60C_01.jpg"
+    ]
+  },
+  {
+    "no": 51,
+    "model": "APC-LED34A",
+    "sku": "42019",
+    "name": "Apricot APC-LED34A USB to Type-C 3.4A LED Göstergeli Hı...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "113.05",
+    "source_final_tl": "94.21",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-LED34A_00.jpg"
+    ]
+  },
+  {
+    "no": 52,
+    "model": "APC-H20L",
+    "sku": "42021",
+    "name": "Apricot APC-H20L Type-C to Lightning 1M 20W Örgülü Hızl...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "130.72",
+    "source_final_tl": "108.93",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-H20L_00.jpg"
+    ]
+  },
+  {
+    "no": 53,
+    "model": "APC-H60C",
+    "sku": "42020",
+    "name": "Apricot APC-H60C Type-C to Type-C 1M 60W Örgülü Hızlı Ş...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "130.72",
+    "source_final_tl": "108.93",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-H60C_00.jpg"
+    ]
+  },
+  {
+    "no": 54,
+    "model": "APC-H30A",
+    "sku": "42022",
+    "name": "Apricot APC-H30A USB to Type-C 1M 3.0A Örgülü Hızlı Şar...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "113.05",
+    "source_final_tl": "94.21",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-H30A_01.jpg"
+    ]
+  },
+  {
+    "no": 55,
+    "model": "APC-S30L",
+    "sku": "42024",
+    "name": "APRİCOT APC-S30L PD 1,2 Metre Type-C To Lightning 30W Q...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "158.98",
+    "source_final_tl": "132.48",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-S30L_00.jpg"
+    ]
+  },
+  {
+    "no": 56,
+    "model": "APC-S100T",
+    "sku": "42023",
+    "name": "APRİCOT APC-S100T PD 1,2 Metre Type-C To Type-C 100W Qu...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "158.98",
+    "source_final_tl": "132.48",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-S100T_00.jpg"
+    ]
+  },
+  {
+    "no": 57,
+    "model": "APC-U210",
+    "sku": "39368",
+    "name": "Apricot APC-U210 2.4A Beyaz Ev Şarj Adaptörü",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "95.39",
+    "source_final_tl": "79.49",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U210-00.jpg"
+    ]
+  },
+  {
+    "no": 58,
+    "model": "APC-U310",
+    "sku": "39369",
+    "name": "Apricot APC-U310 3.4A Beyaz Ev Şarj Adaptörü",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "130.72",
+    "source_final_tl": "108.93",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U310-00.jpg"
+    ]
+  },
+  {
+    "no": 59,
+    "model": "APC-PD20",
+    "sku": "39374",
+    "name": "Apricot APC-PD20 Type-C 20W Beyaz Ev Şarj Adaptörü",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "134.24",
+    "source_final_tl": "111.87",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-PD20-00.jpg"
+    ]
+  },
+  {
+    "no": 60,
+    "model": "APC-PD25",
+    "sku": "39376",
+    "name": "Apricot APC-PD25 Type-C 25W + Beyaz Ev Şarj Adaptörü",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "141.31",
+    "source_final_tl": "117.76",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-PD25-00.jpg"
+    ]
+  },
+  {
+    "no": 61,
+    "model": "APC-PD26",
+    "sku": "39377",
+    "name": "Apricot APC-PD26 Type-C 25W + Beyaz Ev Şarj Adaptörü",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "247.31",
+    "source_final_tl": "206.09",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-PD26-00.jpg"
+    ]
+  },
+  {
+    "no": 62,
+    "model": "APC-U422",
+    "sku": "39977",
+    "name": "Apricot APC-U422 22W Hızlı Beyaz Şarj Adaptörü",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "141.31",
+    "source_final_tl": "117.76",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U422 01.jpg"
+    ]
+  },
+  {
+    "no": 63,
+    "model": "APC-U435",
+    "sku": "39982",
+    "name": "Apricot APC-U435 25W PD Beyaz Hızlı Ev Şarj Adaptörü",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "204.91",
+    "source_final_tl": "170.76",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U435 01.jpg"
+    ]
+  },
+  {
+    "no": 64,
+    "model": "APC-U425",
+    "sku": "39983",
+    "name": "Apricot APC-U425 25W PD Beyaz Hızlı Ev Şarj Adaptörü",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "204.91",
+    "source_final_tl": "170.76",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U425 01.jpg"
+    ]
+  },
+  {
+    "no": 65,
+    "model": "APC-U425/B",
+    "sku": "40294",
+    "name": "Apricot APC-U425/B 25W PD Siyah Hızlı Ev Şarj Adaptörü",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "204.91",
+    "source_final_tl": "170.76",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/40294_00.jpg"
+    ]
+  },
+  {
+    "no": 66,
+    "model": "APC-U445/B",
+    "sku": "40213",
+    "name": "Apricot APC-U445/B 45W GaN Siyah Hızlı Ev Şarj Adaptörü",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "247.31",
+    "source_final_tl": "206.09",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/40213_001.jpg"
+    ]
+  },
+  {
+    "no": 67,
+    "model": "APC-U448",
+    "sku": "39984",
+    "name": "Apricot APC-U448 48W GaN Beyaz Hızlı Ev Şarj Adaptörü",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "282.64",
+    "source_final_tl": "235.53",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U448 01.jpg"
+    ]
+  },
+  {
+    "no": 68,
+    "model": "APC-U433",
+    "sku": "40403",
+    "name": "Apricot APC-U433 33Watt USB + PD Çıkışlı Beyaz Hızlı Ev...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "247.31",
+    "source_final_tl": "206.09",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U433_00.jpg"
+    ]
+  },
+  {
+    "no": 69,
+    "model": "APC-U426",
+    "sku": "40407",
+    "name": "Apricot APC-U426 PD+USB Çıkışlı 25W Hızlı Ev Şarj Adaptörü",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "247.31",
+    "source_final_tl": "206.09",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U426_00.jpg"
+    ]
+  },
+  {
+    "no": 70,
+    "model": "APC-U545",
+    "sku": "42056",
+    "name": "Apricot APC-U545 45WATT USB TYPE-C ÇIKŞLI ADAPTÖR",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "494.60",
+    "source_final_tl": "412.17",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U545_00.jpg"
+    ]
+  },
+  {
+    "no": 71,
+    "model": "APC-U565",
+    "sku": "42058",
+    "name": "Apricot APC-U565 65WATT ÇİFT TYPE-C VE USB ÇIKIŞLI ŞARJ...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "635.92",
+    "source_final_tl": "529.93",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U565_00.jpg"
+    ]
+  },
+  {
+    "no": 72,
+    "model": "APC-U210L",
+    "sku": "39367",
+    "name": "Apricot APC-U210L 2.4A Beyaz Lightning + Ev Şarj Adapt...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "123.65",
+    "source_final_tl": "103.04",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U210L-00.png"
+    ]
+  },
+  {
+    "no": 73,
+    "model": "APC-U210T",
+    "sku": "39366",
+    "name": "Apricot APC-U210T 2.4A Beyaz Type-C + Ev Şarj Adaptörü...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "123.65",
+    "source_final_tl": "103.04",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U210T-00.png"
+    ]
+  },
+  {
+    "no": 74,
+    "model": "APC-U210M",
+    "sku": "39365",
+    "name": "Apricot APC-U210M 2.4A Beyaz Micro USB + Ev Şarj Adapt...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "123.65",
+    "source_final_tl": "103.04",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U210M-00.png"
+    ]
+  },
+  {
+    "no": 75,
+    "model": "APC-U310L",
+    "sku": "39372",
+    "name": "Apricot APC-U310L 3.4A Beyaz Lightning + Ev Şarj Adapt...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "158.98",
+    "source_final_tl": "132.48",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U310L-00.jpg"
+    ]
+  },
+  {
+    "no": 76,
+    "model": "APC-U310T",
+    "sku": "39371",
+    "name": "Apricot APC-U310T 3.4A Beyaz Type-C + Ev Şarj Adaptörü...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "158.98",
+    "source_final_tl": "132.48",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U310T-00.jpg"
+    ]
+  },
+  {
+    "no": 77,
+    "model": "APC-U310M",
+    "sku": "39370",
+    "name": "Apricot APC-U310M 3.4A Beyaz Micro USB + Ev Şarj Adapt...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "158.98",
+    "source_final_tl": "132.48",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U310M-00.jpg"
+    ]
+  },
+  {
+    "no": 78,
+    "model": "APC-PD20L",
+    "sku": "39373",
+    "name": "Apricot APC-PD20L Type-C 20W + Type-C to Lightning Beya...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "183.71",
+    "source_final_tl": "153.09",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-PD20L-00.png"
+    ]
+  },
+  {
+    "no": 79,
+    "model": "APC-PD25C",
+    "sku": "39375",
+    "name": "Apricot APC-PD25C Type-C 25W + Type-C to Type-C Beyaz...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "197.84",
+    "source_final_tl": "164.87",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-PD25C-00.png"
+    ]
+  },
+  {
+    "no": 80,
+    "model": "",
+    "sku": "39092",
+    "name": "Apricot APC-A120T Type-C 1M 2.4A Şarj + Data Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "5299.33",
+    "source_final_tl": "4416.11",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-A120T-00.jpg"
+    ]
+  },
+  {
+    "no": 81,
+    "model": "APC-U422L",
+    "sku": "39979",
+    "name": "Apricot APC-U422L 22W Lightning Kablolu Beyaz Hızlı Ev ...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "176.64",
+    "source_final_tl": "147.20",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U422L 01.jpg"
+    ]
+  },
+  {
+    "no": 82,
+    "model": "APC-U422T",
+    "sku": "39978",
+    "name": "Apricot APC-U422T 22W TYPE-C Kablolu Beyaz Hızlı Ev Şar...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "176.64",
+    "source_final_tl": "147.20",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U422T 01.jpg"
+    ]
+  },
+  {
+    "no": 83,
+    "model": "APC-U435L",
+    "sku": "39981",
+    "name": "Apricot APC-U435L 25W PD Lightning Kablolu Beyaz Hızlı ...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "264.97",
+    "source_final_tl": "220.81",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U435L 01.jpg"
+    ]
+  },
+  {
+    "no": 84,
+    "model": "APC-U425T",
+    "sku": "39980",
+    "name": "Apricot APC-U425T 25W PD Type-C Kablolu Beyaz Hızlı Ev ...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "264.97",
+    "source_final_tl": "220.81",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U425T 01.jpg"
+    ]
+  },
+  {
+    "no": 85,
+    "model": "APC-U425T/B",
+    "sku": "40215",
+    "name": "Apricot APC-U425T/B 25W PD Type-C Kablolu Siyah Hızlı E...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "264.97",
+    "source_final_tl": "220.81",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/40215_00.jpg"
+    ]
+  },
+  {
+    "no": 86,
+    "model": "APC-U426T",
+    "sku": "40408",
+    "name": "Apricot APC-U426T 25Watt USB + PD Çıkışlı Type-C Kablol...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "317.96",
+    "source_final_tl": "264.97",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U426T_00.jpg"
+    ]
+  },
+  {
+    "no": 87,
+    "model": "APC-U426L",
+    "sku": "40409",
+    "name": "Apricot APC-U426L 25Watt USB + PD Çıkışlı Lightning Kab...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "317.96",
+    "source_final_tl": "264.97",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U426L_00.jpg"
+    ]
+  },
+  {
+    "no": 88,
+    "model": "APC-U433T",
+    "sku": "40405",
+    "name": "Apricot APC-U433T 33Watt USB + PD Çıkışlı Type-C Kablol...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "335.63",
+    "source_final_tl": "279.69",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U433T_00.jpg"
+    ]
+  },
+  {
+    "no": 89,
+    "model": "APC-U467",
+    "sku": "39985",
+    "name": "Apricot APC-U467 67W GaN TYPE-C Kablolu Beyaz EV/NOTEBO...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "264.97",
+    "source_final_tl": "220.81",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U467 01.jpg"
+    ]
+  },
+  {
+    "no": 90,
+    "model": "APC-U4120T",
+    "sku": "40212",
+    "name": "Apricot APC-U4120T 120W GaN Type-C Kablolu Beyaz Ev/Not...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "353.29",
+    "source_final_tl": "294.41",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U4120T_00.jpg"
+    ]
+  },
+  {
+    "no": 91,
+    "model": "APC-U545T",
+    "sku": "42055",
+    "name": "Apricot APC-U545T 45WATT TYPE-C VE USB ÇIKŞLI TYPE-C TO...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "777.24",
+    "source_final_tl": "647.70",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U545T_00.jpg"
+    ]
+  },
+  {
+    "no": 92,
+    "model": "APC-U565T",
+    "sku": "42057",
+    "name": "Apricot APC-U565T 65WATT ÇİFT TYPE-C VE USB ÇIKIŞLI TYP...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "883.22",
+    "source_final_tl": "736.02",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-U565T_00.jpg"
+    ]
+  },
+  {
+    "no": 93,
+    "model": "APC-CC18",
+    "sku": "39378",
+    "name": "Apricot APC-CC18 18W Araç Şarj Cihazı",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "158.98",
+    "source_final_tl": "132.48",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-CC18-00.png"
+    ]
+  },
+  {
+    "no": 94,
+    "model": "APC-CC38",
+    "sku": "39379",
+    "name": "Apricot APC-CC38 38W Araç Şarj Cihazı",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "176.64",
+    "source_final_tl": "147.20",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-CC38-00.png"
+    ]
+  },
+  {
+    "no": 95,
+    "model": "APC-CC50",
+    "sku": "39986",
+    "name": "Apricot APC-CC50 40W PD Type-C & USB-A Çift Portlu Hızl...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "211.97",
+    "source_final_tl": "176.64",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-CC50 01.jpg"
+    ]
+  },
+  {
+    "no": 96,
+    "model": "APC-CC60",
+    "sku": "39987",
+    "name": "Apricot APC-CC60 40W PD Type-C & USB-A Çift Portlu Hızl...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "247.31",
+    "source_final_tl": "206.09",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-CC60-01.jpg"
+    ]
+  },
+  {
+    "no": 97,
+    "model": "AP-USOT10",
+    "sku": "41918",
+    "name": "Apricot AP-USOT10 TYPE-C TO USB-A OTG ÇEVİRİCİ ÇİNKO AL...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "88.32",
+    "source_final_tl": "73.60",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/AP-USOT10_00.jpg"
+    ]
+  },
+  {
+    "no": 98,
+    "model": "APC-01",
+    "sku": "39878",
+    "name": "Apricot APC-01 Beyaz 3.5mm to Bluetooth Lightning Çevirici",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "105.98",
+    "source_final_tl": "88.32",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-01.jpg"
+    ]
+  },
+  {
+    "no": 99,
+    "model": "APC-02",
+    "sku": "39879",
+    "name": "Apricot APC-02 Beyaz Type-C M to 3.5mm Audio F 20cm Çev...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "105.98",
+    "source_final_tl": "88.32",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-02.jpg"
+    ]
+  },
+  {
+    "no": 100,
+    "model": "APC-03",
+    "sku": "39880",
+    "name": "Apricot APC-03 TYPE-C 3.5MM AUX AUDIO ADAPTER KABLO",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "105.98",
+    "source_final_tl": "88.32",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-03.jpg"
+    ]
+  },
+  {
+    "no": 101,
+    "model": "APC-04",
+    "sku": "39881",
+    "name": "Apricot APC-04 LIGHTNING 3.5MM AUX AUDIO ADAPTER KABLO",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "105.98",
+    "source_final_tl": "88.32",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-04.jpg"
+    ]
+  },
+  {
+    "no": 102,
+    "model": "AP-X44",
+    "sku": "39761",
+    "name": "Apricot AP-X44 1m Siyah 3.5mm Stereo Ses Aux Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "52.99",
+    "source_final_tl": "44.16",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/AP-X44.jpg"
+    ]
+  },
+  {
+    "no": 103,
+    "model": "APC-TWS01",
+    "sku": "40578",
+    "name": "Apricot APC-TWS01 Beyaz V5.1 260mah Silikon Kılıflı Lig...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "600.59",
+    "source_final_tl": "500.49",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-TWS01_00.jpg"
+    ]
+  },
+  {
+    "no": 104,
+    "model": "AP-R2",
+    "sku": "40698",
+    "name": "Apricot AP-R2 Kırmızı/Gri/Yeşil/Mavi Renkli 3 Watt USB/...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "423.95",
+    "source_final_tl": "353.29",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/AP-R2_00.jpg"
+    ]
+  },
+  {
+    "no": 105,
+    "model": "MT-44",
+    "sku": "39594",
+    "name": "Apricot TMT-44 Monitör / Tv Üst Raf / Tablet Ofis Malz...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "105.98",
+    "source_final_tl": "88.32",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/TMT44-00.jpg"
+    ]
+  },
+  {
+    "no": 106,
+    "model": "APC-PPRO",
+    "sku": "41994",
+    "name": "APRICOT APC-PPRO LED LIGHT KABLO",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "883.22",
+    "source_final_tl": "736.02",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/APC-PPRO_00.jpg"
+    ]
+  },
+  {
+    "no": 107,
+    "model": "AP-HDP1.5",
+    "sku": "40189",
+    "name": "Apricot AP-HDP1.5 HDMI to HDMI 1.5 Metre 4K Kutulu HDMI...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "70.66",
+    "source_final_tl": "58.88",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/AP-HDP1.5_00.jpg"
+    ]
+  },
+  {
+    "no": 108,
+    "model": "AP-HDK1.5",
+    "sku": "39043",
+    "name": "Apricot AP-HDK1.5 Örgülü 1.5M HDMI Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "70.66",
+    "source_final_tl": "58.88",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/RC-112-1-5-000.png"
+    ]
+  },
+  {
+    "no": 109,
+    "model": "AP-HDK3",
+    "sku": "39044",
+    "name": "Apricot AP-HDK3 Örgülü 3M HDMI Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "105.98",
+    "source_final_tl": "88.32",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/RC-112-3-0000.png"
+    ]
+  },
+  {
+    "no": 110,
+    "model": "AP-HDK5",
+    "sku": "39045",
+    "name": "Apricot AP-HDK5 Örgülü 5M HDMI Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "141.31",
+    "source_final_tl": "117.76",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/RC-112-3-000.png"
+    ]
+  },
+  {
+    "no": 111,
+    "model": "AP-HDK10",
+    "sku": "39046",
+    "name": "Apricot AP-HDK10 Örgülü 10M HDMI Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "229.63",
+    "source_final_tl": "191.36",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/RC-112-1-10-10.jpg"
+    ]
+  },
+  {
+    "no": 112,
+    "model": "AP-HDK15",
+    "sku": "39047",
+    "name": "Apricot AP-HDK15 Örgülü 15M HDMI Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "335.63",
+    "source_final_tl": "279.69",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/RC-112-1-15-000.png"
+    ]
+  },
+  {
+    "no": 113,
+    "model": "AP-HDK20",
+    "sku": "39048",
+    "name": "Apricot AP-HDK20 Örgülü 20M HDMI Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "600.59",
+    "source_final_tl": "500.49",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/RC-112-1-20-000.png"
+    ]
+  },
+  {
+    "no": 114,
+    "model": "AP-HDK25",
+    "sku": "39049",
+    "name": "Apricot AP-HDK25 Örgülü 25M HDMI Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "847.90",
+    "source_final_tl": "706.58",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/RC-112-1-25-000.png"
+    ]
+  },
+  {
+    "no": 115,
+    "model": "AP-HDK30",
+    "sku": "39050",
+    "name": "Apricot AP-HDK30 Örgülü 30M HDMI Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "1201.18",
+    "source_final_tl": "1000.98",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/RC-112-1-30-000.png"
+    ]
+  },
+  {
+    "no": 116,
+    "model": "AP-XHDM1.5",
+    "sku": "39920",
+    "name": "Apricot AP-XHDM1.5 HDMI TO HDMI 1,5 Metre v2.0 4K Kutul...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "141.31",
+    "source_final_tl": "117.76",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/AP-XHDM1.5_00.jpg"
+    ]
+  },
+  {
+    "no": 117,
+    "model": "AP-XHDM5",
+    "sku": "39922",
+    "name": "Apricot AP-XHDM5 HDMI TO HDMI 5 Metre v2.0 4K Kutulu HD...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "282.64",
+    "source_final_tl": "235.53",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/AP-XHDM5_00.jpg"
+    ]
+  },
+  {
+    "no": 118,
+    "model": "AP-XHDM10",
+    "sku": "40191",
+    "name": "Apricot AP-XHDM10 HDMI TO HDMI 10 Metre v2.0 4K Kutulu ...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "423.95",
+    "source_final_tl": "353.29",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/AP-XHDM10_00.jpg"
+    ]
+  },
+  {
+    "no": 119,
+    "model": "AP-XHDM15",
+    "sku": "40192",
+    "name": "Apricot AP-XHDM15 HDMI TO HDMI 15 Metre v2.0 4K Kutulu ...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "635.92",
+    "source_final_tl": "529.93",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/AP-XHDM15_00.jpg"
+    ]
+  },
+  {
+    "no": 120,
+    "model": "AP-XHDM20",
+    "sku": "40193",
+    "name": "Apricot AP-XHDM20 HDMI TO HDMI 20 Metre v2.0 4K Kutulu ...",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "847.90",
+    "source_final_tl": "706.58",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/AP-XHDM20_00.jpg"
+    ]
+  },
+  {
+    "no": 121,
+    "model": "AP-CAT6005",
+    "sku": "39034",
+    "name": "Apricot AP-CAT6005 50cm CAT6 Patch Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "38.86",
+    "source_final_tl": "32.38",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/Apricot-Cat6-00.jpg"
+    ]
+  },
+  {
+    "no": 122,
+    "model": "AP-CAT601",
+    "sku": "39035",
+    "name": "Apricot AP-CAT601 1M CAT6 Patch Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "45.92",
+    "source_final_tl": "38.27",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/Apricot-Cat6-00.jpg"
+    ]
+  },
+  {
+    "no": 123,
+    "model": "AP-CAT602",
+    "sku": "39036",
+    "name": "Apricot AP-CAT602 2M CAT6 Patch Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "52.99",
+    "source_final_tl": "44.16",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/Apricot-Cat6-00.jpg"
+    ]
+  },
+  {
+    "no": 124,
+    "model": "AP-CAT603",
+    "sku": "39037",
+    "name": "Apricot AP-CAT603 3M CAT6 Patch Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "60.06",
+    "source_final_tl": "50.05",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/Apricot-Cat6-00.jpg"
+    ]
+  },
+  {
+    "no": 125,
+    "model": "AP-CAT605",
+    "sku": "39051",
+    "name": "Apricot AP-CAT605 5M CAT6 Patch Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "70.66",
+    "source_final_tl": "58.88",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/Apricot-Cat6-00.jpg"
+    ]
+  },
+  {
+    "no": 126,
+    "model": "AP-CAT610",
+    "sku": "39038",
+    "name": "Apricot AP-CAT610 10M CAT6 Patch Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "105.98",
+    "source_final_tl": "88.32",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/Apricot-Cat6-00.jpg"
+    ]
+  },
+  {
+    "no": 127,
+    "model": "AP-CAT615",
+    "sku": "39039",
+    "name": "Apricot AP-CAT615 15M CAT6 Patch Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "158.98",
+    "source_final_tl": "132.48",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/Apricot-Cat6-00.jpg"
+    ]
+  },
+  {
+    "no": 128,
+    "model": "AP-CAT620",
+    "sku": "39040",
+    "name": "Apricot AP-CAT620 20M CAT6 Patch Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "194.30",
+    "source_final_tl": "161.92",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/Apricot-Cat6-00.jpg"
+    ]
+  },
+  {
+    "no": 129,
+    "model": "AP-CAT625",
+    "sku": "39041",
+    "name": "Apricot AP-CAT625 25M CAT6 Patch Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "247.31",
+    "source_final_tl": "206.09",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/Apricot-Cat6-00.jpg"
+    ]
+  },
+  {
+    "no": 130,
+    "model": "AP-CAT630",
+    "sku": "39042",
+    "name": "Apricot AP-CAT630 30M CAT6 Patch Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "317.96",
+    "source_final_tl": "264.97",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/Apricot-Cat6-00.jpg"
+    ]
+  },
+  {
+    "no": 131,
+    "model": "AP-TP1.5",
+    "sku": "39243",
+    "name": "Apricot AP-TP1.5 Premium Kalite 1.5m AC Teyp Fişi",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "42.40",
+    "source_final_tl": "35.33",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/CTP-001.jpg"
+    ]
+  },
+  {
+    "no": 132,
+    "model": "AP-USPR1.5",
+    "sku": "39026",
+    "name": "Apricot AP-USPR1.5 Mavi 1.5m USB Yazıcı Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "63.59",
+    "source_final_tl": "52.99",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/USPR-00.jpg"
+    ]
+  },
+  {
+    "no": 133,
+    "model": "AP-USPR10",
+    "sku": "39029",
+    "name": "Apricot AP-USPR10 Mavi 10m USB Yazıcı Kablosu",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "211.97",
+    "source_final_tl": "176.64",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/USPR-00.jpg"
+    ]
+  },
+  {
+    "no": 134,
+    "model": "AP-USMM0.5",
+    "sku": "39024",
+    "name": "Apricot AP-USMM0.5 Mavi 50cm USB M-M Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "70.66",
+    "source_final_tl": "58.88",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/AP-USMM-00.jpg"
+    ]
+  },
+  {
+    "no": 135,
+    "model": "AP-USEX10",
+    "sku": "39033",
+    "name": "Apricot AP-USEX10 Mavi 10m M-F USB Uzatma Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "211.97",
+    "source_final_tl": "176.64",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/cuk-150.jpg"
+    ]
+  },
+  {
+    "no": 136,
+    "model": "AP-150",
+    "sku": "37297",
+    "name": "Apricot AP-150 100M CCTV 2+1 0,50MM Kablo",
+    "brand": "Apricot",
+    "unit": "adet",
+    "price": "883.22",
+    "source_final_tl": "736.02",
+    "stock": 96,
+    "min_order_qty": 24,
+    "units_per_box": 24,
+    "images": [
+      "https://www.bayiteknoloji.com/B2bDosyalar/UrunResimleri/33932.jpg"
+    ]
+  }
+]
