@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { ArrowLeft, Boxes, Package, Search } from "lucide-react";
@@ -84,7 +84,34 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
   const label=card?.label||category;
   const displayName=subcategory?.name||label;
   useResetCategoryScroll(category + (subcategoryId || ""));
+  const subcategoryRailRef=useRef<HTMLDivElement|null>(null);
   useEffect(()=>setSearch(""),[category,subcategoryId]);
+  useEffect(()=>{
+    if(isSubcategory || !card?.subcategories?.length)return;
+    const rail=subcategoryRailRef.current;
+    if(!rail)return;
+    let paused=false;
+    const pause=()=>{paused=true};
+    const resume=()=>{paused=false};
+    rail.addEventListener("mouseenter",pause);
+    rail.addEventListener("mouseleave",resume);
+    rail.addEventListener("touchstart",pause,{passive:true});
+    rail.addEventListener("touchend",resume,{passive:true});
+    const timer=window.setInterval(()=>{
+      if(paused || rail.scrollWidth<=rail.clientWidth)return;
+      const cardWidth=rail.querySelector<HTMLElement>("a")?.getBoundingClientRect().width||250;
+      const maxScroll=rail.scrollWidth-rail.clientWidth;
+      if(rail.scrollLeft>=maxScroll-4)rail.scrollTo({left:0,behavior:"smooth"});
+      else rail.scrollBy({left:cardWidth+12,behavior:"smooth"});
+    },3500);
+    return()=>{
+      window.clearInterval(timer);
+      rail.removeEventListener("mouseenter",pause);
+      rail.removeEventListener("mouseleave",resume);
+      rail.removeEventListener("touchstart",pause);
+      rail.removeEventListener("touchend",resume);
+    };
+  },[isSubcategory,card?.subcategories?.length]);
   useEffect(()=>{
     const clean=search.trim();
     if(clean.length<2)return;
@@ -141,7 +168,7 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
           <h2 id="subcategory-heading" className="text-xl font-black">Alt Kategoriler</h2>
           <span className="text-sm text-slate-500">{card?.subcategories?.length} alt kategori</span>
         </div>
-        <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:px-0">
+        <div ref={subcategoryRailRef} className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:px-0">
           {(card?.subcategories || []).map(item => {
             const image=b2bCategoryImage(item.imageId);
             const count=products.filter(product => matchesB2BSubcategory(product,item,category)).length;
