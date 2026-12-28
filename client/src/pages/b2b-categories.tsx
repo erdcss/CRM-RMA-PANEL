@@ -141,13 +141,13 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
           <h2 id="subcategory-heading" className="text-xl font-black">Alt Kategoriler</h2>
           <span className="text-sm text-slate-500">{card?.subcategories?.length} alt kategori</span>
         </div>
-        <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0 lg:grid-cols-5">
+        <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:px-0">
           {(card?.subcategories || []).map(item => {
             const image=b2bCategoryImage(item.imageId);
             const count=products.filter(product => matchesB2BSubcategory(product,item,category)).length;
             return <Link key={item.id} href={b2bSubcategoryHref(category,item.id)}
-              className="group w-[42vw] min-w-[145px] max-w-[205px] shrink-0 snap-start overflow-hidden rounded-2xl border-0 bg-white shadow-none transition sm:w-auto sm:max-w-none">
-              <div className="flex aspect-square w-full items-center justify-center overflow-hidden bg-slate-50">
+              className="group w-[176px] min-w-[176px] shrink-0 snap-start overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:w-[190px] sm:min-w-[190px]">
+              <div className="flex h-24 w-full items-center justify-center overflow-hidden bg-slate-50 sm:h-28">
                 {image ? <img src={image} alt="" loading="lazy" className="block h-full w-full object-cover transition-transform group-hover:scale-105"/>
                   : <Boxes className="h-12 w-12 text-slate-300" aria-hidden="true"/>}
               </div>
