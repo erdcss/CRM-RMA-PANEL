@@ -493,7 +493,7 @@ export default function B2BProductPage() {
                 : isSupplier
                 ? "Tedarikçi siparişiniz satıcı onayı beklemek üzere oluşturulur. Online ödeme henüz aktif değildir."
                 : loggedIn
-                ? "Siparişinizi kart veya Havale/EFT ile tamamlayabilirsiniz."
+                ? "Havale/EFT ile ödemelerde %4 ek iskonto alabilirsiniz."
                 : "Sipariş ve sevkiyat seçenekleri giriş yaptıktan sonra aktif olur."}
             </div>
           </section>
