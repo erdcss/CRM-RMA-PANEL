@@ -1,6 +1,6 @@
-request=business-lock-widget-sales-20261223-2
-source=lock-screen-widget-with-live-daily-sales-server
+request=business-supplier-redesign-20261228
+source=supplier-workspace-redesign
 workflow=caliskan-business-ios-testflight
 bundle=com.caliskangroup.business
-requestedSource=da4bbe4349353f56e58748347553bbae92020e55
+requestedSource=683129c11a5307f34ce12da12fed9457f6cfee49
 requireNiimbot=true
