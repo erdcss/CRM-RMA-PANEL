@@ -7,8 +7,9 @@ import { Button } from "@/components/ui/button";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { MarketplaceReviewDialog, type ReviewKind } from "@/components/marketplace-review-detail";
-import { Eye, ImageOff, UserPlus } from "lucide-react";
+import { Eye, ImageOff, KeyRound, UserPlus } from "lucide-react";
 import { MarketplaceCreateSupplierDialog } from "@/components/marketplace-create-supplier-dialog";
+import { MarketplaceSupplierPasswordDialog } from "@/components/marketplace-supplier-password-dialog";
 import { MarketplaceActionDialog } from "@/components/marketplace-action-dialog";
 
 type Status = "pending" | "approved" | "rejected" | "suspended";
@@ -45,6 +46,7 @@ export default function AdminMarketplace(){
   const [selectedArchive,setSelectedArchive]=useState<number|null>(null);
   const [createSupplierOpen,setCreateSupplierOpen]=useState(false);
   const [verifyTarget,setVerifyTarget]=useState<{supplier:Review;verified:boolean}|null>(null);
+  const [passwordTarget,setPasswordTarget]=useState<Review|null>(null);
   const [selectedReview,setSelectedReview]=useState<{kind:ReviewKind;id:number}|null>(null);
   const {toast}=useToast();
   const overview=useQuery<Overview>({queryKey:["/api/admin/marketplace/overview"],staleTime:0,refetchInterval:30000});
@@ -113,6 +115,7 @@ export default function AdminMarketplace(){
     stores:queue.data?.stores||[],reels:queue.data?.reels||[],archives:[] as Review[]};
   const stats=overview.data;
   return <main className="h-full overflow-y-auto bg-background px-4 py-6 md:px-8">
+    {passwordTarget?<MarketplaceSupplierPasswordDialog key={passwordTarget.id} supplier={passwordTarget} onClose={()=>setPasswordTarget(null)}/>:null}
     <div className="mx-auto max-w-7xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><Link href="/" className="text-xs text-muted-foreground hover:underline">← Ana yönetim paneline dön</Link>
@@ -325,6 +328,12 @@ export default function AdminMarketplace(){
                  {processing==="pause:"+r.id?"İşleniyor…":r.is_admin_paused?"Yeniden Aktif Et":"Hesabı Pasife Al"}
                </Button>
              </div>:null}
+            {tab==="suppliers"?<div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <p className="text-xs text-muted-foreground">Tedarikçi şifresini unuttuysa yeni bir giriş şifresi oluşturun.</p>
+              <Button type="button" variant="outline" disabled={!!processing} onClick={()=>setPasswordTarget(r)}>
+                <KeyRound className="mr-2 h-4 w-4"/>Şifre Yenile
+              </Button>
+            </div>:null}
             {tab!=="suppliers" ?
               <div className="mt-4 border-t pt-4">
                 <Button variant={r.status==="pending"?"default":"outline"}
