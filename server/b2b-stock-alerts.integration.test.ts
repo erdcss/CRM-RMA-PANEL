@@ -167,7 +167,7 @@ test("bulk stock updates notify every waiting customer once", options, async () 
   assert.equal(sent.length, 120); assert.equal(new Set(sent.map(m => m.body)).size, 120);
 });
 
-test("admin report filters, ranks demand and the test push reaches only the admin", options, async () => {
+test("admin report filters, ranks demand and the test push reaches only the picked customer's B2B app", options, async () => {
   await setStock(CV026L, 0); await pool.query("UPDATE mp_products SET stock=0");
   for (const user of [1, 2]) await api("POST", "/api/b2b/stock-alerts/b2b/" + CV026L, user);
   await api("POST", "/api/b2b/stock-alerts/marketplace/1", 1);
@@ -181,9 +181,14 @@ test("admin report filters, ranks demand and the test push reaches only the admi
   assert.equal((await api("GET", "/api/admin/b2b-stock-alerts?q=cv-026", 4)).body.waiting.length, 2);
   assert.equal((await api("GET", "/api/admin/b2b-stock-alerts", 1)).status, 403);
   sent = [];
-  assert.equal((await api("POST", "/api/admin/b2b-stock-alerts/test", 4)).status, 403);
-  assert.equal((await api("POST", "/api/admin/b2b-stock-alerts/test", 3)).status, 200);
-  assert.deepEqual(sent.map(m => m.to), ["ExponentPushToken[admin]"]);
+  assert.equal((await api("POST", "/api/admin/b2b-stock-alerts/test", 4, { customerId: 1 })).status, 403);
+  assert.equal((await api("GET", "/api/admin/b2b-stock-alerts/test-targets", 4)).status, 403);
+  assert.ok((await api("GET", "/api/admin/b2b-stock-alerts/test-targets", 3)).body.some((t: any) => t.id === 1));
+  assert.equal((await api("POST", "/api/admin/b2b-stock-alerts/test", 3)).status, 400);
+  assert.equal((await api("POST", "/api/admin/b2b-stock-alerts/test", 3, { customerId: 3 })).status, 409);
+  assert.deepEqual(sent, []);
+  assert.equal((await api("POST", "/api/admin/b2b-stock-alerts/test", 3, { customerId: 1 })).status, 200);
+  assert.ok(sent.length > 0 && sent.every(m => /^ExponentPushToken\[a\d\]$/.test(m.to)));
 });
 
 test("favourites belong to one customer", options, async () => {

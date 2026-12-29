@@ -124,6 +124,7 @@ export default function AdminProductReports() {
   }
 
   return (
+    <div className="h-full overflow-y-auto">
     <div className="mx-auto w-full max-w-[1500px] space-y-4 p-4 md:p-6 [--s1:#2a78d6] [--s2:#008300] dark:[--s1:#338ced] dark:[--s2:#2f9e2f]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -316,6 +317,7 @@ export default function AdminProductReports() {
           )}
         </DialogContent>
       </Dialog>
+    </div>
     </div>
   );
 }

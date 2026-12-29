@@ -1,7 +1,7 @@
 import type { Express, RequestHandler } from "express";
 import { pool } from "./db";
 import { ensureB2BStockAlertTables, STOCK_ALERT_TITLE, stockAlertBody } from "./b2b-stock-alerts";
-import { sendBusinessPushToUsers, sendPushToUsers } from "./push-notifications";
+import { sendPushToUsers } from "./push-notifications";
 
 const PRODUCT_JOIN = `
   LEFT JOIN b2b_products b ON s.product_kind='b2b' AND b.id::text=s.product_id
@@ -85,19 +85,42 @@ export function registerB2BStockAlertAdmin(
     }
   });
 
-  /** Goes only to the devices of the super admin who presses the button, never to a customer. */
-  app.post("/api/admin/b2b-stock-alerts/test", requireSuperAdmin, async (req, res) => {
-    const adminId = currentUserId(req);
-    if (!adminId) return res.status(401).json({ error: "Giriş yapmanız gerekiyor" });
+  // Müşterilerin Çalışkan B2B uygulamasında bildirim alabilen hesapları.
+  const TEST_TARGETS = `SELECT u.id, ${CUSTOMER} AS customer, count(*)::int AS devices
+    FROM mobile_push_tokens t JOIN users u ON u.id=t.user_id
+    WHERE t.app='b2b' AND t.active=TRUE AND t.session_active=TRUE AND u.is_active=1 AND u.role='b2b_customer'
+    GROUP BY u.id ORDER BY max(t.updated_at) DESC`;
+
+  app.get("/api/admin/b2b-stock-alerts/test-targets", requireSuperAdmin, async (_req, res) => {
+    if (!pool) return res.status(503).json({ error: "Veritabanı bağlantısı yok" });
     try {
-      const payload = { title: "[TEST] " + STOCK_ALERT_TITLE, body: stockAlertBody("Örnek Ürün"), data: { type: "stock_alert_test" } };
-      const b2b = await sendPushToUsers([adminId], payload);
-      const business = await sendBusinessPushToUsers([adminId], payload);
-      const devices = b2b.tokenCount + business.tokenCount;
-      if (!devices) return res.status(409).json({ error: "Yönetici hesabınızla bildirimi açık bir telefon bulunamadı. Uygulamaya bu hesapla giriş yapıp bildirim iznini açın." });
-      const accepted = b2b.sent + business.sent;
-      if (!accepted) return res.status(502).json({ error: "Test bildirimi gönderilemedi. Bildirim servisi kabul etmedi." });
-      return res.json({ ok: true, devices, accepted });
+      await ensureB2BStockAlertTables();
+      res.setHeader("Cache-Control", "no-store");
+      return res.json((await pool.query(TEST_TARGETS)).rows);
+    } catch (error) {
+      console.error("Stock alert test targets failed", error);
+      return res.status(500).json({ error: "Test hesapları yüklenemedi" });
+    }
+  });
+
+  /**
+   * The test goes to the same app a real stock notice goes to: Çalışkan B2B, on the one
+   * customer account the super admin picks. Never to the Business app.
+   */
+  app.post("/api/admin/b2b-stock-alerts/test", requireSuperAdmin, async (req, res) => {
+    if (!currentUserId(req)) return res.status(401).json({ error: "Giriş yapmanız gerekiyor" });
+    const customerId = Number(req.body?.customerId);
+    if (!pool) return res.status(503).json({ error: "Veritabanı bağlantısı yok" });
+    if (!Number.isSafeInteger(customerId) || customerId <= 0) return res.status(400).json({ error: "Test alacak müşteri hesabını seçin" });
+    try {
+      await ensureB2BStockAlertTables();
+      const target = (await pool.query(TEST_TARGETS)).rows.find(row => Number(row.id) === customerId);
+      if (!target) return res.status(409).json({ error: "Bu hesapta Çalışkan B2B uygulamasında bildirimi açık bir telefon yok" });
+      const result = await sendPushToUsers([customerId], {
+        title: "[TEST] " + STOCK_ALERT_TITLE, body: stockAlertBody("Örnek Ürün"), data: { type: "stock_alert_test" },
+      });
+      if (!result.sent) return res.status(502).json({ error: "Test bildirimi gönderilemedi. Bildirim servisi kabul etmedi." });
+      return res.json({ ok: true, customer: target.customer, devices: result.tokenCount, accepted: result.sent });
     } catch (error) {
       console.error("Stock alert test push failed", error);
       return res.status(500).json({ error: "Test bildirimi gönderilemedi" });
