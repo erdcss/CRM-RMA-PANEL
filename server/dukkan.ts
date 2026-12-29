@@ -3,6 +3,7 @@ import {SHIPPING_COST_SCHEMA_SQL} from "./dukkan-shipping-cost-schema";
 import {invoicePrintBalances} from "./dukkan-invoice-print-balances";
 import {previewB2BInvoice,postB2BInvoice,listB2BSalesOrders,listB2BReturnReceipts,previewB2BReturn,receiveB2BReturn,unpostedB2BProductSales} from "./dukkan-b2b-orders";
 import {ensureB2BFulfillmentSchema} from "./b2b-order-fulfillment";
+import {BANK_APPROVAL_SCHEMA_SQL} from "./b2b-order-reference-schema";
 import {B2B_PARTY_SCHEMA,syncB2BCustomers,syncB2BCustomersIfDue} from "./dukkan-b2b-customers";
 import {SALES_DRAFT_SCHEMA_SQL,draftSchema,draftIdSchema,listSalesDrafts,saveSalesDraft,discardSalesDraft,lockDraftForPosting,markDraftPosted,seedRequestedSalesDraft,seedRequestedPurchaseDraft} from "./dukkan-sales-drafts";
 import {registerDukkanMailRoutes,dukkanEmailField,type DukkanMailService} from "./dukkan-mail";
@@ -426,6 +427,13 @@ let schemaPromise: Promise<void> | undefined;
 // even when a revision recreates its accounting entry. Payment entries retain
 // their own timestamps. All rows are restricted to the same store and party.
 
+// The daily list reads B2B approval times, which are otherwise created on first use.
+let todaySchema:Promise<unknown>|null=null;
+function ensureTodaySchema(db:NonNullable<typeof pool>){
+  if(!todaySchema)todaySchema=db.query("ALTER TABLE b2b_orders ADD COLUMN IF NOT EXISTS fulfillment_status TEXT")
+    .then(()=>db.query(BANK_APPROVAL_SCHEMA_SQL)).catch(error=>{todaySchema=null;throw error;});
+  return todaySchema;
+}
 async function ready() {
   if (!pool) throw Object.assign(new Error("PostgreSQL bağlantısı gerekli"), { status: 503 });
   if (!schemaPromise) schemaPromise = pool.query(SCHEMA)
@@ -744,6 +752,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     accountant(res);
     const sid=store(req),page=z.coerce.number().int().min(1).max(10000).default(1).parse(req.query.page);
     const db=await ready();
+    await ensureTodaySchema(db);
     const result=await db.query(dukkanTodaySql,[sid,100,(page-1)*100]);
     res.setHeader("Cache-Control","private, no-store");
     res.json({entries:result.rows.map(({total_count,...row})=>row),total:Number(result.rows[0]?.total_count||0),page});
@@ -751,6 +760,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   app.get("/api/dukkan/stores/:storeId/report/today-pdf-data",safe(async(req,res)=>{
     accountant(res);
     const sid=store(req),db=await ready();
+    await ensureTodaySchema(db);
     const rows=(await db.query(dukkanTodaySql,[sid,5000,0])).rows as Array<{id:string;kind:string;at:string;title:string;detail:string;amount:string|null;total_count:string}>;
     if(Number(rows[0]?.total_count||0)>rows.length)return res.status(413).json({error:"Bugünkü işlem sayısı tek PDF için çok fazla."});
     const ids=(prefix:string)=>rows.filter(r=>r.id.startsWith(prefix)).map(r=>r.id.slice(prefix.length));

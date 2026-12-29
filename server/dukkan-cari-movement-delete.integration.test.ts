@@ -8,8 +8,10 @@ import {dukkanTodaySql,dukkanTodayLinesSql,dukkanTodayInvoicesSql,dukkanTodayPay
 const TABLES=`
 CREATE TABLE dukkan_parties(id BIGINT PRIMARY KEY,store_id BIGINT,name TEXT);
 CREATE TABLE dukkan_banks(id BIGINT PRIMARY KEY,store_id BIGINT,name TEXT);
-CREATE TABLE dukkan_products(id BIGINT PRIMARY KEY,store_id BIGINT,name TEXT,sku TEXT,unit TEXT);
-CREATE TABLE dukkan_invoices(id BIGINT PRIMARY KEY,store_id BIGINT,party_id BIGINT,kind TEXT,invoice_no TEXT,issued_at DATE,status TEXT DEFAULT 'posted',subtotal NUMERIC,tax_total NUMERIC,grand_total NUMERIC,shipping_type TEXT,created_at TIMESTAMPTZ DEFAULT NOW());
+CREATE TABLE dukkan_products(id BIGINT PRIMARY KEY,store_id BIGINT,name TEXT,sku TEXT,unit TEXT,b2b_product_id TEXT);
+CREATE TABLE b2b_orders(id TEXT PRIMARY KEY,order_number TEXT,status TEXT DEFAULT 'paid',payment_method TEXT DEFAULT 'card',payment_status TEXT DEFAULT 'success',total_amount NUMERIC,items JSONB DEFAULT '[{"productId":"P1"}]',billing_details JSONB,customer_email TEXT,fulfillment_status TEXT,created_at TIMESTAMPTZ DEFAULT NOW());
+CREATE TABLE b2b_bank_payment_approvals(order_id TEXT PRIMARY KEY,approved_at TIMESTAMPTZ DEFAULT NOW());
+CREATE TABLE dukkan_invoices(id BIGINT PRIMARY KEY,store_id BIGINT,party_id BIGINT,kind TEXT,invoice_no TEXT,issued_at DATE,status TEXT DEFAULT 'posted',subtotal NUMERIC,tax_total NUMERIC,grand_total NUMERIC,shipping_type TEXT,b2b_order_id TEXT,created_at TIMESTAMPTZ DEFAULT NOW());
 CREATE TABLE dukkan_invoice_lines(id BIGSERIAL PRIMARY KEY,invoice_id BIGINT,product_id BIGINT,quantity NUMERIC,unit_price NUMERIC,tax_rate NUMERIC,line_total NUMERIC);
 CREATE TABLE dukkan_payments(id BIGINT PRIMARY KEY,store_id BIGINT,party_id BIGINT,direction TEXT,method TEXT,bank_id BIGINT,amount NUMERIC,note TEXT,paid_on DATE,document_no TEXT,created_at TIMESTAMPTZ DEFAULT NOW());
 CREATE TABLE dukkan_bank_movements(id BIGSERIAL PRIMARY KEY,store_id BIGINT,bank_id BIGINT,amount NUMERIC,type TEXT,note TEXT,payment_id BIGINT,created_at TIMESTAMPTZ DEFAULT NOW());
@@ -24,7 +26,7 @@ CREATE TABLE dukkan_cari_excel_rows(id BIGSERIAL PRIMARY KEY,store_id BIGINT,par
 CREATE TABLE dukkan_cari_movement_audit(id BIGSERIAL PRIMARY KEY,store_id BIGINT,party_id BIGINT,entry_id BIGINT,actor_id INT,previous_data JSONB NOT NULL,next_data JSONB NOT NULL,reason TEXT NOT NULL);
 INSERT INTO dukkan_parties VALUES(1,1,'Örnek Cari'),(2,1,'Diğer Cari'),(3,2,'Başka Mağaza');
 INSERT INTO dukkan_banks VALUES(1,1,'Örnek Banka');
-INSERT INTO dukkan_products VALUES(1,1,'Ürün','STK-1','adet');
+INSERT INTO dukkan_products(id,store_id,name,sku,unit) VALUES(1,1,'Ürün','STK-1','adet');
 INSERT INTO dukkan_invoices(id,store_id,party_id,kind,invoice_no,status,subtotal,tax_total,grand_total,shipping_type) VALUES(1,1,1,'sale','S-1','posted',1000,200,1200,'Ambar');
 INSERT INTO dukkan_invoice_lines(invoice_id,product_id,quantity,unit_price,tax_rate,line_total) VALUES(1,1,2,500,20,1200);
 INSERT INTO dukkan_payments VALUES(1,1,1,'collection','bank',1,300,'havale','2026-12-25','D-1'),(2,1,1,'collection','cash',NULL,50,NULL,'2026-12-25',NULL);
@@ -103,5 +105,28 @@ test("only operations dated today are listed, whenever they were entered",async(
   assert.deepEqual(await ids(),["bank:2","instrument:1","invoice:2","payment:1"]);
   await x.c.query("UPDATE dukkan_cari_openings SET opened_on="+today);
   assert.ok((await ids()).includes("cari:5"));
+ }finally{await x.db.close();}
+});
+
+test("today's list includes B2B sales, their collections and cari documents dated today",async()=>{
+ const x=await setup();
+ try{
+  const today="(NOW() AT TIME ZONE 'Europe/Istanbul')::date",old="NOW()-INTERVAL '3 days'";
+  await x.c.query("UPDATE dukkan_products SET b2b_product_id='P1' WHERE id=1");
+  await x.c.query("INSERT INTO b2b_orders(id,order_number,total_amount) VALUES('1','CLK-1',100),('2','CLK-2',200),('3','TEST-3',300)");
+  await x.c.query("INSERT INTO b2b_orders(id,order_number,total_amount,items) VALUES('4','CLK-4',400,'[{\"productId\":\"P1\",\"supplierId\":\"9\"}]'),('5','CLK-5',500,'[{\"productId\":\"OTHER\"}]')");
+  await x.c.query("INSERT INTO b2b_orders(id,order_number,total_amount,payment_method,payment_status,created_at) VALUES('6','CLK-6',600,'bank_transfer','bank_confirmed',"+old+"),('7','CLK-7',700,'bank_transfer','customer_reported_paid',NOW())");
+  await x.c.query("INSERT INTO b2b_orders(id,order_number,total_amount,fulfillment_status) VALUES('8','CLK-8',800,'cancelled')");
+  await x.c.query("INSERT INTO b2b_orders(id,order_number,total_amount,created_at) VALUES('9','CLK-9',900,"+old+")");
+  await x.c.query("INSERT INTO b2b_bank_payment_approvals(order_id) VALUES('6')");
+  await x.c.query("INSERT INTO dukkan_invoices(id,store_id,party_id,kind,invoice_no,grand_total,issued_at,b2b_order_id) VALUES(20,1,1,'sale','S-20',200,"+today+",'2')");
+  await x.c.query("INSERT INTO dukkan_cari_entries(id,store_id,party_id,debit,credit,description,invoice_id) VALUES(20,1,1,200,0,'Satış',20),(21,1,1,0,200,'Tahsilat',20)");
+  await x.c.query("UPDATE dukkan_cari_import_entries SET document_date="+today+" WHERE id=1");
+  const rows=(await x.c.query(dukkanTodaySql,[1,100,0])).rows,ids=rows.map(r=>r.id);
+  assert.deepEqual(ids.filter(id=>id.startsWith("b2b:")).sort(),["b2b:1","b2b:6"],"only paid, own, uninvoiced sales of today");
+  assert.ok(ids.includes("invoice:20"));assert.ok(ids.includes("b2b-collection:21"));assert.ok(!ids.includes("cari:20"));
+  assert.ok(ids.includes("cari:4"));assert.ok(!ids.includes("cari:7"));
+  assert.equal(new Set(ids).size,ids.length);
+  assert.ok((await x.c.query(dukkanTodaySql,[2,100,0])).rows.every(r=>!r.id.startsWith("b2b")));
  }finally{await x.db.close();}
 });
