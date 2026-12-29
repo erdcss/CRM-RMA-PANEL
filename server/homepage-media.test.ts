@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {imageDimensions,isSafeBannerSize,normalizeHomeLayout,addElectronicsTitleSubcategories} from './homepage-media';
+import {normalizeDesktopHero} from './desktop-hero';
+import {DEFAULT_HERO_GRADIENT,DESKTOP_HERO_MAX_BANNERS} from '../shared/desktop-hero';
 
 test('square portrait and panoramic banners all pass image dimension validation',()=>{
  for(const [width,height] of [[1080,1080],[750,1334],[1920,480],[1200,360],[640,960],[300,100]]){
@@ -184,4 +186,24 @@ test("subcategory banner references are preserved by the storefront public layou
  const config=normalizeHomeLayout({categoryCards:[{category:"Elektronik",subcategories:[{id,name:"Isıtıcı",imageId,bannerImageId:desktop,mobileBannerImageId:mobile,tags:["ısıtıcı"]},{id:"e".repeat(24),name:"Fırın",bannerImageId:"invalid"}]}]});
  const [first,second]=normalizeHomeLayout(config).categoryCards[0].subcategories;
  assert.equal(first.id,id);assert.equal(first.imageId,imageId);assert.equal(first.bannerImageId,desktop);assert.equal(first.mobileBannerImageId,mobile);assert.equal(second.bannerImageId,undefined);
+});
+
+// Kept in this file so only one test process opens the local test database.
+const heroId="a".repeat(32),heroImageId="b".repeat(32);
+test("a site without saved settings shows the hero with automatic transitions",()=>{
+ assert.deepEqual(normalizeDesktopHero(undefined),{enabled:true,autoPlay:true,intervalMs:5000,banners:[]});
+});
+test("banners keep their colours, link and buttons; unsafe values are dropped",()=>{
+ const hero=normalizeDesktopHero({enabled:false,autoPlay:false,intervalMs:60000,banners:[
+  {id:heroId,imageId:heroImageId,title:" Kış ",imageWidth:2880,imageHeight:1200,gradient:{from:"#aabbcc",to:"#112233",floor:"#445566"},showButtons:true,linkType:"category",category:"Elektronik"},
+  {id:"c".repeat(32),imageId:heroImageId,gradient:{from:"url(x)"},linkType:"url",externalUrl:"javascript:alert(1)"},
+  {id:heroId,imageId:"../x"},
+ ]});
+ assert.equal(hero.enabled,false);assert.equal(hero.autoPlay,false);assert.equal(hero.intervalMs,15000);
+ assert.equal(hero.banners.length,2);
+ assert.equal(hero.banners[0].title,"Kış");assert.equal(hero.banners[0].category,"Elektronik");assert.equal(hero.banners[0].showButtons,true);
+ assert.deepEqual(hero.banners[1].gradient,DEFAULT_HERO_GRADIENT);assert.equal(hero.banners[1].linkType,"none");assert.equal(hero.banners[1].showButtons,false);
+});
+test("the number of banners is limited",()=>{
+ assert.equal(normalizeDesktopHero({banners:Array.from({length:20},()=>({imageId:heroImageId}))}).banners.length,DESKTOP_HERO_MAX_BANNERS);
 });
