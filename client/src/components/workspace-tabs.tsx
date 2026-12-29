@@ -14,7 +14,7 @@ const adminPages: Record<string,string> = {
   "/stok-durumu":"Stok Durumu", "/siparisler":"Siparişler", "/basvurular":"Başvurular",
   "/b2b-musteriler":"B2B Müşteriler", "/whatsapp-kampanyalar":"WhatsApp Merkezi",
   "/odeme-ekrani":"Ödeme Ekranı", "/reelsler":"Reelsler", "/bildirimler":"Bildirimler", "/stok-bildirim-talepleri":"Stok Bildirim Talepleri",
-  "/ayarlar":"Ayarlar", "/yapay-zeka":"Yapay Zeka", "/meta":"Meta",
+  "/ayarlar":"Ayarlar", "/yapay-zeka":"Yapay Zeka", "/urun-raporlari":"Ürün Raporları", "/meta":"Meta",
   "/kampanyalar/sureli":"Süreli Kampanyalar", "/destek":"Destek", "/yoneticiler":"Yöneticiler"
 };
 const shopPages: Record<string,string> = {
