@@ -1,6 +1,7 @@
 import {normalizeShippingCost,normalizeShippingCarrier} from "../shared/dukkan-shipping-cost";
 import {SHIPPING_COST_SCHEMA_SQL} from "./dukkan-shipping-cost-schema";
 import {invoicePrintBalances} from "./dukkan-invoice-print-balances";
+import {B2B_ORDER_STOCK_SCHEMA,deductApprovedOrderStock} from "./b2b-order-stock";
 import {previewB2BInvoice,postB2BInvoice,listB2BSalesOrders,listB2BReturnReceipts,previewB2BReturn,receiveB2BReturn,unpostedB2BProductSales} from "./dukkan-b2b-orders";
 import {ensureB2BFulfillmentSchema} from "./b2b-order-fulfillment";
 import {BANK_APPROVAL_SCHEMA_SQL} from "./b2b-order-reference-schema";
@@ -103,6 +104,7 @@ const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS dukkan_arrival_invoice_lines_idx ON dukkan_invoice_lines(invoice_id)",
   "CREATE TABLE IF NOT EXISTS dukkan_stock_movements (id BIGSERIAL PRIMARY KEY, store_id BIGINT NOT NULL REFERENCES dukkan_stores(id), product_id BIGINT NOT NULL, delta NUMERIC(16,3) NOT NULL CHECK(delta<>0), reason TEXT NOT NULL, invoice_id BIGINT REFERENCES dukkan_invoices(id), note TEXT, created_by INTEGER NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), FOREIGN KEY(store_id,product_id) REFERENCES dukkan_products(store_id,id))",
   "ALTER TABLE dukkan_stock_movements ADD COLUMN IF NOT EXISTS request_key UUID",
+  ...B2B_ORDER_STOCK_SCHEMA,
   "ALTER TABLE dukkan_stock_movements ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ",
   "ALTER TABLE dukkan_stock_movements ADD COLUMN IF NOT EXISTS edited_by INTEGER REFERENCES users(id)",
   "ALTER TABLE dukkan_stock_movements ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ",
@@ -434,7 +436,7 @@ function ensureTodaySchema(db:NonNullable<typeof pool>){
     .then(()=>db.query(BANK_APPROVAL_SCHEMA_SQL)).catch(error=>{todaySchema=null;throw error;});
   return todaySchema;
 }
-async function ready() {
+export async function ready() {
   if (!pool) throw Object.assign(new Error("PostgreSQL bağlantısı gerekli"), { status: 503 });
   if (!schemaPromise) schemaPromise = pool.query(SCHEMA)
     .then(() => ensurePrivateProductSchema())
@@ -2442,6 +2444,10 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const p=z.object({partyId:id,taxRates:z.array(z.union([z.literal(0),z.literal(1),z.literal(10),z.literal(20)])).min(1).max(200),stockMode:z.enum(["already_applied","deduct"]),confirmed:z.literal(true),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),shippingType:z.string().trim().max(80).optional(),packageCount:z.number().int().positive().max(999999).nullable().optional(),shippingCostPayer:z.unknown().optional(),shippingCostAmount:z.unknown().optional(),shippingCarrierName:z.unknown().optional()}).parse(req.body);
     const result=await transaction(c=>postB2BInvoice(c,store(req),String(req.params.orderId),user(res),p));
     res.status(201).json(result);
+  }));
+  app.post("/api/dukkan/stores/:storeId/b2b-orders/:orderId/deduct-stock",safe(async(req,res)=>{
+    b2bAccounting(res);
+    res.json(await transaction(c=>deductApprovedOrderStock(c,store(req),String(req.params.orderId),user(res))));
   }));
   app.get("/api/dukkan/stores/:storeId/b2b-returns",safe(async(req,res)=>{
     b2bAccounting(res);res.setHeader("Cache-Control","private,no-store");

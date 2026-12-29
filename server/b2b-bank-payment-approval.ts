@@ -3,6 +3,8 @@ import type { Express, Request, RequestHandler } from "express";
 import { pool } from "./db";
 import { notifyB2BEvent } from "./b2b-notification-center";
 import { isMarketplaceLine,deductMarketplaceStock,notifyVerifiedSupplierOrder,removePurchasedMarketplaceCartItems } from "./marketplace-paid-orders";
+import { deductB2BOrderStock } from "./b2b-order-stock";
+import { ready as ensureDukkanSchema } from "./dukkan";
 import { ensureSupplierSalesLedger, recordVerifiedSupplierSales } from "./b2b-supplier-sales-ledger";
 
 type UserIdResolver = (req: Request) => number | undefined;
@@ -37,6 +39,7 @@ export function registerB2BBankPaymentApproval(
     try {
       await ensureAudit();
       await ensureSupplierSalesLedger();
+      await ensureDukkanSchema();
       const client = await pool.connect();
       let order: {
         id: string; user_id: number; order_number: string;
@@ -83,6 +86,7 @@ export function registerB2BBankPaymentApproval(
           for(const line of purchasedItems){
             if(isMarketplaceLine(line) && !await deductMarketplaceStock(client,line))stockReview=true;
           }
+          await deductB2BOrderStock(client,confirmedOrder,actor);
           if(stockReview){
             await client.query("UPDATE b2b_orders SET status='paid_stock_review' WHERE id=$1",[record.id]);
             confirmedOrder.status='paid_stock_review';

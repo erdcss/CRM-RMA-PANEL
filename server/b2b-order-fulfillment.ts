@@ -3,6 +3,7 @@ import type {PoolClient} from "pg";
 import {pool} from "./db";
 import {ensureB2BNotificationTables} from "./b2b-notification-center";
 import {ensureMobilePushTable,sendPushToUsers} from "./push-notifications";
+import {restoreB2BOrderStock} from "./b2b-order-stock";
 import {isValidB2BOrderId} from "./b2b-order-reference-schema";
 import {allowedFulfillmentTransition,fulfillmentStatus,FULFILLMENT_LABELS,isFulfillmentStatus,type FulfillmentStatus} from "../shared/b2b-order-fulfillment";
 import {checkShipment,shipmentProgress,type Shipment,type ShipmentLine} from "../shared/b2b-order-shipments";
@@ -184,6 +185,15 @@ export function registerB2BFulfillmentRoutes(app:Express,requireAdmin:RequestHan
     }
     const msg=messages[next];
     await setStatus(c,id,next);
+    if(next==="cancelled"){
+     const out=new Map<string,number>();
+     for(const l of shipmentProgress(found.items,await loadShipments(c,id),previous==="shipped")){
+      const item=found.items[l.line],productId=String(item?.productId||"");
+      const units=l.shipped===l.ordered?Number(item?.totalUnits)||l.ordered*(l.unitsPerBox||1):l.shipped*(l.unitsPerBox||1);
+      if(units>0)out.set(productId,(out.get(productId)||0)+units);
+     }
+     await restoreB2BOrderStock(c,id,actor,out);
+    }
     await notify(c,found,actor,previous,next,{title:msg.title,body:msg.body(String(found.order_number))},"order_fulfillment:"+id+":"+next);
     await c.query("COMMIT");changed=true;
    }
