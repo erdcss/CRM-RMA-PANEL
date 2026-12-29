@@ -11,6 +11,8 @@ type Query = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[
  * aynı ürünü aynı gün tekrar eklemesi bir kez sayılır. Kayıt hatası sepeti asla bozmaz.
  */
 export const CART_EVENT_SCHEMA_SQL = `
+-- Kilit alınamazsa bekleme; yoksa arkadaki sorgular da sıraya girer.
+SET LOCAL lock_timeout = '3s';
 CREATE TABLE IF NOT EXISTS b2b_cart_events (
   id BIGSERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -177,7 +179,12 @@ export function parseReportRange(from: unknown, to: unknown) {
 
 export function registerProductReportRoutes(app: Express, requireAdmin: RequestHandler) {
   // Sayım, ilk rapor açılışını beklemeden sunucu başlarken başlar.
-  if (pool) void ensureCartEventSchema().catch(error => console.error("Cart event schema failed:", error));
+  // Kilit yüzünden kurulamazsa birkaç kez daha denenir.
+  const start = (left: number) => void ensureCartEventSchema().catch(error => {
+    console.error("Cart event schema failed:", error);
+    if (left > 0) setTimeout(() => start(left - 1), 60_000).unref();
+  });
+  if (pool) start(5);
 
   app.get("/api/admin/product-report", requireAdmin, async (req, res) => {
     res.setHeader("Cache-Control", "private, no-store");
