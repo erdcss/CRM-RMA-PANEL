@@ -352,7 +352,7 @@ export default function DukkanSalesInvoiceEdit({id}:{id:string}){
                 <input className={field+" mt-1"} type="number" min="0" max="100" step="0.01" required value={line.taxRate} onChange={e=>changeLine(index,"taxRate",e.target.value)}/>
               </label>}
             <div className="flex items-end justify-end md:col-span-2">
-              <button className={btn+" text-red-700"} type="button" disabled={lines.length<=1&&!isArchiveEdit} onClick={()=>setLines(old=>old.filter((_,i)=>i!==index))}><Trash2 size={15}/> Kaldır</button>
+              <button className={btn+" text-red-700"} type="button" disabled={busy} aria-label="Fatura kalemini çıkar" onClick={()=>setLines(old=>old.filter((_,i)=>i!==index))}><Trash2 size={15}/> Fatura kalemini çıkar</button>
             </div>
           </div>)}</div>
           {!isArchiveEdit&&<p className="mt-4 text-right text-lg font-black">Toplam: {money(total)}</p>}
