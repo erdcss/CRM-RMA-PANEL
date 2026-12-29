@@ -59,8 +59,8 @@ export function registerDukkanMailRoutes(app:Express,d:Dependencies){
   return (["invoice","shipment"] as Kind[]).map(k=>({...defaults[k],...r.rows.find(x=>x.kind===k)} as Template));
  }
  async function prepare(p:Pool,sid:number,iid:number,kind:Kind){
-  const r=await p.query("SELECT i.*,i.issued_at::text AS date_text,p.name AS party_name,p.email AS party_email,p.tax_number AS party_tax_number,p.phone AS party_phone,s.name AS store_name FROM dukkan_invoices i JOIN dukkan_parties p ON p.store_id=i.store_id AND p.id=i.party_id JOIN dukkan_stores s ON s.id=i.store_id WHERE i.store_id=$1 AND i.id=$2 AND i.kind='sale' AND i.status='posted' AND i.b2b_order_id IS NULL",[sid,iid]);
-  const doc=r.rows[0];if(!doc)fail("Manuel satış faturası bulunamadı.",404);
+  const r=await p.query("SELECT i.*,i.issued_at::text AS date_text,p.name AS party_name,p.email AS party_email,p.tax_number AS party_tax_number,p.phone AS party_phone,s.name AS store_name FROM dukkan_invoices i JOIN dukkan_parties p ON p.store_id=i.store_id AND p.id=i.party_id JOIN dukkan_stores s ON s.id=i.store_id WHERE i.store_id=$1 AND i.id=$2 AND i.kind='sale' AND i.status='posted' AND (i.b2b_order_id IS NULL OR $3::text='invoice')",[sid,iid,kind]);
+  const doc=r.rows[0];if(!doc)fail(kind==="shipment"?"Sevk bildirimi için manuel satış faturası bulunamadı. B2B siparişlerinde Sevk Et işlemini kullanın.":"Satış faturası bulunamadı.",404);
   const rec=await p.query("SELECT settings FROM dukkan_invoice_form_templates WHERE store_id=$1 AND kind='sale'",[sid]);
   const form=resolveInvoiceFormForStore("sale",rec.rows[0]?.settings,doc.store_name);
   const recipients=parseDukkanEmails(doc.party_email);
