@@ -1,7 +1,8 @@
 import {normalizeShippingCost,normalizeShippingCarrier} from "../shared/dukkan-shipping-cost";
 import {SHIPPING_COST_SCHEMA_SQL} from "./dukkan-shipping-cost-schema";
 import {invoicePrintBalances} from "./dukkan-invoice-print-balances";
-import {previewB2BInvoice,postB2BInvoice,listB2BReturnReceipts,previewB2BReturn,receiveB2BReturn,unpostedB2BProductSales} from "./dukkan-b2b-orders";
+import {previewB2BInvoice,postB2BInvoice,listB2BSalesOrders,listB2BReturnReceipts,previewB2BReturn,receiveB2BReturn,unpostedB2BProductSales} from "./dukkan-b2b-orders";
+import {ensureB2BFulfillmentSchema} from "./b2b-order-fulfillment";
 import {B2B_PARTY_SCHEMA,syncB2BCustomers,syncB2BCustomersIfDue} from "./dukkan-b2b-customers";
 import {SALES_DRAFT_SCHEMA_SQL,draftSchema,draftIdSchema,listSalesDrafts,saveSalesDraft,discardSalesDraft,lockDraftForPosting,markDraftPosted,seedRequestedSalesDraft,seedRequestedPurchaseDraft} from "./dukkan-sales-drafts";
 import {registerDukkanMailRoutes,dukkanEmailField,type DukkanMailService} from "./dukkan-mail";
@@ -2415,6 +2416,12 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   }));
 
   const b2bAccounting=(res:Response)=>{if(!res.locals.dukkanAdmin)deny("B2B yönetici yetkisi gerekiyor");accountant(res);};
+  app.get("/api/dukkan/stores/:storeId/b2b-orders",safe(async(req,res)=>{
+    if(!res.locals.dukkanAdmin)deny("B2B yönetici yetkisi gerekiyor");
+    res.setHeader("Cache-Control","private,no-store");
+    const db=await ready();await ensureB2BFulfillmentSchema();
+    res.json(await listB2BSalesOrders(db,store(req),String(req.query.q||"")));
+  }));
   app.get("/api/dukkan/stores/:storeId/b2b-orders/:orderId/invoice",safe(async(req,res)=>{
     b2bAccounting(res);res.setHeader("Cache-Control","private,no-store");
     const db=await ready();await syncB2BCustomersIfDue(db,store(req)).catch(error=>console.error("B2B customer refresh failed",error instanceof Error?error.message:"unknown"));

@@ -4,6 +4,7 @@ import {DukkanMoneyInput} from "@/components/dukkan-money-input";
 import {exportDukkanInvoicePdf,renderDukkanInvoicePdf,showDukkanInvoicePrint} from "@/lib/dukkan-invoice-pdf";
 import "@/styles/dukkan-invoice-lines.css";
 import AdminOrders from "@/pages/admin-orders";
+import {DukkanSalesB2BOrders} from "@/components/dukkan-sales-b2b-orders";
 import {EdmWorkspace} from "@/pages/admin-edm";
 import {DukkanB2BInvoiceCreate} from "@/components/dukkan-b2b-order-accounting";
 import {DukkanSalesDrafts} from "@/components/dukkan-sales-drafts";
@@ -1501,11 +1502,12 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
             {invoiceList&&<div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div className="relative w-full max-w-xl">
                 <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
-                <input type="search" aria-label="Fatura ara" placeholder="Fatura numarası veya cari firma adı ile ara..." maxLength={160} className={inputClass+" w-full pl-10 pr-12 [&::-webkit-search-cancel-button]:appearance-none"} value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)}/>
+                <input type="search" aria-label="Fatura ara" placeholder={section==="sales"&&isAdmin?"Fatura no, sipariş no veya cari firma adı ile ara...":"Fatura numarası veya cari firma adı ile ara..."} maxLength={160} className={inputClass+" w-full pl-10 pr-12 [&::-webkit-search-cancel-button]:appearance-none"} value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)}/>
                 {invoiceSearch&&<button type="button" aria-label="Aramayı temizle" title="Aramayı temizle" onClick={()=>setInvoiceSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={17}/></button>}
               </div>
               {searching&&<span role="status" className="text-xs font-semibold text-slate-500">{searchLoading?"Aranıyor...":searchError?"Arama başarısız":displayed.length+" eşleşen fatura"}</span>}
             </div>}
+            {section==="sales"&&invoiceList&&isAdmin&&currentStore&&<DukkanSalesB2BOrders key={storeId} storeId={storeId} search={invoiceSearch} refresh={refresh} canInvoice={canReviseInvoice&&isWriter}/>}
             {section!=="stock"&&!(standaloneInvoiceCreate&&["sales","purchases"].includes(section))&&!(standaloneProductCreate&&section==="products")&&<div className="overflow-x-auto rounded-2xl border border-[#e8eef7]">
               <table className={"w-full border-collapse text-left text-sm "+(section==="products"?"min-w-[1120px]":isCariSection?"min-w-[940px] table-fixed !text-xs":"min-w-[650px]")}>
                 {isCariSection&&<colgroup>{isManager&&canAccount&&<col className="w-[30px]"/>}<col className="w-[65px]"/><col className="w-[82px]"/><col/><col className="w-[88px]"/><col className="w-[105px]"/><col className="w-[118px]"/><col className="w-[123px]"/>{isWriter&&canAccount&&<col className={isManager?"w-[148px]":"w-[96px]"}/>}</colgroup>}

@@ -3,6 +3,8 @@ import type {Pool,PoolClient} from "pg";
 import {randomUUID} from "node:crypto";
 import {linkedB2BParty} from "./dukkan-b2b-customers";
 import {isValidB2BOrderId} from "./b2b-order-reference-schema";
+import {ADMIN_PAID_B2B_ORDER_SQL,SHIPPED_BOXES_SQL} from "./b2b-approved-order-filter";
+import {orderedBoxes} from "../shared/b2b-order-shipments";
 
 type DB=Pool|PoolClient;
 const fail=(message:string,status=409):never=>{throw Object.assign(new Error(message),{status});};
@@ -136,6 +138,12 @@ export async function postB2BInvoice(c:PoolClient,storeId:number,orderId:string,
   // Verified payment is recorded against the same invoice, not as a fabricated bank deposit.
   await c.query("INSERT INTO dukkan_cari_entries(store_id,party_id,debit,credit,description,invoice_id) VALUES($1,$2,$3,0,$4,$5),($1,$2,0,$3,$6,$5)",[storeId,input.partyId,money(total),note+" · Satış "+invoice.invoice_no,invoice.id,note+" · Doğrulanmış tahsilat "+order.order_number]);
   return invoice;
+}
+/** The Siparişler queue for the sales screen: collected payments only, so transfers awaiting bank approval never appear. */
+export async function listB2BSalesOrders(db:DB,storeId:number,search=""){
+  const term=search.trim().slice(0,160).replace(/[\\%_]/g,"\\$&");
+  const r=await db.query("SELECT id::text AS id,order_number,COALESCE(NULLIF(billing_details->>'companyName',''),customer_email,'B2B müşteri') AS customer,status,payment_method,total_amount,created_at,fulfillment_status,items,"+SHIPPED_BOXES_SQL+",(SELECT jsonb_build_object('id',i.id::text,'invoice_no',i.invoice_no,'status',i.status) FROM dukkan_invoices i WHERE i.b2b_order_id=b2b_orders.id::text AND i.store_id=$1 LIMIT 1) AS invoice FROM b2b_orders WHERE ("+ADMIN_PAID_B2B_ORDER_SQL+") AND ($2='' OR concat_ws(' ',order_number,customer_email,billing_details->>'companyName') ILIKE '%'||$2||'%') ORDER BY created_at DESC LIMIT 250",[storeId,term]);
+  return r.rows.map(({items,...row})=>({...row,ordered_boxes:orderedBoxes(items)}));
 }
 export async function listB2BReturnReceipts(db:DB,storeId:number){
   const rows=await db.query("SELECT r.id::text,r.order_number,r.status,r.reason,r.created_at,o.id::text AS order_id,i.id AS invoice_id,receipt.return_id AS received_id,COALESCE(p.name,NULLIF(o.billing_details->>'companyName',''),o.customer_email,'B2B müşteri') AS customer FROM b2b_returns r JOIN b2b_orders o ON o.order_number=r.order_number AND o.user_id=r.user_id LEFT JOIN dukkan_invoices i ON i.b2b_order_id=o.id::text AND i.store_id=$1 AND i.status='posted' LEFT JOIN dukkan_parties p ON p.id=i.party_id AND p.store_id=i.store_id LEFT JOIN dukkan_b2b_return_receipts receipt ON receipt.return_id=r.id::text WHERE i.id IS NOT NULL OR EXISTS (SELECT 1 FROM dukkan_products dp JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(o.items)='array' THEN o.items ELSE '[]'::jsonb END) line(item) ON line.item->>'productId'=dp.b2b_product_id WHERE dp.store_id=$1) ORDER BY r.created_at DESC,r.id DESC LIMIT 200",[storeId]);
