@@ -279,7 +279,7 @@ export default function B2BProductPage() {
 
           <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-6">
             <div className="text-xs text-slate-500">Stok Kodu: <b className="text-slate-700">{product.sku || "—"}</b></div>
-            <h1 className="mt-2 text-xl font-black leading-tight sm:text-3xl">{product.name || "Ürün"}</h1>
+            <h1 className="mt-2 break-words text-base font-medium leading-snug text-slate-900 sm:text-xl">{product.name || "Ürün"}</h1>
             <Link
                href={isSupplier ? "/magaza/" + encodeURIComponent(product.seller_slug!) : "/"}
                className="mt-4 flex items-center gap-3 rounded-xl border border-slate-200 bg-blue-50/50 p-3 transition hover:border-blue-300 hover:bg-blue-50"
