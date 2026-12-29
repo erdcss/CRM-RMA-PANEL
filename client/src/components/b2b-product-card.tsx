@@ -78,7 +78,7 @@ export function B2BProductCard({
         </div>
         <div className="flex min-w-0 flex-1 flex-col p-2 sm:p-3">
           <div className="truncate text-[10px] text-slate-400 sm:text-[11px]">{product.sku || "STOK"}</div>
-          <h3 className="mt-1 min-h-9 line-clamp-2 break-words text-xs font-semibold leading-[18px] sm:min-h-10 sm:text-sm sm:leading-5">{product.name || "Ürün"}</h3>
+          <h3 className="mt-1 min-w-0 break-words whitespace-normal text-xs font-medium leading-[18px] sm:text-sm sm:leading-5">{product.name || "Ürün"}</h3>
           {sellerName ? (
             <p className={`mt-1 flex min-w-0 items-center gap-1 text-[10px] sm:text-[11px] ${cannotOrder ? "text-slate-400" : "text-slate-600"}`} aria-label={"Satıcı: " + sellerName}>
               <BadgeCheck className={`h-3.5 w-3.5 shrink-0 ${cannotOrder ? "text-slate-400" : "text-green-600"}`} />
