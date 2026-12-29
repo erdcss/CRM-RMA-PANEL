@@ -2,6 +2,7 @@ import { MOBILE_SLIDER_BANNER_PURPOSE, isExactMobileSliderBannerSize, mobileSlid
 import { randomBytes } from "node:crypto";
 import type { Express, RequestHandler } from "express";
 import { pool } from "./db";
+import { DESKTOP_HERO_PURPOSE, desktopHeroSizeError, isDesktopHeroSize } from "../shared/desktop-hero";
 import {normalizeRoundBottomBanner, type RoundBottomBanner} from "./round-bottom-banner";
 
 // Images live in Postgres rather than Railway's ephemeral filesystem. The mobile
@@ -79,7 +80,7 @@ type Banner = {
   linkType:BannerLinkType;productId:string|number|null;pagePath:string;externalUrl:string;
   category?:string;subcategoryId?:string;
 };
-function safeBannerLink(item:any):Pick<Banner,'linkType'|'productId'|'pagePath'|'externalUrl'|'category'|'subcategoryId'> {
+export function safeBannerLink(item:any):Pick<Banner,'linkType'|'productId'|'pagePath'|'externalUrl'|'category'|'subcategoryId'> {
   const type:BannerLinkType = ['product','page','url','category','subcategory'].includes(item?.linkType)
     ? item.linkType : 'none';
   const rawId=item?.productId;
@@ -496,6 +497,9 @@ export function registerHomepageMediaRoutes(app: Express, requireAdmin: RequestH
     }
     if (req.body?.purpose === SLIDER_BANNER_PURPOSE && !isExactSliderBannerSize(dimensions)) {
       return res.status(400).json({ error: sliderBannerSizeError(dimensions) });
+    }
+    if (req.body?.purpose === DESKTOP_HERO_PURPOSE && !isDesktopHeroSize(dimensions)) {
+      return res.status(400).json({ error: desktopHeroSizeError(dimensions) });
     }
     if(req.body?.purpose===MOBILE_SLIDER_BANNER_PURPOSE&&!isExactMobileSliderBannerSize(dimensions))return res.status(400).json({error:mobileSliderBannerSizeError(dimensions)});
     const id = randomBytes(16).toString("hex");

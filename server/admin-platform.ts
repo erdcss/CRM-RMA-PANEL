@@ -31,6 +31,7 @@ import {
   saveVideoDataUrl,
 } from "./image-storage";
 import { getMobileHomeLayout, saveMobileHomeLayout, registerHomepageMediaRoutes, validateNewSliderBannerImages, SliderBannerValidationError } from "./homepage-media";
+import { registerDesktopHeroRoutes } from "./desktop-hero";
 import { registerReelMediaRoutes, saveCompatibleReelVideo, migrateLegacyReelVideo } from "./reels-media";
 import {activateCaliskanMetaDataset,CALISKAN_META_PIXEL_ID} from "./b2b-meta-dataset";
 
@@ -774,6 +775,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
   });
   registerB2BLivePageDashboard(app, requireAdmin);
   registerHomepageMediaRoutes(app, requireAdmin);
+  registerDesktopHeroRoutes(app, requireAdmin);
   registerReelMediaRoutes(app, requireAdmin);
 
   app.get("/api/public/branding-asset/:key", async (req, res) => {
