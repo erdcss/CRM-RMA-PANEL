@@ -47,7 +47,6 @@ import AdminPaymentSettingsPage from "@/pages/admin-payment-settings";
 import AdminReels from "@/pages/admin-reels";
 import AdminNotifications from "@/pages/admin-notifications";
 import AdminStockAlerts from "@/pages/admin-stock-alerts";
-import AdminProductReports from "@/pages/admin-product-reports";
 import Dukkan from "@/pages/dukkan";
 import DukkanProductEdit from "@/pages/dukkan-product-edit";
 import DukkanCariEdit from "@/pages/dukkan-cari-edit";
@@ -128,7 +127,6 @@ function Router() {
       <Route path="/destek" component={AdminSupport} />
       <Route path="/yoneticiler" component={Yoneticiler} />
       <Route path="/yapay-zeka" component={YapayZeka} />
-      <Route path="/urun-raporlari" component={AdminProductReports} />
       <Route path="/urunler" component={AdminProducts} />
       <Route path="/urunler/ekle" component={AdminProductAdd} />
       <Route path="/urunler/ai-aktar" component={AdminProductAiImport} />

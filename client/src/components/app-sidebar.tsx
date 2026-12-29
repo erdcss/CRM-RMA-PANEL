@@ -1,7 +1,6 @@
 import {useEffect,useState} from "react";
 import {AnimatePresence,motion,useReducedMotion} from "framer-motion";
 import {
-  ChartColumn,
   LayoutDashboard,
   FileText,
   BarChart3,
@@ -80,7 +79,6 @@ const standaloneItems = [
   { title: "Stok Bildirim Talepleri", url: "/stok-bildirim-talepleri", icon: BellRing },
   { title: "Ayarlar", url: "/ayarlar", icon: Settings },
   { title: "Yapay Zeka", url: "/yapay-zeka", icon: Sparkles },
-  { title: "Ürün Raporları", url: "/urun-raporlari", icon: ChartColumn },
 ];
 
 export function AppSidebar({ username, role }: { username: string; role: string }) {
