@@ -21,12 +21,13 @@ export function B2BSearchTrigger({ query, onOpen, onClear }: { query: string; on
         onClick={onOpen}
         aria-haspopup="dialog"
         aria-label={query ? `Aramayı düzenle: ${query}` : PLACEHOLDER}
-        className="flex h-11 w-full min-w-0 cursor-text items-center gap-2 rounded-xl border border-[#ffcc00] bg-slate-50 pl-3 pr-11 text-left shadow-sm transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffcc00]/50"
+        className="flex h-11 w-full min-w-0 cursor-text items-center gap-2 rounded-xl border border-[#ffcc00] bg-slate-50 pl-3 pr-11 text-left shadow-sm transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffcc00]/50 md:h-12 md:rounded-full md:border-slate-300 md:bg-white md:pl-6 md:pr-14 md:shadow-none md:hover:border-slate-950 md:focus-visible:ring-slate-950"
       >
-        <Search aria-hidden="true" className="h-5 w-5 shrink-0 text-slate-600" />
+        <Search aria-hidden="true" className="h-5 w-5 shrink-0 text-slate-600 md:hidden" />
         <span className={`truncate ${query ? "text-slate-950" : "text-slate-500"}`}>{query || PLACEHOLDER}</span>
+        <span aria-hidden="true" className="absolute right-1.5 hidden h-9 w-9 items-center justify-center rounded-full bg-[#0b0b0c] text-[#ffcc00] md:flex"><Search className="h-[18px] w-[18px]" strokeWidth={2.6} /></span>
       </button>
-      {query ? <button type="button" aria-label="Aramayı temizle" onClick={onClear} className="absolute right-1 flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500"><X className="h-5 w-5" /></button> : null}
+      {query ? <button type="button" aria-label="Aramayı temizle" onClick={onClear} className="absolute right-1 flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-amber-100 md:right-12 md:rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500"><X className="h-5 w-5" /></button> : null}
     </div>
   );
 }

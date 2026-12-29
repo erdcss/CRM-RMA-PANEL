@@ -78,7 +78,7 @@ type Banner = {
   linkType:BannerLinkType;productId:string|number|null;pagePath:string;externalUrl:string;
   category?:string;subcategoryId?:string;
 };
-function safeBannerLink(item:any):Pick<Banner,'linkType'|'productId'|'pagePath'|'externalUrl'|'category'|'subcategoryId'> {
+export function safeBannerLink(item:any):Pick<Banner,'linkType'|'productId'|'pagePath'|'externalUrl'|'category'|'subcategoryId'> {
   const type:BannerLinkType = ['product','page','url','category','subcategory'].includes(item?.linkType)
     ? item.linkType : 'none';
   const rawId=item?.productId;

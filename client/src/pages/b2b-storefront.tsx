@@ -14,7 +14,8 @@ import { loadApprovedSupplierProducts, type UnifiedB2BProduct } from "@/lib/b2b-
 import { loadB2BHomepageCategories, b2bCategoryImage, b2bCategoryHref, b2bSubcategoryHref, type HomeBanner, type B2BHomepageCategories } from "@/lib/b2b-categories";
 import { B2BCategoryTiles } from "@/components/b2b-category-tiles";
 import { homepageCategorySections, availableProductsFirst, splitHomepageProducts, nextHomepageArrivalExpiry } from "@/lib/b2b-homepage-products";
-import {B2BRoundCampaignButton} from "@/components/b2b-round-campaign-button";
+import {B2BRoundCampaignButton,campaignIsVisible} from "@/components/b2b-round-campaign-button";
+import { B2BDesktopHero, useDesktopHero } from "@/components/b2b-desktop-hero";
 import { B2BTimedOffer } from "@/components/b2b-timed-offer";
 
 type SessionUser = {
@@ -133,6 +134,8 @@ export default function B2BStorefront() {
     staleTime: 15_000,
   });
 
+  const hero = useDesktopHero(bannerHref);
+
   const isSearching = query.trim().length > 0;
   const filtered = useMemo(() => searchB2BProducts(products, query), [products, query]);
 
@@ -147,6 +150,7 @@ export default function B2BStorefront() {
   return (
     <div className="min-h-screen w-full min-w-0 max-w-full bg-[#f6f7f9] text-slate-950">
       <B2BHeader
+        backdrop={hero.backdrop}
         middle={<B2BSearchTrigger query={query} onOpen={openSearch} onClear={() => setQuery("")} />}
       />
       <B2BSearchPanel
@@ -166,6 +170,7 @@ export default function B2BStorefront() {
       />
 
       {!isSearching && <>
+      {hero.visible ? <B2BDesktopHero hero={hero} paused={searchOpen} showFlash={campaignIsVisible(homepage.roundBottomBanner)} /> : null}
       {homepage.categories.length > 0 ? (
         <section className="mx-auto w-full min-w-0 max-w-6xl px-4 pb-3 pt-3 sm:pb-4 sm:pt-4" aria-labelledby="homepage-categories-title">
           <div className="mb-2 flex items-center justify-between gap-3">
