@@ -14,7 +14,7 @@ import { BUSINESS_PRODUCT_CATALOG_SQL, selectBusinessProductImage } from "./busi
 import { readBusinessWidgetSummary, LIVE_PAID_B2B_ORDER_SQL, LIVE_PLACED_B2B_ORDER_SQL, TODAY_SALES_SQL } from "./business-widget-summary";
 import {ensurePrivateProductSchema,parseAssignedCustomerId,approvedCustomerExists} from "./b2b-private-products";
 import { ensureB2BCustomerUsageSchema } from "./b2b-customer-insights";
-import { APPROVED_B2B_ORDER_SQL, ADMIN_PAID_B2B_ORDER_SQL, ADMIN_BANK_REVIEW_B2B_ORDER_SQL, ADMIN_MANAGEABLE_B2B_ORDER_SQL, ISTANBUL_TODAY_B2B_ORDER_SQL, DASHBOARD_ORDER_CUSTOMER_FIELDS_SQL, DASHBOARD_ORDER_CUSTOMER_JOINS_SQL } from "./b2b-approved-order-filter";
+import { SHIPPED_BOXES_SQL, APPROVED_B2B_ORDER_SQL, ADMIN_PAID_B2B_ORDER_SQL, ADMIN_BANK_REVIEW_B2B_ORDER_SQL, ADMIN_MANAGEABLE_B2B_ORDER_SQL, ISTANBUL_TODAY_B2B_ORDER_SQL, DASHBOARD_ORDER_CUSTOMER_FIELDS_SQL, DASHBOARD_ORDER_CUSTOMER_JOINS_SQL } from "./b2b-approved-order-filter";
 import {recordB2BLivePage,registerB2BLivePageDashboard} from "./b2b-live-page-presence";
 
 import {shareBadgeUrl,shareAppLogo} from "./b2b-share-asset-urls";
@@ -2246,7 +2246,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
           SELECT id, order_number, customer_email, status, item_count, total_amount,
                  payment_method, payment_provider, payment_status, card_last4,
                  card_association, shipping_method, shipping_details, billing_details,
-                 shipping_address, items, cancel_requested_at, created_at, fulfillment_status, fulfillment_updated_at
+                 shipping_address, items, cancel_requested_at, created_at, fulfillment_status, fulfillment_updated_at, ${SHIPPED_BOXES_SQL}
           FROM b2b_orders
           WHERE (${ADMIN_BANK_REVIEW_B2B_ORDER_SQL})
              OR id IN (
@@ -2262,7 +2262,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
         SELECT id, order_number, customer_email, status, item_count, total_amount,
                payment_method, payment_provider, payment_status, card_last4,
                card_association, shipping_method, shipping_details, billing_details,
-               shipping_address, items, cancel_requested_at, created_at, fulfillment_status, fulfillment_updated_at
+               shipping_address, items, cancel_requested_at, created_at, fulfillment_status, fulfillment_updated_at, ${SHIPPED_BOXES_SQL}
         FROM b2b_orders
         WHERE (${predicate})
         ORDER BY created_at DESC

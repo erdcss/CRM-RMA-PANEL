@@ -4,6 +4,7 @@ import {DukkanMoneyInput} from "@/components/dukkan-money-input";
 import {exportDukkanInvoicePdf,renderDukkanInvoicePdf,showDukkanInvoicePrint} from "@/lib/dukkan-invoice-pdf";
 import "@/styles/dukkan-invoice-lines.css";
 import AdminOrders from "@/pages/admin-orders";
+import {B2BOrderActionDialog,B2BOrderMenuItems,B2BOrderNote,mergeB2BSales,useB2BSalesOrders,type B2BOrderAction} from "@/components/dukkan-sales-b2b-orders";
 import {EdmWorkspace} from "@/pages/admin-edm";
 import {DukkanB2BInvoiceCreate} from "@/components/dukkan-b2b-order-accounting";
 import {DukkanSalesDrafts} from "@/components/dukkan-sales-drafts";
@@ -943,7 +944,9 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     },250);
     return()=>{cancelled=true;window.clearTimeout(timer);};
   },[searching,storeId,section,searchTerm,searchKey,base,refresh]);
-  const displayed=(searching?(invoiceSearchResult?.key===searchKey?invoiceSearchResult.rows:[]):rows).filter(v=>{
+  const b2bOrders=useB2BSalesOrders(storeId,invoiceSearch,refresh,section==="sales"&&invoiceList&&isAdmin&&!embeddedProductCreate);
+  const [b2bOrderAction,setB2BOrderAction]=useState<B2BOrderAction|null>(null);
+  const listed=(searching?(invoiceSearchResult?.key===searchKey?invoiceSearchResult.rows:[]):rows).filter(v=>{
     if(section==="sales")return ["sale","sale_return"].includes(v.kind);
     if(section==="purchases")return ["purchase","purchase_return"].includes(v.kind);
     if(!isCariSection)return true;
@@ -971,6 +974,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     }
     return String(a.name||"").localeCompare(String(b.name||""),"tr-TR");
   });
+  const displayed:Entry[]=section==="sales"&&invoiceList&&isAdmin&&!searchLoading?mergeB2BSales(listed,b2bOrders.data||[]):listed;
   const visibleCariIds=displayed.map(row=>String(row.id));
   const selectedCariCount=visibleCariIds.filter(cariId=>selectedCariIds.has(cariId)).length;
   const deleteCariCards=async(cards:Entry[])=>{
@@ -1501,11 +1505,12 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
             {invoiceList&&<div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div className="relative w-full max-w-xl">
                 <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
-                <input type="search" aria-label="Fatura ara" placeholder="Fatura numarası veya cari firma adı ile ara..." maxLength={160} className={inputClass+" w-full pl-10 pr-12 [&::-webkit-search-cancel-button]:appearance-none"} value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)}/>
+                <input type="search" aria-label="Fatura ara" placeholder={section==="sales"&&isAdmin?"Fatura no, sipariş no veya cari firma adı ile ara...":"Fatura numarası veya cari firma adı ile ara..."} maxLength={160} className={inputClass+" w-full pl-10 pr-12 [&::-webkit-search-cancel-button]:appearance-none"} value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)}/>
                 {invoiceSearch&&<button type="button" aria-label="Aramayı temizle" title="Aramayı temizle" onClick={()=>setInvoiceSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={17}/></button>}
               </div>
-              {searching&&<span role="status" className="text-xs font-semibold text-slate-500">{searchLoading?"Aranıyor...":searchError?"Arama başarısız":displayed.length+" eşleşen fatura"}</span>}
+              {searching&&<span role="status" className="text-xs font-semibold text-slate-500">{searchLoading?"Aranıyor...":searchError?"Arama başarısız":displayed.length+" eşleşen kayıt"}</span>}
             </div>}
+            {section==="sales"&&invoiceList&&isAdmin&&b2bOrders.isError&&<p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{(b2bOrders.error as Error).message} <button type="button" className="font-bold underline" onClick={()=>void b2bOrders.refetch()}>Tekrar dene</button></p>}
             {section!=="stock"&&!(standaloneInvoiceCreate&&["sales","purchases"].includes(section))&&!(standaloneProductCreate&&section==="products")&&<div className="overflow-x-auto rounded-2xl border border-[#e8eef7]">
               <table className={"w-full border-collapse text-left text-sm "+(section==="products"?"min-w-[1120px]":isCariSection?"min-w-[940px] table-fixed !text-xs":"min-w-[650px]")}>
                 {isCariSection&&<colgroup>{isManager&&canAccount&&<col className="w-[30px]"/>}<col className="w-[65px]"/><col className="w-[82px]"/><col/><col className="w-[88px]"/><col className="w-[105px]"/><col className="w-[118px]"/><col className="w-[123px]"/>{isWriter&&canAccount&&<col className={isManager?"w-[148px]":"w-[96px]"}/>}</colgroup>}
@@ -1643,19 +1648,21 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                     </td>
                   </>:(
                     isCariSection?[r.source_cari_no||"—",r.account_code||"—",String(r.name||"—"),r.city||"—",r.type==="both"?"Müşteri / Tedarikçi":r.type==="supplier"?"Tedarikçi":"Müşteri",r.phone||"—",r.balance==null?"—":(Number(r.balance)<0?"Alacak ":Number(r.balance)>0?"Borç ":"Bakiye ")+currency(Math.abs(Number(r.balance)))]:
-                    ["sales","purchases","overview"].includes(section)?[r.imported_archive?String(r.invoice_no)+" · Arşiv (Ekstre)":r.b2b_order_id?String(r.invoice_no)+" · B2B":r.invoice_no,r.party_name,typeLabel[r.kind]||r.kind,currency(r.grand_total),[r.issued_at?.slice(0,10),section==="purchases"&&r.issued_time?String(r.issued_time).slice(0,5):""].filter(Boolean).join(" ")]:
+                    ["sales","purchases","overview"].includes(section)?[r.imported_archive?String(r.invoice_no)+" · Arşiv (Ekstre)":r.b2b_order_id&&!r.b2bOrder?String(r.invoice_no)+" · B2B":r.invoice_no,r.party_name,typeLabel[r.kind]||r.kind,currency(r.grand_total),[r.issued_at?.slice(0,10),section==="purchases"&&r.issued_time?String(r.issued_time).slice(0,5):""].filter(Boolean).join(" ")]:
                     section==="orders"?[r.order_no,r.party_name,typeLabel[r.kind]||r.kind,r.status]:
                     section==="instruments"?[r.document_no,r.party_name,(r.kind==="cheque"?"Çek":"Senet")+" · "+(typeLabel[r.direction]||""),currency(r.amount),r.due_date?.slice(0,10),typeLabel[r.status]||r.status]:
                     section==="banks"?[String(r.created_at).slice(0,10),r.bank_name,r.type,currency(r.amount)]:
                     [String(r.created_at).slice(0,10),r.party_name,currency(r.debit),currency(r.credit),r.description]
                   ).map((v,i)=><td key={i} className={isCariSection?"px-2 py-1.5 align-middle leading-4 "+(i===6?"text-right tabular-nums whitespace-nowrap":i===5?"break-all tabular-nums":"break-words"):"whitespace-nowrap px-4 py-3.5"}>
                     {["sales","purchases"].includes(section)&&i===0?
-                      <button type="button" onClick={()=>navigate(invoiceRoute(r,"view"))}
+                      <><button type="button" onClick={()=>navigate(r._source==="b2b-order"?"/dukkan?"+new URLSearchParams({tab:"orders",storeId,orderId:String(r.b2b_order_id)}).toString():invoiceRoute(r,"view"))}
                         className="text-left font-semibold text-blue-800 hover:underline"
-                        aria-label={"Faturayı aç: "+r.invoice_no}>{fmt(v)}</button>:isCariSection&&i===2?<div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"><span className="min-w-0 break-words font-medium">{fmt(v)}</span>{r.is_b2b_customer===true&&<span className="inline-flex shrink-0 whitespace-nowrap rounded border border-yellow-200 bg-yellow-50 px-1 py-0.5 text-[9px] font-semibold leading-none text-yellow-900">B2B müşterisi</span>}</div>:isCariSection&&i===6?<span className={"font-semibold "+(Number(r.balance)>0?"text-[#174b83]":Number(r.balance)<0?"text-emerald-700":"text-slate-500")}>{fmt(v)}</span>:fmt(v)}
+                        aria-label={(r._source==="b2b-order"?"Siparişi aç: ":"Faturayı aç: ")+r.invoice_no}>{fmt(v)}</button>{r.b2bOrder&&<B2BOrderNote order={r.b2bOrder} invoiced={r._source!=="b2b-order"}/>}</>:isCariSection&&i===2?<div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"><span className="min-w-0 break-words font-medium">{fmt(v)}</span>{r.is_b2b_customer===true&&<span className="inline-flex shrink-0 whitespace-nowrap rounded border border-yellow-200 bg-yellow-50 px-1 py-0.5 text-[9px] font-semibold leading-none text-yellow-900">B2B müşterisi</span>}</div>:isCariSection&&i===6?<span className={"font-semibold "+(Number(r.balance)>0?"text-[#174b83]":Number(r.balance)<0?"text-emerald-700":"text-slate-500")}>{fmt(v)}</span>:fmt(v)}
                   </td>)}
                   {(section==="sales"||section==="purchases")&&<td className="px-3 py-3">
                     <DukkanInvoiceActionMenu compact={section==="sales"}>
+                      {r.b2bOrder&&<B2BOrderMenuItems order={r.b2bOrder} storeId={storeId} invoiced={r._source!=="b2b-order"} canInvoice={canReviseInvoice&&isWriter} canShip={isWriter} navigate={navigate} onAction={setB2BOrderAction} onError={setError}/>}
+                      {r._source!=="b2b-order"&&<>
                       {["sales","purchases"].includes(section)&&<>
                         {canReviseInvoice&&<button type="button" onClick={()=>navigate(invoiceRoute(r,"edit"))}
                           aria-label={"Düzenle: "+r.invoice_no}
@@ -1675,9 +1682,9 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                       </button>}
                       {!r.imported_archive&&(r.kind==="sale"||r.shipping_type||(r.b2b_order_id&&canReviseInvoice))&&<button type="button" onClick={()=>setShippingLabel({id:String(r.id),base,mode:"label"})} className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><FileText size={15}/> Barkod Etiketi Yazdır</button>}
                       {section==="sales"&&!r.imported_archive&&r.kind==="sale"&&<button type="button" onClick={()=>setShippingLabel({id:String(r.id),base,mode:"freight"})} className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><FileText size={15}/> Ambar Gönderim Belgesi</button>}
-                      {section==="sales"&&canReviseInvoice&&!r.imported_archive&&!r.b2b_order_id&&r.kind==="sale"&&<>
+                      {section==="sales"&&canReviseInvoice&&!r.imported_archive&&r.kind==="sale"&&<>
                         <button type="button" onClick={()=>setInvoiceMail({base,id:String(r.id),kind:"invoice"})} className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800"><Mail size={15}/> Faturayı Mail Gönder</button>
-                        <button type="button" onClick={()=>setInvoiceMail({base,id:String(r.id),kind:"shipment"})} className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800"><Truck size={15}/> Sevk Edildi</button>
+                        {!r.b2b_order_id&&<button type="button" onClick={()=>setInvoiceMail({base,id:String(r.id),kind:"shipment"})} className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800"><Truck size={15}/> Sevk Edildi</button>}
                       </>}
                       <button type="button" disabled={pdfBusyId!==null} onClick={()=>void exportPdf(r)}
                         title="Belgenin kaydedilmiş şablonla PDF çıktısını indir" aria-label={"PDF indir: "+r.invoice_no}
@@ -1689,6 +1696,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                         className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#235780] hover:bg-slate-50 disabled:opacity-40">
                         <FileText size={15}/> Yazdır
                       </button>
+                      </>}
                     </DukkanInvoiceActionMenu>
                   </td>}
                   {section==="products"&&canManage&&<td className="px-3 py-3">
@@ -1718,7 +1726,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
                 </tr>)}</tbody>
               </table>
               {tableRows.length===0&&<div className="py-10 text-center text-sm text-slate-500">
-                {searching?(searchLoading?"Faturalar aranıyor...":searchError?<span role="alert" className="text-red-700">{searchError} <button type="button" onClick={()=>setRefresh(v=>v+1)} className="font-bold underline">Tekrar dene</button></span>:<>Aramanızla eşleşen fatura bulunamadı. <button type="button" onClick={()=>setInvoiceSearch("")} className="font-bold text-[#17649f] underline">Aramayı temizle</button></>):section==="products"&&rows.length>0?
+                {searching?(searchLoading?"Faturalar aranıyor...":searchError?<span role="alert" className="text-red-700">{searchError} <button type="button" onClick={()=>setRefresh(v=>v+1)} className="font-bold underline">Tekrar dene</button></span>:<>Aramanızla eşleşen kayıt bulunamadı. <button type="button" onClick={()=>setInvoiceSearch("")} className="font-bold text-[#17649f] underline">Aramayı temizle</button></>):section==="products"&&rows.length>0?
                   <>Filtrelerle eşleşen ürün bulunamadı.
                     <button type="button" onClick={()=>setProductToolbar({...DEFAULT_PRODUCT_TOOLBAR})}
                       className="ml-2 font-semibold text-[#17649f] underline">Filtreleri Temizle</button>
@@ -1728,6 +1736,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
           </div>}
           <p className="mt-5 text-center text-xs leading-5 text-slate-500">Çalışkan Dükkan · Merkezi kayıtlar · PDF satış belgesi GİB e-Fatura veya e-Arşiv yerine geçmez.</p>
           </WorkspaceLayout>
+          {b2bOrderAction&&<B2BOrderActionDialog key={b2bOrderAction.type+":"+b2bOrderAction.orderId} action={b2bOrderAction} storeId={storeId} onClose={()=>setB2BOrderAction(null)}/>}
           {invoiceMail&&<DukkanInvoiceMailDialog key={invoiceMail.base+":"+invoiceMail.id+":"+invoiceMail.kind} base={invoiceMail.base} invoiceId={invoiceMail.id} kind={invoiceMail.kind} onClose={()=>setInvoiceMail(null)}/>}
           {shippingLabel&&<DukkanShippingLabelDialog key={shippingLabel.base+":"+shippingLabel.id+":"+(shippingLabel.mode||"label")} base={shippingLabel.base} invoiceId={shippingLabel.id} mode={shippingLabel.mode} onClose={()=>setShippingLabel(null)}/>}
           {selectedCariAction&&isWriter&&canAccount&&(

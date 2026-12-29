@@ -1,8 +1,11 @@
 import {normalizeShippingCost,normalizeShippingCarrier,type ShippingCostInput} from "../shared/dukkan-shipping-cost";
 import type {Pool,PoolClient} from "pg";
 import {randomUUID} from "node:crypto";
+import {b2bOrderStockDeducted,takeOverB2BOrderStock} from "./b2b-order-stock";
 import {linkedB2BParty} from "./dukkan-b2b-customers";
 import {isValidB2BOrderId} from "./b2b-order-reference-schema";
+import {ADMIN_PAID_B2B_ORDER_SQL,SHIPPED_BOXES_SQL} from "./b2b-approved-order-filter";
+import {orderedBoxes} from "../shared/b2b-order-shipments";
 
 type DB=Pool|PoolClient;
 const fail=(message:string,status=409):never=>{throw Object.assign(new Error(message),{status});};
@@ -90,7 +93,7 @@ export async function previewB2BInvoice(db:DB,storeId:number,orderId:string){
   const email=clean(order.customer_email).toLowerCase();
   const matches=tax?parties.filter(p=>clean(p.tax_number)===tax):parties.filter(p=>email&&clean(p.email).toLowerCase()===email);
   const linkedParty=await linkedB2BParty(db,storeId,order.user_id);
-  return {orderNumber:order.order_number,total:money(total),paymentMethod:order.payment_method,shippingType:order.shipping_method==="freight"?"Ambar":order.shipping_method==="cargo"?"Kargo":"",
+  return {stockDeducted:await b2bOrderStockDeducted(db,orderId),orderNumber:order.order_number,total:money(total),paymentMethod:order.payment_method,shippingType:order.shipping_method==="freight"?"Ambar":order.shipping_method==="cargo"?"Kargo":"",
     shippingCarrierName:clean(order.shipping_details?.carrier||order.shipping_details?.companyName),customer:clean(billing.companyName)||clean(order.customer_email),taxNumber:tax,
     suggestedPartyId:linkedParty?String(linkedParty):matches.length===1?String(matches[0].id):"",
     linkedPartyId:linkedParty?String(linkedParty):"",
@@ -123,10 +126,11 @@ export async function postB2BInvoice(c:PoolClient,storeId:number,orderId:string,
   const inserted=await c.query("INSERT INTO dukkan_invoices(store_id,party_id,kind,invoice_no,issued_at,subtotal,tax_total,grand_total,request_key,created_by,source_document_no,b2b_order_id,shipping_type,package_count,shipping_cost_payer,shipping_cost_amount,shipping_carrier_name) VALUES($1,$2,'sale',nextval('dukkan_invoice_number_seq')::text,COALESCE($10::date,(NOW() AT TIME ZONE 'Europe/Istanbul')::date),$3,$4,$5,$6,$7,$8,$9,NULLIF($11::text,''),$12,$13,$14,$15) RETURNING id,invoice_no,store_id,shipping_type,package_count,shipping_cost_payer,shipping_cost_amount",[storeId,input.partyId,money(subtotal),money(taxTotal),money(total),randomUUID(),actor,order.order_number,orderId,input.date||null,input.shippingType||null,input.shippingType?input.packageCount??null:null,shippingCost.payer,shippingCost.amount,carrier]);
   const invoice=inserted.rows[0];
   // Update stock only when the verified payment path did not already do so.
+  const alreadyOut=await takeOverB2BOrderStock(c,storeId,orderId);
   for(const line of lines){
     const checked=await c.query("SELECT id,purchase_price FROM dukkan_products WHERE store_id=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE",[storeId,line.productId]);
     if(!checked.rowCount)fail("Ürün artık aktif değil.");
-    if(input.stockMode==="deduct"){
+    if(input.stockMode==="deduct"&&!alreadyOut.has(String(line.productId))){
       const changed=await c.query("UPDATE dukkan_products SET stock=stock-$3 WHERE store_id=$1 AND id=$2 AND deleted_at IS NULL AND archived_at IS NULL RETURNING id",[storeId,line.productId,line.quantity]);
       if(!changed.rowCount)fail("Ürün artık bu mağazada aktif değil. Hiçbir fatura veya hareket kaydedilmedi.");
     }
@@ -136,6 +140,12 @@ export async function postB2BInvoice(c:PoolClient,storeId:number,orderId:string,
   // Verified payment is recorded against the same invoice, not as a fabricated bank deposit.
   await c.query("INSERT INTO dukkan_cari_entries(store_id,party_id,debit,credit,description,invoice_id) VALUES($1,$2,$3,0,$4,$5),($1,$2,0,$3,$6,$5)",[storeId,input.partyId,money(total),note+" · Satış "+invoice.invoice_no,invoice.id,note+" · Doğrulanmış tahsilat "+order.order_number]);
   return invoice;
+}
+/** The Siparişler queue for the sales screen: collected payments only, so transfers awaiting bank approval never appear. */
+export async function listB2BSalesOrders(db:DB,storeId:number,search=""){
+  const term=search.trim().slice(0,160).replace(/[\\%_]/g,"\\$&");
+  const r=await db.query("SELECT id::text AS id,order_number,COALESCE(NULLIF(billing_details->>'companyName',''),customer_email,'B2B müşteri') AS customer,status,payment_method,shipping_method,total_amount,created_at,fulfillment_status,items,"+SHIPPED_BOXES_SQL+",(SELECT jsonb_build_object('id',i.id::text,'invoice_no',i.invoice_no,'status',i.status) FROM dukkan_invoices i WHERE i.b2b_order_id=b2b_orders.id::text AND i.store_id=$1 LIMIT 1) AS invoice FROM b2b_orders WHERE ("+ADMIN_PAID_B2B_ORDER_SQL+") AND ($2='' OR concat_ws(' ',order_number,customer_email,billing_details->>'companyName') ILIKE '%'||$2||'%') ORDER BY created_at DESC LIMIT 250",[storeId,term]);
+  return r.rows.map(({items,...row})=>({...row,ordered_boxes:orderedBoxes(items)}));
 }
 export async function listB2BReturnReceipts(db:DB,storeId:number){
   const rows=await db.query("SELECT r.id::text,r.order_number,r.status,r.reason,r.created_at,o.id::text AS order_id,i.id AS invoice_id,receipt.return_id AS received_id,COALESCE(p.name,NULLIF(o.billing_details->>'companyName',''),o.customer_email,'B2B müşteri') AS customer FROM b2b_returns r JOIN b2b_orders o ON o.order_number=r.order_number AND o.user_id=r.user_id LEFT JOIN dukkan_invoices i ON i.b2b_order_id=o.id::text AND i.store_id=$1 AND i.status='posted' LEFT JOIN dukkan_parties p ON p.id=i.party_id AND p.store_id=i.store_id LEFT JOIN dukkan_b2b_return_receipts receipt ON receipt.return_id=r.id::text WHERE i.id IS NOT NULL OR EXISTS (SELECT 1 FROM dukkan_products dp JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(o.items)='array' THEN o.items ELSE '[]'::jsonb END) line(item) ON line.item->>'productId'=dp.b2b_product_id WHERE dp.store_id=$1) ORDER BY r.created_at DESC,r.id DESC LIMIT 200",[storeId]);
@@ -172,6 +182,6 @@ export async function receiveB2BReturn(c:PoolClient,storeId:number,returnId:stri
 }
 export async function unpostedB2BProductSales(db:DB,storeId:number,productId:number){
   // Separate source evidence from posted stock totals; never infer a quantity for returns.
-  const r=await db.query("SELECT o.id::text AS order_id,o.order_number,o.created_at,o.status,o.payment_method,COALESCE(o.billing_details->>'companyName','B2B müşteri') AS customer,line.item->>'totalUnits' AS units,line.item->>'quantity' AS boxes,line.item->>'unitsPerBox' AS box_size,line.item->>'total' AS total FROM dukkan_products p JOIN b2b_orders o ON o.items @> jsonb_build_array(jsonb_build_object('productId',p.b2b_product_id)) CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(o.items)='array' THEN o.items ELSE '[]'::jsonb END) line(item) WHERE p.store_id=$1 AND p.id=$2 AND line.item->>'productId'=p.b2b_product_id AND COALESCE(line.item->>'supplierId','')='' AND COALESCE(o.order_number,'') !~* '^(DEMO|TEST|SAMPLE)-' AND o.status IN ('paid','paid_stock_review','completed','shipped','delivered') AND ((o.payment_method='card' AND LOWER(o.payment_status)='success') OR (o.payment_method='bank_transfer' AND o.payment_status='bank_confirmed')) AND NOT EXISTS(SELECT 1 FROM dukkan_invoices i WHERE i.b2b_order_id=o.id::text) ORDER BY o.created_at DESC,o.id DESC LIMIT 100",[storeId,productId]);
+  const r=await db.query("SELECT o.id::text AS order_id,o.order_number,o.created_at,o.status,o.payment_method,COALESCE(o.billing_details->>'companyName','B2B müşteri') AS customer,line.item->>'totalUnits' AS units,line.item->>'quantity' AS boxes,line.item->>'unitsPerBox' AS box_size,line.item->>'total' AS total,EXISTS(SELECT 1 FROM dukkan_stock_movements m WHERE m.b2b_order_id=o.id::text AND m.product_id=p.id AND m.store_id=p.store_id AND m.voided_at IS NULL) AS stock_deducted FROM dukkan_products p JOIN b2b_orders o ON o.items @> jsonb_build_array(jsonb_build_object('productId',p.b2b_product_id)) CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(o.items)='array' THEN o.items ELSE '[]'::jsonb END) line(item) WHERE p.store_id=$1 AND p.id=$2 AND line.item->>'productId'=p.b2b_product_id AND COALESCE(line.item->>'supplierId','')='' AND COALESCE(o.order_number,'') !~* '^(DEMO|TEST|SAMPLE)-' AND o.status IN ('paid','paid_stock_review','completed','shipped','delivered') AND ((o.payment_method='card' AND LOWER(o.payment_status)='success') OR (o.payment_method='bank_transfer' AND o.payment_status='bank_confirmed')) AND NOT EXISTS(SELECT 1 FROM dukkan_invoices i WHERE i.b2b_order_id=o.id::text) ORDER BY o.created_at DESC,o.id DESC LIMIT 100",[storeId,productId]);
   return r.rows.map(row=>({...row,quantity:Number(row.units)||Number(row.boxes)*Number(row.box_size||1)})).filter(row=>Number.isSafeInteger(row.quantity)&&row.quantity>0);
 }

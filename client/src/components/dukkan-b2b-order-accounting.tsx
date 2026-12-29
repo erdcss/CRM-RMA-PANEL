@@ -18,7 +18,7 @@ async function api(path:string,body?:unknown){
   if(!r.ok)throw Error(data.error||"İşlem tamamlanamadı.");
   return data;
 }
-type Preview={existing?:{id:string;invoice_no:string;status?:string};orderNumber:string;total:number;paymentMethod:string;shippingType?:string;shippingCarrierName?:string;customer:string;taxNumber:string;suggestedPartyId:string;linkedPartyId?:string;parties:{id:string;name:string;tax_number?:string;is_b2b_customer?:boolean}[];lines:{name:string;quantity:number;gross:number;stock:number;productId:string}[]};
+type Preview={existing?:{id:string;invoice_no:string;status?:string};stockDeducted?:boolean;orderNumber:string;total:number;paymentMethod:string;shippingType?:string;shippingCarrierName?:string;customer:string;taxNumber:string;suggestedPartyId:string;linkedPartyId?:string;parties:{id:string;name:string;tax_number?:string;is_b2b_customer?:boolean}[];lines:{name:string;quantity:number;gross:number;stock:number;productId:string}[]};
 export function DukkanB2BInvoicePanel({storeId,orderId}:{storeId:string;orderId:string;onCreated?:(id:string)=>void}){
   const href="/dukkan?"+new URLSearchParams({tab:"sales",storeId,create:"sale",b2bOrderId:orderId}).toString();
   return <section className={box}><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-bold text-[#18385b]">Dükkan Satış Faturası</h3><p className="text-xs text-slate-500">Sipariş kalemlerini Yeni Satış Faturası ekranında açın.</p></div><Button asChild><Link href={href}>Faturasını oluştur</Link></Button></div></section>;
@@ -49,7 +49,7 @@ function InvoiceForm({preview,path,base,onSaved}:{preview:Preview;path:string;ba
   const [packageCount,setPackageCount]=useState("");
   const [savedId,setSavedId]=useState("");
   const [rates,setRates]=useState<string[]>(preview.lines.map(()=>""));
-  const [stock,setStock]=useState<"already_applied"|"deduct">(preview.paymentMethod==="card"?"already_applied":"deduct");
+  const [stock,setStock]=useState<"already_applied"|"deduct">(preview.paymentMethod==="card"||preview.stockDeducted?"already_applied":"deduct");
   const [confirmed,setConfirmed]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -64,7 +64,7 @@ function InvoiceForm({preview,path,base,onSaved}:{preview:Preview;path:string;ba
     {preview.linkedPartyId&&<span className="inline-flex rounded-md bg-yellow-200 px-2 py-1 text-xs font-bold text-yellow-950">B2B müşterisi</span>}
     {!preview.parties.length&&<p className="text-xs text-amber-700">Önce Cari Hesaplar bölümünden müşteri carisi oluşturun.</p>}
     <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-xs"><thead className="bg-[#f0f5fb] text-slate-600"><tr>{["Ürün","Adet","KDV dahil tutar","KDV"].map(h=><th key={h} className="p-2 text-left">{h}</th>)}</tr></thead><tbody>{preview.lines.map((l,i)=><tr key={i} className="border-b"><td className="p-2 font-semibold">{l.name}<DukkanInvoiceStockWarning warning={warnings.get(l.productId)}/></td><td className="p-2">{l.quantity}</td><td className="p-2">{currency(l.gross)}</td><td className="p-2"><select aria-label={l.name+" KDV"} className={field} value={rates[i]} onChange={e=>{setRates(old=>old.map((v,j)=>i===j?e.target.value:v));setConfirmed(false);}}><option value="">Seçin</option>{[0,1,10,20].map(v=><option key={v} value={v}>%{v}</option>)}</select></td></tr>)}</tbody></table></div>
-    <label className="block text-xs font-bold">Stok işlemi</label><select className={field} value={stock} disabled={preview.paymentMethod==="card"} onChange={e=>{setStock(e.target.value as typeof stock);setConfirmed(false);}}><option value="already_applied">Stok daha önce düşüldü · yalnız hareket kaydı</option><option value="deduct">Stok henüz düşülmedi · faturayla stoktan çıkar</option></select>
+    <label className="block text-xs font-bold">Stok işlemi</label><select className={field} value={stock} disabled={preview.paymentMethod==="card"||preview.stockDeducted} onChange={e=>{setStock(e.target.value as typeof stock);setConfirmed(false);}}><option value="already_applied">Stok daha önce düşüldü · yalnız hareket kaydı</option><option value="deduct">Stok henüz düşülmedi · faturayla stoktan çıkar</option></select>
     <DukkanShippingType base={base} value={shippingType} onChange={v=>{if(v!==shippingType){setShippingCarrierName("");setShippingCostPayer("");setShippingCostAmount("");}setShippingType(v);}} packageCount={packageCount} onPackageCountChange={setPackageCount} carrierName={shippingCarrierName} onCarrierChange={setShippingCarrierName} shippingCost={{payer:shippingCostPayer,amount:shippingCostAmount,onChange:(payer,amount)=>{setShippingCostPayer(payer);setShippingCostAmount(amount);},required:true}} disabled={busy||Boolean(savedId)}/>
     <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/><span>Ürünleri, cariyi, KDV oranlarını ve stok durumunu kontrol ettim. Bu siparişin faturası ve tahsilatı Dükkan'a önceden kaydedilmedi.</span></label>
     <p className="text-xs text-slate-500">Bu işlem dahili satış faturası ve doğrulanmış tahsilat kaydı oluşturur; GİB e-Fatura/e-Arşiv göndermez.</p>

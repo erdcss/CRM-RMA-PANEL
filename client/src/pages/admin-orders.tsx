@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import {FULFILLMENT_LABELS,fulfillmentStatus} from "@shared/b2b-order-fulfillment";
+import {shipmentBadge} from "@/components/dukkan-sales-b2b-orders";
+import {orderedBoxes} from "@shared/b2b-order-shipments";
 import { useState } from "react";
 import { Link, useSearch } from "wouter";
 import AdminOrderDetail from "@/pages/admin-order-detail";
@@ -16,6 +17,8 @@ type Order = {
   status?: string | null;
   fulfillment_status?: string | null;
   fulfillment_updated_at?: string | null;
+  shipped_boxes?: number | null;
+  items?: unknown;
   item_count?: number | null;
   total_amount?: string | number | null;
   payment_method?: string | null;
@@ -110,7 +113,7 @@ export default function AdminOrders({storeId,onInvoiceCreated}:{storeId?:string;
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold">{order.order_number || `#${order.id}`}</span>
                       <Badge variant="secondary" className={["paid","paid_stock_review"].includes(String(order.status || "").trim().toLowerCase()) ? "border-transparent bg-green-600 text-white hover:bg-green-600" : undefined}>{statusLabel(order.status)}</Badge>
-                      {fulfillmentStatus(order)&&<Badge variant="outline" className={fulfillmentStatus(order)==="cancelled"?"border-red-200 bg-red-50 text-red-700":fulfillmentStatus(order)==="shipped"?"border-emerald-200 bg-emerald-50 text-emerald-800":"border-amber-200 bg-amber-50 text-amber-800"}>{FULFILLMENT_LABELS[fulfillmentStatus(order)!]}</Badge>}
+                      {(badge=>badge&&<Badge variant="outline" className={badge.tone}>{badge.label}</Badge>)(shipmentBadge(order,orderedBoxes(order.items)))}
                       {order.payment_method === "bank_transfer" &&
                         order.status === "awaiting_bank_confirmation" &&
                         order.payment_status === "customer_reported_paid" ? (

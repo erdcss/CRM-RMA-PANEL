@@ -65,3 +65,6 @@ export const DASHBOARD_ORDER_CUSTOMER_JOINS_SQL = `
     LIMIT 1
   ) a ON TRUE
 `;
+
+/** Boxes already dispatched for a b2b_orders row; for use inside a SELECT on that table. */
+export const SHIPPED_BOXES_SQL="(SELECT COALESCE(SUM((l->>'quantity')::int),0)::int FROM b2b_order_shipments s CROSS JOIN LATERAL jsonb_array_elements(s.lines) l WHERE s.order_id=b2b_orders.id::text AND s.voided_at IS NULL) AS shipped_boxes";

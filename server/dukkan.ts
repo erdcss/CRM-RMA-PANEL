@@ -1,7 +1,10 @@
 import {normalizeShippingCost,normalizeShippingCarrier} from "../shared/dukkan-shipping-cost";
 import {SHIPPING_COST_SCHEMA_SQL} from "./dukkan-shipping-cost-schema";
 import {invoicePrintBalances} from "./dukkan-invoice-print-balances";
-import {previewB2BInvoice,postB2BInvoice,listB2BReturnReceipts,previewB2BReturn,receiveB2BReturn,unpostedB2BProductSales} from "./dukkan-b2b-orders";
+import {B2B_ORDER_STOCK_SCHEMA,deductApprovedOrderStock} from "./b2b-order-stock";
+import {previewB2BInvoice,postB2BInvoice,listB2BSalesOrders,listB2BReturnReceipts,previewB2BReturn,receiveB2BReturn,unpostedB2BProductSales} from "./dukkan-b2b-orders";
+import {ensureB2BFulfillmentSchema} from "./b2b-order-fulfillment";
+import {BANK_APPROVAL_SCHEMA_SQL} from "./b2b-order-reference-schema";
 import {B2B_PARTY_SCHEMA,syncB2BCustomers,syncB2BCustomersIfDue} from "./dukkan-b2b-customers";
 import {SALES_DRAFT_SCHEMA_SQL,draftSchema,draftIdSchema,listSalesDrafts,saveSalesDraft,discardSalesDraft,lockDraftForPosting,markDraftPosted,seedRequestedSalesDraft,seedRequestedPurchaseDraft} from "./dukkan-sales-drafts";
 import {registerDukkanMailRoutes,dukkanEmailField,type DukkanMailService} from "./dukkan-mail";
@@ -104,6 +107,7 @@ const SCHEMA = [
   "ALTER TABLE dukkan_stock_movements ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ",
   "ALTER TABLE dukkan_stock_movements ADD COLUMN IF NOT EXISTS edited_by INTEGER REFERENCES users(id)",
   "ALTER TABLE dukkan_stock_movements ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ",
+  ...B2B_ORDER_STOCK_SCHEMA,
   "ALTER TABLE dukkan_stock_movements ADD COLUMN IF NOT EXISTS voided_by INTEGER REFERENCES users(id)",
   "CREATE UNIQUE INDEX IF NOT EXISTS dukkan_stock_request_key_unique ON dukkan_stock_movements(store_id,request_key) WHERE request_key IS NOT NULL",
   "CREATE TABLE IF NOT EXISTS dukkan_stock_movement_audit (id BIGSERIAL PRIMARY KEY,store_id BIGINT NOT NULL, movement_id BIGINT NOT NULL REFERENCES dukkan_stock_movements(id),action TEXT NOT NULL CHECK(action IN ('edit','delete')),previous_delta NUMERIC(16,3) NOT NULL,new_delta NUMERIC(16,3) NOT NULL,previous_note TEXT,new_note TEXT,stock_before NUMERIC(16,3) NOT NULL,stock_after NUMERIC(16,3) NOT NULL,changed_by INTEGER NOT NULL REFERENCES users(id),changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
@@ -425,7 +429,14 @@ let schemaPromise: Promise<void> | undefined;
 // even when a revision recreates its accounting entry. Payment entries retain
 // their own timestamps. All rows are restricted to the same store and party.
 
-async function ready() {
+// The daily list reads B2B approval times, which are otherwise created on first use.
+let todaySchema:Promise<unknown>|null=null;
+function ensureTodaySchema(db:NonNullable<typeof pool>){
+  if(!todaySchema)todaySchema=db.query("ALTER TABLE b2b_orders ADD COLUMN IF NOT EXISTS fulfillment_status TEXT")
+    .then(()=>db.query(BANK_APPROVAL_SCHEMA_SQL)).catch(error=>{todaySchema=null;throw error;});
+  return todaySchema;
+}
+export async function ready() {
   if (!pool) throw Object.assign(new Error("PostgreSQL bağlantısı gerekli"), { status: 503 });
   if (!schemaPromise) schemaPromise = pool.query(SCHEMA)
     .then(() => ensurePrivateProductSchema())
@@ -743,6 +754,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     accountant(res);
     const sid=store(req),page=z.coerce.number().int().min(1).max(10000).default(1).parse(req.query.page);
     const db=await ready();
+    await ensureTodaySchema(db);
     const result=await db.query(dukkanTodaySql,[sid,100,(page-1)*100]);
     res.setHeader("Cache-Control","private, no-store");
     res.json({entries:result.rows.map(({total_count,...row})=>row),total:Number(result.rows[0]?.total_count||0),page});
@@ -750,6 +762,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   app.get("/api/dukkan/stores/:storeId/report/today-pdf-data",safe(async(req,res)=>{
     accountant(res);
     const sid=store(req),db=await ready();
+    await ensureTodaySchema(db);
     const rows=(await db.query(dukkanTodaySql,[sid,5000,0])).rows as Array<{id:string;kind:string;at:string;title:string;detail:string;amount:string|null;total_count:string}>;
     if(Number(rows[0]?.total_count||0)>rows.length)return res.status(413).json({error:"Bugünkü işlem sayısı tek PDF için çok fazla."});
     const ids=(prefix:string)=>rows.filter(r=>r.id.startsWith(prefix)).map(r=>r.id.slice(prefix.length));
@@ -2415,6 +2428,12 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
   }));
 
   const b2bAccounting=(res:Response)=>{if(!res.locals.dukkanAdmin)deny("B2B yönetici yetkisi gerekiyor");accountant(res);};
+  app.get("/api/dukkan/stores/:storeId/b2b-orders",safe(async(req,res)=>{
+    if(!res.locals.dukkanAdmin)deny("B2B yönetici yetkisi gerekiyor");
+    res.setHeader("Cache-Control","private,no-store");
+    const db=await ready();await ensureB2BFulfillmentSchema();
+    res.json(await listB2BSalesOrders(db,store(req),String(req.query.q||"")));
+  }));
   app.get("/api/dukkan/stores/:storeId/b2b-orders/:orderId/invoice",safe(async(req,res)=>{
     b2bAccounting(res);res.setHeader("Cache-Control","private,no-store");
     const db=await ready();await syncB2BCustomersIfDue(db,store(req)).catch(error=>console.error("B2B customer refresh failed",error instanceof Error?error.message:"unknown"));
@@ -2425,6 +2444,10 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const p=z.object({partyId:id,taxRates:z.array(z.union([z.literal(0),z.literal(1),z.literal(10),z.literal(20)])).min(1).max(200),stockMode:z.enum(["already_applied","deduct"]),confirmed:z.literal(true),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),shippingType:z.string().trim().max(80).optional(),packageCount:z.number().int().positive().max(999999).nullable().optional(),shippingCostPayer:z.unknown().optional(),shippingCostAmount:z.unknown().optional(),shippingCarrierName:z.unknown().optional()}).parse(req.body);
     const result=await transaction(c=>postB2BInvoice(c,store(req),String(req.params.orderId),user(res),p));
     res.status(201).json(result);
+  }));
+  app.post("/api/dukkan/stores/:storeId/b2b-orders/:orderId/deduct-stock",safe(async(req,res)=>{
+    b2bAccounting(res);
+    res.json(await transaction(c=>deductApprovedOrderStock(c,store(req),String(req.params.orderId),user(res))));
   }));
   app.get("/api/dukkan/stores/:storeId/b2b-returns",safe(async(req,res)=>{
     b2bAccounting(res);res.setHeader("Cache-Control","private,no-store");

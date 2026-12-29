@@ -45,7 +45,7 @@ type AuditRow = {
 type Ledger = {
   product: StockProduct & { purchase_price?: string | number | null };
   entries: HistoryEntry[];
-  b2bSales?:{order_id:string;order_number:string;customer:string;created_at:string;status:string;payment_method:string;quantity:number;total:string}[];
+  b2bSales?:{order_id:string;order_number:string;customer:string;created_at:string;status:string;payment_method:string;quantity:number;total:string;stock_deducted?:boolean}[];
   stats: {
     total: number;
     purchased: string | number;
@@ -211,6 +211,12 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, canRe
     setDocumentBusy(true);setDocumentError("");
     try{await stockRequest(base+"/stock-products/"+encodeURIComponent(selectedId)+"/reconcile-invoice",{method:"POST",body:JSON.stringify({invoiceId:Number(doc.document_id),expectedRevision:Number(doc.revision),applyStock})});setNotice("Eksik fatura stok kaydı tamamlandı.");reload();onChanged();}
     catch(e){setDocumentError((e as Error).message);}finally{setDocumentBusy(false);}
+  };
+  const deductOrder=async(row:NonNullable<Ledger["b2bSales"]>[number])=>{
+    if(documentBusy||!window.confirm(row.order_number+" siparişindeki tüm ürünler stoktan düşülecek. Bu sipariş için daha önce elle stok çıkışı yapılmadığını doğruluyor musunuz?"))return;
+    setDocumentBusy(true);setError("");
+    try{await stockRequest(base+"/b2b-orders/"+encodeURIComponent(row.order_id)+"/deduct-stock",{method:"POST"});setNotice("Sipariş stoktan düşüldü.");reload();onChanged();}
+    catch(e){setError((e as Error).message);}finally{setDocumentBusy(false);}
   };
   const chooseProduct = (id: string | number) => {
     const next = String(id);
@@ -558,8 +564,8 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, canRe
                 </div>)}
               </section>}
               {Boolean(ledger?.b2bSales?.length)&&<section className={cardStyle+" overflow-hidden"}>
-                <div className="border-b border-[#e7edf6] p-4"><h4 className="font-extrabold text-[#18385f]">Çalışkan B2B · Henüz faturalanmamış satışlar</h4><p className="mt-1 text-xs text-slate-500">Ödeme doğrulanmış sipariş kayıtlarıdır. Stok toplamına ikinci kez eklenmez; banka siparişlerinin stok çıkışı fatura aşamasında doğrulanır.</p></div>
-                <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs"><thead className="bg-[#f0f5fb] text-[#617991]"><tr>{["Cari","Sipariş","Tarih","Satış adedi","Sipariş satırı","Açıklama"].map(title=><th key={title} className="p-3">{title}</th>)}</tr></thead><tbody>{ledger?.b2bSales?.map((row,index)=><tr key={row.order_id+":"+index} className="border-t border-[#edf2f8]"><td className="p-3 font-bold">{row.customer}</td><td className="p-3"><a className="font-bold text-sky-700 hover:underline" href={"/dukkan?tab=orders&storeId="+encodeURIComponent(storeId)+"&orderId="+encodeURIComponent(row.order_id)}>{row.order_number}</a></td><td className="p-3">{dateTime(row.created_at)}</td><td className="p-3">{qty(row.quantity)} adet</td><td className="p-3">{money(row.total)}</td><td className="p-3">Çalışkan B2B müşterisi · {row.status==="paid_stock_review"?"Stok kontrolü gerekli":row.payment_method==="bank_transfer"?"Stok çıkışı doğrulanacak":"Sipariş kaydı"}</td></tr>)}</tbody></table></div>
+                <div className="border-b border-[#e7edf6] p-4"><h4 className="font-extrabold text-[#18385f]">Çalışkan B2B · Henüz faturalanmamış satışlar</h4><p className="mt-1 text-xs text-slate-500">Ödeme doğrulanmış sipariş kayıtlarıdır. Havale siparişleri ödeme onaylandığında stoktan düşülür; fatura kesildiğinde ikinci kez düşülmez.</p></div>
+                <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs"><thead className="bg-[#f0f5fb] text-[#617991]"><tr>{["Cari","Sipariş","Tarih","Satış adedi","Sipariş satırı","Açıklama"].map(title=><th key={title} className="p-3">{title}</th>)}</tr></thead><tbody>{ledger?.b2bSales?.map((row,index)=><tr key={row.order_id+":"+index} className="border-t border-[#edf2f8]"><td className="p-3 font-bold">{row.customer}</td><td className="p-3"><a className="font-bold text-sky-700 hover:underline" href={"/dukkan?tab=orders&storeId="+encodeURIComponent(storeId)+"&orderId="+encodeURIComponent(row.order_id)}>{row.order_number}</a></td><td className="p-3">{dateTime(row.created_at)}</td><td className="p-3">{qty(row.quantity)} adet</td><td className="p-3">{money(row.total)}</td><td className="p-3">Çalışkan B2B müşterisi · {row.status==="paid_stock_review"?"Stok kontrolü gerekli":row.payment_method!=="bank_transfer"?"Sipariş kaydı":row.stock_deducted?"Stoktan düşüldü":"Stoktan düşülmedi"}{row.payment_method==="bank_transfer"&&!row.stock_deducted&&canManage&&<button type="button" disabled={documentBusy||loading} onClick={()=>void deductOrder(row)} className="ml-2 rounded-lg bg-[#122a51] px-3 py-1.5 font-bold text-white disabled:opacity-40">Stoktan düş</button>}</td></tr>)}</tbody></table></div>
               </section>}
               <div className={cardStyle + " overflow-hidden"}>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e7edf6] px-4 py-4 sm:px-5">

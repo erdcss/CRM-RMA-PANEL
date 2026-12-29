@@ -32,7 +32,8 @@ await pool.query(`CREATE TABLE IF NOT EXISTS b2b_products (
 await pool.query(`CREATE TABLE IF NOT EXISTS b2b_orders (
   id TEXT PRIMARY KEY, order_number TEXT, created_at TIMESTAMPTZ DEFAULT NOW(),
   status TEXT, payment_method TEXT, payment_status TEXT,
-  billing_details JSONB, shipping_details JSONB, shipping_method TEXT, items JSONB DEFAULT '[]'::jsonb
+  billing_details JSONB, shipping_details JSONB, shipping_method TEXT, items JSONB DEFAULT '[]'::jsonb,
+  total_amount NUMERIC(14,2), customer_email TEXT
 )`);
 
 const users=await pool.query(
@@ -297,7 +298,10 @@ try {
   assert.ok(statement.entries.some((m:any)=>m.invoice_no===syncPurchase.invoice_no&&m.reason==="purchase"&&Number(m.delta)===3));
   assert.ok(statement.entries.some((m:any)=>m.invoice_no===syncPurchase.invoice_no&&m.party_name==="Test Tedarikçi"));
   assert.ok(statement.entries.some((m:any)=>m.reason==="sale"&&m.party_name==="Test Müşteri"));
+  await pool.query("INSERT INTO b2b_orders(id,order_number,status,payment_method,payment_status,total_amount,billing_details,items) SELECT 'today-b2b','CLK-TODAY','paid','bank_transfer','bank_confirmed',321,'{\"companyName\":\"B2B Firma\"}'::jsonb,jsonb_build_array(jsonb_build_object('productId',b2b_product_id)) FROM dukkan_products WHERE id=$1",[product.id]);
   const today=await call("GET",base+"/report/today");
+  assert.ok(today.entries.some((e:any)=>e.id==="b2b:today-b2b"&&e.kind==="b2b_sale"&&Number(e.amount)===321&&e.title==="B2B Firma"));
+  await pool.query("DELETE FROM b2b_orders WHERE id='today-b2b'");
   assert.ok(today.entries.some((e:any)=>e.id==="invoice:"+syncPurchase.id&&e.kind==="purchase"));
   assert.ok(!today.entries.some((e:any)=>e.kind==="invoice_revision"),"Invoice revisions belong in audit history, not separate daily dashboard events");
   assert.ok(today.entries.every((e:any)=>new Date(e.at).toLocaleDateString("en-CA",{timeZone:"Europe/Istanbul"})===new Date().toLocaleDateString("en-CA",{timeZone:"Europe/Istanbul"})));

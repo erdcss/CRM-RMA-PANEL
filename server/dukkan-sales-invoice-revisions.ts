@@ -26,7 +26,7 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
   const orderId=source.rows[0]?.b2b_order_id;
   let order:any=null;
   if(orderId){
-    const locked=await c.query("SELECT id,fulfillment_status,status FROM b2b_orders WHERE id::text=$1 FOR UPDATE",[orderId]);
+    const locked=await c.query("SELECT id,fulfillment_status,status,EXISTS(SELECT 1 FROM b2b_order_shipments s WHERE s.order_id=b2b_orders.id::text AND s.voided_at IS NULL) AS partly_shipped FROM b2b_orders WHERE id::text=$1 FOR UPDATE",[orderId]);
     order=locked.rows[0];
     if(!order)fail("Bağlantılı B2B siparişi bulunamadı.");
   }
@@ -52,7 +52,7 @@ export async function reviseDukkanSalesInvoice(c:PoolClient,input:SalesInvoiceRe
   const oldState={invoice:doc,lines:previous.rows};
   const data=input.payload;
   if(b2b&&action==="edit"&&String(data!.partyId)!==String(doc.party_id))fail("Doğrulanmış B2B tahsilatı bağlı müşteri carisinde korunmalıdır.");
-  if(b2b&&action==="delete"&&[order?.fulfillment_status,order?.status].some(v=>["shipped","delivered","completed"].includes(String(v).toLowerCase())))fail("Sevk edilmiş B2B siparişinin faturası silinemez. İade sürecini kullanın.");
+  if(b2b&&action==="delete"&&(order?.partly_shipped===true||[order?.fulfillment_status,order?.status].some(v=>["shipped","delivered","completed"].includes(String(v).toLowerCase()))))fail("Sevk edilmiş B2B siparişinin faturası silinemez. İade sürecini kullanın.");
   if(action==="edit"){
     const party=await c.query("SELECT id FROM dukkan_parties WHERE store_id=$1 AND id=$2",[storeId,data!.partyId]);
     if(!party.rowCount)fail("Seçilen cari hesap bu mağazada bulunamadı",404);
