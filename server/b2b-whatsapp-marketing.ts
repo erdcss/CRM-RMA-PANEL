@@ -7,6 +7,7 @@ import {describeCampaignTemplate,validCampaignValues,buildCampaignComponents} fr
 import {automationEnabled} from "./b2b-automation-center";
 import {applyApprovalWhatsAppWebhook} from "./b2b-approval-whatsapp";
 import {ingestWhatsAppInbox,registerWhatsAppInboxRoutes} from "./b2b-whatsapp-inbox";
+import {deliveryErrorCode,describeDeliveryError,summarizeHealth} from "./b2b-whatsapp-errors";
 
 // Separate, explicit marketing consent. Legacy service-support opt-ins are NEVER imported.
 const CONSENT_NOTICE="Çalışkan B2B tarafından WhatsApp üzerinden başvuru sonrası tanıtım, yeni ürün, indirim ve kampanya mesajları almayı kabul ediyorum. İzin isteğe bağlıdır; DUR yazarak iptal edebilirim.";
@@ -23,6 +24,7 @@ function safeEqual(a:string,b:string){
   const x=Buffer.from(a),y=Buffer.from(b);
   return x.length===y.length&&timingSafeEqual(x,y);
 }
+export function marketingConfig(){return config();}
 function config(){
   const token=(process.env.WHATSAPP_ACCESS_TOKEN||"").trim();
   const sender=(process.env.WHATSAPP_PHONE_NUMBER_ID||"").trim();
@@ -69,6 +71,8 @@ export async function ensureMarketingSchema(){
     "kind TEXT NOT NULL,phone TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',",
     "wamid TEXT UNIQUE,error_code TEXT,queued_at TIMESTAMPTZ NOT NULL DEFAULT now(),",
     "updated_at TIMESTAMPTZ NOT NULL DEFAULT now());",
+    "ALTER TABLE b2b_wa_marketing_deliveries ADD COLUMN IF NOT EXISTS ref TEXT;",
+    "CREATE UNIQUE INDEX IF NOT EXISTS b2b_wa_marketing_cart_one ON b2b_wa_marketing_deliveries(ref) WHERE kind='cart_reminder';",
     "CREATE UNIQUE INDEX IF NOT EXISTS b2b_wa_marketing_welcome_one ON b2b_wa_marketing_deliveries(user_id) WHERE kind='welcome';",
     "CREATE UNIQUE INDEX IF NOT EXISTS b2b_wa_marketing_campaign_one ON b2b_wa_marketing_deliveries(campaign_id,user_id) WHERE campaign_id IS NOT NULL;",
     "CREATE INDEX IF NOT EXISTS b2b_wa_marketing_delivery_queue ON b2b_wa_marketing_deliveries(status,queued_at);",
@@ -124,7 +128,14 @@ export async function queueMarketingWelcome(userId:number){
     "ON CONFLICT DO NOTHING"
   ].join(" "),[userId]);
 }
-async function sendTemplate(cfg:NonNullable<ReturnType<typeof config>>,to:string,name:string,lang:string,components:any[]=[]){
+/** Read-only: asks Meta whether the configured number can send, and why not. */
+export async function metaHealth(cfg:NonNullable<ReturnType<typeof config>>){
+  const response=await fetch("https://graph.facebook.com/"+cfg.version+"/"+cfg.sender+"?fields=health_status",{headers:{Authorization:"Bearer "+cfg.token},signal:AbortSignal.timeout(12000)});
+  const result=await response.json().catch(()=>({})) as any;
+  if(!response.ok||!result.health_status)throw Error("Meta durumu alınamadı (HTTP "+response.status+", kod "+String(result.error?.code||"—")+").");
+  return summarizeHealth(result.health_status);
+}
+export async function sendTemplate(cfg:NonNullable<ReturnType<typeof config>>,to:string,name:string,lang:string,components:any[]=[]){
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),13000);
   try{
@@ -249,12 +260,14 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
           const wamid=String(st.id||"");
           const status=String(st.status||"");
           if(wamid&&["sent","delivered","read","failed"].includes(status)){
+            const failure=status==="failed"?deliveryErrorCode(st):null;
+            if(failure)console.warn("[whatsapp-delivery] failed",failure);
             await applyApprovalWhatsAppWebhook(null,wamid,status);
             await pool!.query([
               "UPDATE b2b_wa_marketing_deliveries SET status=$2,updated_at=now(),",
-              "error_code=CASE WHEN $2='failed' THEN 'meta_delivery_failed' ELSE error_code END",
+              "error_code=CASE WHEN $2='failed' THEN $3::text ELSE error_code END",
               "WHERE wamid=$1 AND status NOT IN ('read')"
-            ].join(" "),[wamid,status]);
+            ].join(" "),[wamid,status,failure]);
           }
         }
       }
@@ -310,7 +323,8 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
           "count(d.id) FILTER(WHERE d.status IN ('accepted','sent','delivered','read'))::int AS accepted,",
           "count(d.id) FILTER(WHERE d.status IN ('delivered','read'))::int AS delivered,",
           "count(d.id) FILTER(WHERE d.status='read')::int AS read,",
-          "count(d.id) FILTER(WHERE d.status='failed')::int AS failed",
+          "count(d.id) FILTER(WHERE d.status='failed')::int AS failed,",
+          "(SELECT coalesce(json_agg(json_build_object('code',e.code,'count',e.n) ORDER BY e.n DESC),'[]'::json) FROM (SELECT coalesce(f.error_code,'unknown') AS code,count(*)::int AS n FROM b2b_wa_marketing_deliveries f WHERE f.campaign_id=k.id AND f.status='failed' GROUP BY 1) e) AS errors",
           "FROM b2b_wa_marketing_campaigns k",
           "LEFT JOIN b2b_wa_marketing_deliveries d ON d.campaign_id=k.id",
           "GROUP BY k.id ORDER BY k.created_at DESC LIMIT 100"
@@ -322,8 +336,15 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
       res.setHeader("Cache-Control","no-store");
       return res.json({connected:Boolean(config()&&process.env.WHATSAPP_APP_SECRET&&process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN),
         readyForWelcome,welcomeTemplate,
-        missing,audience:audience.rows[0],welcome:welcome.rows,campaigns:campaigns.rows});
+        missing,audience:audience.rows[0],welcome:welcome.rows,campaigns:campaigns.rows.map(c=>({...c,errors:(c.errors||[]).map((e:any)=>({count:e.count,reason:describeDeliveryError(e.code)}))}))});
     }catch(error){console.error("Marketing overview",error);return res.status(503).json({error:"Kampanya raporu alınamadı"});}
+  });
+  app.get(base+"/health",requireAdmin,async(_req,res)=>{
+    res.setHeader("Cache-Control","no-store");
+    const cfg=config();
+    if(!cfg)return res.status(409).json({error:"WhatsApp Cloud API ayarları eksik."});
+    try{return res.json(await metaHealth(cfg));}
+    catch(e){return res.status(502).json({error:e instanceof Error&&e.message.startsWith("Meta durumu")?e.message:"Meta durumu alınamadı."});}
   });
   app.get(base+"/templates",requireAdmin,async(_req,res)=>{
     res.setHeader("Cache-Control","no-store");

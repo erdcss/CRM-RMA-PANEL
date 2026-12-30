@@ -1,5 +1,6 @@
 import {isShippingCostType} from "@shared/dukkan-shipping-cost";
 import {jsPDF} from "jspdf";
+import JsBarcode from "jsbarcode";
 import {exportFreightReceipt} from "@/lib/dukkan-freight-receipt";
 import {useEffect,useMemo,useState} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -48,6 +49,12 @@ type Label=ShippingLabelData;
 // Code 39 numeric subset: narrow/wide widths, alternating black/white.
 const patterns:Record<string,string>={"0":"nnnwwnwnn","1":"wnnwnnnnw","2":"nnwwnnnnw","3":"wnwwnnnnn","4":"nnnwwnnnw","5":"wnnwwnnnn","6":"nnwwwnnnn","7":"nnnwnnwnw","8":"wnnwnnwnn","9":"nnwwnnwnn","*":"nwnnwnwnn"};
 export function shippingBarcode(value:string){
+  // Order numbers contain letters and are too long for Code 39; invoices keep their numeric barcode.
+  if(/^CLK-[0-9A-Z-]{1,32}$/.test(value)){
+    const target:{encodings?:{data:string}[]}={};JsBarcode(target,value,{format:"CODE128"});
+    const bits=(target.encodings||[]).map(e=>e.data).join("");if(!bits)throw Error("Sipariş barkodu çizilemedi.");
+    return {width:bits.length+20,bars:[...bits.matchAll(/1+/g)].map(m=>({x:10+m.index!,w:m[0].length}))};
+  }
   if(!/^\d{1,18}$/.test(value))throw Error("Barkod için sayısal fatura numarası gerekli.");
   let x=10;const bars:{x:number;w:number}[]=[];
   for(const ch of "*"+value+"*"){patterns[ch].split("").forEach((width,i)=>{const w=width==="w"?3:1;if(i%2===0)bars.push({x,w});x+=w;});x++;}
@@ -250,9 +257,11 @@ export async function printLabelCanvas(canvas:HTMLCanvasElement,extra:HTMLCanvas
     frame.srcdoc=html;document.body.appendChild(frame);
   });
 }
-export function DukkanShippingLabelDialog({base,invoiceId,onClose,mode="label"}:{base:string;invoiceId:string;onClose:()=>void;mode?:"label"|"freight"}){
+/** source "b2b-orders" prints for a freight order that has no invoice yet; invoiceId is then the order id. */
+export function DukkanShippingLabelDialog({base,invoiceId,onClose,mode="label",source="invoices"}:{base:string;invoiceId:string;onClose:()=>void;mode?:"label"|"freight";source?:"invoices"|"b2b-orders"}){
   const [label,setLabel]=useState<Label|null>(null),[error,setError]=useState("");
   const freightDocument=mode==="freight";
+  const forOrder=Boolean(label?.invoiceNo.startsWith("CLK-"));
   const cargoDocument=freightDocument&&label?.shippingType.trim().toLocaleLowerCase("tr-TR")==="kargo";
   const [dispatchDate,setDispatchDate]=useState(()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Istanbul",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()));
   const [documentBusy,setDocumentBusy]=useState(false);
@@ -269,7 +278,7 @@ export function DukkanShippingLabelDialog({base,invoiceId,onClose,mode="label"}:
     return()=>{ctl.abort();window.clearTimeout(timeout);};
   },[logoUrl]);
   const [printError,setPrintError]=useState(""),[pdfBusy,setPdfBusy]=useState(false),[printBusy,setPrintBusy]=useState(false);
-  useEffect(()=>{let active=true;setLabel(null);setError("");fetch(base+"/invoices/"+encodeURIComponent(invoiceId)+"/shipping-label",{credentials:"include",cache:"no-store"}).then(async r=>{const data=await r.json();if(!r.ok)throw Error(data.error||"Etiket yüklenemedi.");if(active)setLabel({...data,shippingType:String(data.shippingType||"")||(freightDocument?"Ambar":""),packageCount:data.packageCount==null?null:Number(data.packageCount)});}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[base,invoiceId,freightDocument]);
+  useEffect(()=>{let active=true;setLabel(null);setError("");const load=async(kind:string,id:string)=>{const r=await fetch(base+"/"+kind+"/"+encodeURIComponent(id)+"/shipping-label",{credentials:"include",cache:"no-store"}),data=await r.json();if(!r.ok)throw Error(data.error||"Etiket yüklenemedi.");return data;};load(source,invoiceId).then(data=>data.invoiceId?load("invoices",data.invoiceId):data).then(data=>{if(active)setLabel({...data,shippingType:String(data.shippingType||"")||(freightDocument?"Ambar":""),packageCount:data.packageCount==null?null:Number(data.packageCount)});}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[base,invoiceId,freightDocument,source]);
   const exportFreight=async(print:boolean)=>{
     if(!label||documentBusy)return;
     if(!label.packageCount||!Number.isInteger(label.packageCount)||label.packageCount>999999||label.packageCount<1){setPrintError("Geçerli toplam koli miktarını girin (1–999999).");return;}
@@ -289,7 +298,7 @@ export function DukkanShippingLabelDialog({base,invoiceId,onClose,mode="label"}:
     <Dialog.Content className="fixed left-1/2 top-1/2 z-[111] flex max-h-[92dvh] w-[calc(100%_-_1.5rem)] max-w-[720px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-white text-[#142b4e] shadow-2xl">
       <div className="flex items-center justify-between gap-2 bg-[#122a51] p-4 text-white"><div><Dialog.Title className="flex items-center gap-2 text-lg font-black"><Barcode size={22}/> {freightDocument?"Ambar Gönderim Belgesi":"Barkod Etiketi"}</Dialog.Title><Dialog.Description className="text-xs text-slate-200">{freightDocument?"Tek sayfa · İki nüsha · Ambar fişi":"100 × 150 mm · Dikey gönderim etiketi"}</Dialog.Description></div><Dialog.Close asChild><button type="button" aria-label="Kapat"><X size={22}/></button></Dialog.Close></div>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">{error?<p role="alert" className="text-red-700">{error}</p>:!label?<p>Etiket hazırlanıyor...</p>:<>
-        <p className="mb-3 text-sm font-bold">Fatura {label.invoiceNo}</p>
+        <p className="mb-3 text-sm font-bold">{forOrder?"Sipariş":"Fatura"} {label.invoiceNo}</p>
         <label className="mb-3 block text-xs font-bold">Gönderim Tipi<input className={field+" mt-1"} maxLength={80} list="dukkan-print-shipping-types" value={label.shippingType} placeholder="Kargo, Ambar, Nakliye..." onChange={e=>{setPrintError("");setLabel(old=>old?{...old,shippingType:e.target.value}:old);}}/><datalist id="dukkan-print-shipping-types">{standard.map(v=><option key={v} value={v}/>)}</datalist></label>
         {cargoDocument&&<p className="mb-3 rounded-lg bg-sky-50 p-2 text-xs text-sky-800">Kargo gönderiminde yalnızca toplam koli miktarı zorunludur. Diğer alanları boş bırakabilirsiniz.</p>}
         {!label.shippingType.trim()&&<p className="mb-3 text-xs text-amber-800">Faturada gönderim tipi kayıtlı değil. Baskı için bu ekrandan seçebilirsiniz.</p>}
@@ -313,7 +322,7 @@ export function DukkanShippingLabelDialog({base,invoiceId,onClose,mode="label"}:
         {!freightDocument&&<div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700"><strong>Zebra GC420t baskı ayarları</strong><p className="mt-1">Kağıt: 100 × 150 mm, dikey. Ölçek: %100 (gerçek boyut). Etiket aralığı: Gap/Web. Ribonsuz etiketlerde Doğrudan Termal; ribonlu etiketlerde Termal Aktarım seçin. Yazıcı uyarı veriyorsa etiket/ribon ve sensör kalibrasyonunu kontrol edin.</p></div>}
         {printError&&<p role="alert" className="mt-3 text-sm text-red-700">{printError}</p>}
         {freightDocument&&<p className="mt-2 text-xs text-slate-600">{cargoDocument?"Teslim edilen gerçek koli sayısını kontrol edin.":"Teslim edilen gerçek koli sayısını ve ambar bilgilerini kontrol edin."} Belgeyi yazdırmak siparişi otomatik sevk etmez.</p>}
-        <p className="mt-3 text-xs text-slate-500">Bu ekrandaki düzeltmeler yalnızca hazırlanan çıktıya yansır. Kalıcı koli miktarı için faturayı düzenleyin.</p>
+        <p className="mt-3 text-xs text-slate-500">Bu ekrandaki düzeltmeler yalnızca hazırlanan çıktıya yansır. {forOrder?"Koli miktarı siparişten gelir; farklı paketlediyseniz yazdırmadan önce düzeltin.":"Kalıcı koli miktarı için faturayı düzenleyin."}</p>
       </>}</div>
       <div className="flex justify-end gap-2 border-t p-3"><Dialog.Close asChild><button type="button" className="rounded-xl border px-4 py-2 text-sm">Kapat</button></Dialog.Close>{freightDocument?<><button type="button" disabled={documentBusy||!label} onClick={()=>void exportFreight(true)} className="flex items-center gap-2 rounded-xl bg-[#123d70] px-4 py-2 text-sm font-bold text-white disabled:opacity-40"><Printer size={17}/> Yazdır</button><button type="button" disabled={documentBusy||!label} onClick={()=>void exportFreight(false)} className="flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-bold disabled:opacity-40"><Download size={17}/> PDF İndir</button></>:<><button type="button" disabled={logoLoading||printBusy||!label||!barcode||!!preview?.error||!label.sender.name.trim()||!label.receiver.name.trim()} onClick={async()=>{if(!label)return;setPrintBusy(true);setPrintError("");try{await printLabel(label,logo);}catch(e){setPrintError((e as Error).message);}finally{setPrintBusy(false);}}} className="flex items-center gap-2 rounded-xl bg-[#123d70] px-4 py-2 text-sm font-bold text-white disabled:opacity-40"><Printer size={17}/>{printBusy?"Yazdırılıyor...":"Yazdır"}</button><button type="button" disabled={logoLoading||pdfBusy||!label||!barcode||!!preview?.error||!label.sender.name.trim()||!label.receiver.name.trim()} onClick={async()=>{if(!label)return;setPdfBusy(true);setPrintError("");try{await downloadLabel(label,logo);}catch(e){setPrintError((e as Error).message);}finally{setPdfBusy(false);}}} className="flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-bold disabled:opacity-40"><Download size={17}/>{pdfBusy?"Hazırlanıyor...":"Tek Sayfa PDF"}</button></>}</div>
     </Dialog.Content>

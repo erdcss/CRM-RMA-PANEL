@@ -125,14 +125,14 @@ export function AdminDesktopHero({ value, onChange, products, categories, busy, 
 
       <div className="flex flex-wrap items-center gap-2">
         {filePicker("Banner Ekle")}
-        {value.banners.length > 0 && <Button type="button" variant="outline" disabled={busy || full} onClick={() => void addReadyBanner()}>Hazır TOPTAN bannerını ekle</Button>}
+        {value.banners.length > 0 && <Button type="button" variant="outline" disabled={busy || full} onClick={() => void addReadyBanner()}>Hazır bannerı ekle</Button>}
         <span className="text-xs text-muted-foreground">{value.banners.length}/{DESKTOP_HERO_MAX_BANNERS} banner</span>
       </div>
 
       {!value.banners.length && (
         <div className="space-y-3 rounded-xl border border-dashed p-4">
           <p className="text-sm">Henüz banner eklemediniz. {value.enabled ? "Sitede bu hazır banner gösteriliyor." : "Üst alan kapalı."} İlk bannerınızı eklediğinizde onun yerini alır.</p>
-          <div className="max-w-2xl"><HeroPreview src={DESKTOP_HERO_READY_IMAGE} gradient={DEFAULT_HERO_GRADIENT} alt="Hazır TOPTAN bannerı" /></div>
+          <div className="max-w-2xl"><HeroPreview src={DESKTOP_HERO_READY_IMAGE} gradient={DEFAULT_HERO_GRADIENT} alt="Hazır Çalışkan B2B bannerı" /></div>
         </div>
       )}
 

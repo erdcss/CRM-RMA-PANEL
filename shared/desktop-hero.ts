@@ -8,7 +8,7 @@ export const DESKTOP_HERO_HEIGHT = 1200;
 export const DESKTOP_HERO_MIN_WIDTH = 1920;
 export const DESKTOP_HERO_PURPOSE = "homepage_desktop_hero";
 export const DESKTOP_HERO_MAX_BANNERS = 8;
-export const DESKTOP_HERO_READY_IMAGE = "/hero/toptan-banner.webp";
+export const DESKTOP_HERO_READY_IMAGE = "/hero/caliskan-kurye.webp";
 
 export type HeroGradient = { from: string; to: string; floor: string };
 /** Brand yellow, used for the ready-made banner and for colourless artwork. */

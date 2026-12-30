@@ -8,7 +8,8 @@ type CartLine={productId:string;sku:string;name:string;source:"web"|"mobile"|"ma
   quantity:number;unitsPerBox:number;price:number;total:number;seller?:string;};
 type PendingCart={userId:number;companyName:string;email:string;phone?:string;
   lastActivityAt:string;remindAt:string;remindedAt:string|null;reminderStatus:string;
-  itemCount:number;boxCount:number;estimatedTotal:number;items:CartLine[];};
+  itemCount:number;boxCount:number;estimatedTotal:number;items:CartLine[];
+  whatsapp?:{consent:boolean;status:string|null;at:string|null;reason:string|null};};
 type Response={carts:PendingCart[];customerCount:number;totalItems:number;pendingReminders:number};
 const sourceLabel:Record<string,string>={web:"Web",mobile:"Mobil",marketplace:"Tedarikçi"};
 const statusLabel:Record<string,string>={
@@ -20,6 +21,11 @@ const statusLabel:Record<string,string>={
   disabled:"Bildirim kuralı kapalı",
   order_placed:"Müşteri sipariş oluşturdu"
 };
+const waLabel:Record<string,string>={sending:"gönderiliyor",accepted:"Meta kabul etti",sent:"gönderildi",delivered:"teslim edildi",
+  read:"okundu",failed:"teslim edilemedi",unknown:"sonuç belirsiz"};
+const waText=(w:NonNullable<PendingCart["whatsapp"]>)=>w.status
+  ?"WhatsApp: "+(waLabel[w.status]||w.status)+(w.at?" · "+time(w.at):"")+(w.reason?" · "+w.reason:"")
+  :w.consent?"WhatsApp: hatırlatma gönderilmedi":"WhatsApp: kampanya izni yok";
 const fmt=(v:number)=>Number(v||0).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2})+" ₺";
 const time=(v:string)=>new Date(v).toLocaleString("tr-TR",{dateStyle:"short",timeStyle:"short"});
 async function fetchPending():Promise<Response>{
@@ -98,7 +104,8 @@ export default function AdminPendingCarts(){
                 {cart.remindedAt?<CheckCircle2 className="h-4 w-4 text-emerald-600"/>:<Clock3 className="h-4 w-4 text-amber-600"/>}
                 <span>{cart.remindedAt
                   ?(statusLabel[cart.reminderStatus]||"Hatırlatma işlendi")+" · "+time(cart.remindedAt)
-                  :"Hatırlatma zamanı: "+time(cart.remindAt)+" ("+(minutesLeft>0?minutesLeft+" dk kaldı":"Gönderim sırası bekleniyor")+")"}</span>
+                  :"Hatırlatma zamanı: "+time(cart.remindAt)+" ("+(minutesLeft>0?minutesLeft+" dk kaldı":"Gönderim sırası bekleniyor")+")"}
+                  {cart.whatsapp?<span className="mt-1 block text-muted-foreground">{waText(cart.whatsapp)}</span>:null}</span>
               </div>
               <Button variant="outline" size="sm" onClick={()=>setExpanded(prev=>open?prev.filter(id=>id!==cart.userId):[...prev,cart.userId])}>
                 {open?"Ürünleri gizle":"Sepet içeriğini göster"}
@@ -120,6 +127,7 @@ export default function AdminPendingCarts(){
     <p className="flex items-start gap-2 text-xs text-muted-foreground">
       <Bell className="mt-0.5 h-3.5 w-3.5 shrink-0"/>
       Bildirim müşterinin uygulama içi bildirim kutusuna bir defa kaydedilir; etkin cihaz bildirimi varsa ayrıca push gönderilir.
+      WhatsApp hatırlatması WhatsApp Merkezi → Otomasyonlar bölümünden açılır ve yalnızca kampanya izni olan firmalara gider.
       Tutarlar sepetin son kaydedilen tahmini toplamıdır, kesin sipariş veya tahsilat değildir.
     </p>
   </section>;

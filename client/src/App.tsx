@@ -9,7 +9,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { ArrowLeft, RefreshCw } from "lucide-react";
+import { ArrowLeft, RefreshCw, Store } from "lucide-react";
 import {tryGoBack} from "@/lib/navigation-history";
 import { NotificationCenter } from "@/components/notification-center";
 import Dashboard from "@/pages/dashboard";
@@ -162,6 +162,9 @@ function AppContent() {
   // The restricted store-manager branch needs to react to SPA route changes.
   const [appPath] = useLocation();
   const dukkanPath=appPath.split("?")[0];
+  const mobileDukkan=dukkanPath==="/dukkan"||dukkanPath==="/dukkan/urunler/yeni";
+  const {data:dukkanBranding}=useBranding();
+  const dukkanMobileBrand=<div className="flex min-w-0 flex-1 items-center gap-2 md:hidden">{dukkanBranding?.dukkan_logo?<img src={dukkanBranding.dukkan_logo} alt="" className="h-9 w-9 shrink-0 rounded-xl object-contain"/>:<Store className="h-8 w-8 shrink-0 text-[#125a99]"/>}<span className="min-w-0 truncate text-sm font-extrabold tracking-tight">Çalışkan Dükkan</span></div>;
   useDukkanTextScaleRuntime(dukkanPath==="/dukkan"||dukkanPath.startsWith("/dukkan/"));
   const { data: user, isLoading } = useQuery<{ id: number; username: string; role: string; appAccess: string; isActive: boolean } | null>({
     queryKey: ["/api/auth/me"],
@@ -185,7 +188,8 @@ function AppContent() {
     <>
       {isLoading ? null : user && dukkanPath.startsWith("/dukkan") && !["super_admin", "admin"].includes(user.role) ? (
           <div className="flex h-dvh max-h-dvh min-w-0 flex-col overflow-hidden">
-            <WorkspaceTabs key={user.id + ":dukkan"} userId={user.id} restricted />
+            {mobileDukkan&&<header className="flex shrink-0 items-center gap-1 border-b bg-background px-3 pb-2 pt-[max(8px,env(safe-area-inset-top))] md:hidden">{dukkanMobileBrand}<ThemeToggle/></header>}
+            <div className={mobileDukkan?"hidden md:contents":"contents"}><WorkspaceTabs key={user.id + ":dukkan"} userId={user.id} restricted /></div>
             <div className="flex-1 min-h-0 overflow-auto">
           {/^\/dukkan\/urunler\/\d+$/.test(dukkanPath)
             ? <DukkanProductEdit id={dukkanPath.split("/").pop()||""}/>
@@ -201,12 +205,13 @@ function AppContent() {
             <div className="flex h-dvh max-h-dvh min-h-0 w-full overflow-clip">
               <AppSidebar username={user.username} role={user.role} />
               <div className="flex h-full flex-col flex-1 min-w-0 min-h-0 overflow-clip">
-                <header className="flex items-center justify-between p-4 border-b shrink-0 pt-[max(1rem,env(safe-area-inset-top))]">
-                  <SidebarTrigger className="shrink-0" aria-label="Sol menüyü aç veya kapat" data-testid="button-sidebar-toggle" />
-                  <div className="flex items-center gap-2">
-                    <button type="button" aria-label="Önceki sayfaya dön" title="Önceki sayfaya dön" className="inline-flex h-9 w-9 items-center justify-center rounded-md border hover:bg-accent" onClick={()=>{tryGoBack();}}><ArrowLeft className="h-4 w-4"/></button>
+                <header className={mobileDukkan?"flex min-w-0 items-center justify-between gap-1 border-b shrink-0 bg-background px-3 pb-2 pt-[max(8px,env(safe-area-inset-top))] md:p-4 md:pt-[max(1rem,env(safe-area-inset-top))]":"flex items-center justify-between p-4 border-b shrink-0 pt-[max(1rem,env(safe-area-inset-top))]"}>
+                   {mobileDukkan&&dukkanMobileBrand}
+                  <SidebarTrigger className={mobileDukkan?"order-last shrink-0 md:order-none":"shrink-0"} aria-label="Sol menüyü aç veya kapat" data-testid="button-sidebar-toggle" />
+                  <div className={mobileDukkan?"flex shrink-0 items-center gap-1 md:gap-2":"flex items-center gap-2"}>
+                    <button type="button" aria-label="Önceki sayfaya dön" title="Önceki sayfaya dön" className={(mobileDukkan?"hidden md:inline-flex":"inline-flex")+" h-9 w-9 items-center justify-center rounded-md border hover:bg-accent"} onClick={()=>{tryGoBack();}}><ArrowLeft className="h-4 w-4"/></button>
                     <button type="button" aria-label="Programı yenile" title="Programı yenile" data-testid="button-program-refresh"
-                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-background text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className={(mobileDukkan?"hidden md:inline-flex":"inline-flex")+" h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-background text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"}
                       onClick={()=>{if(window.confirm("Program yenilensin mi? Kaydedilmemiş değişiklikler kaybolabilir."))window.location.reload();}}>
                       <RefreshCw className="h-4 w-4" aria-hidden="true"/>
                     </button>
@@ -214,7 +219,7 @@ function AppContent() {
                     <ThemeToggle />
                   </div>
                 </header>
-                <WorkspaceTabs key={user.id + ":admin"} userId={user.id} />
+                <div className={mobileDukkan?"hidden md:contents":"contents"}><WorkspaceTabs key={user.id + ":admin"} userId={user.id} /></div>
                 <div className="relative flex-1 min-h-0 min-w-0 overflow-clip" data-testid="admin-route-viewport">
                   <Router />
                 </div>
