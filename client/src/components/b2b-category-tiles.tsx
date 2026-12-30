@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
-import { Boxes, ChevronLeft, ChevronRight, Package } from "lucide-react";
+import { ChevronLeft, ChevronRight, Package } from "lucide-react";
+import { b2bCategoryArtwork } from "@/lib/b2b-category-artwork";
 import {
   b2bCategoryHref, b2bCategoryImage, findB2BCategoryCard,
   type B2BHomepageCategories
@@ -48,13 +49,13 @@ export function B2BCategoryTiles({
     rail.scrollBy({left: direction * Math.max(185, rail.clientWidth * 0.75), behavior:"smooth"});
   };
 
-  const imageClass = horizontal ? "h-[60px] sm:h-[72px] lg:h-[84px]" : "aspect-[5/4]";
-  const labelClass = horizontal ? "flex min-h-[34px] min-w-0 items-center justify-center px-1 py-1 text-center" : "flex min-h-[64px] min-w-0 items-center gap-2 p-3";
+  const imageClass = "aspect-square";
+  const labelClass = horizontal ? "flex min-h-[34px] min-w-0 items-center justify-center px-1 py-1 text-center" : "flex min-h-[48px] min-w-0 items-center justify-center px-2 py-2 text-center";
   const iconClass = horizontal ? "h-7 w-7 sm:h-8 sm:w-8" : "h-12 w-12";
 
   const allContent = <>
     <div className={`flex w-full items-center justify-center bg-gradient-to-br from-slate-900 to-slate-700 ${imageClass}`}>
-      <Boxes className={`${iconClass} text-[#ffcd00]`} aria-hidden="true"/>
+      <img src={b2bCategoryArtwork("Tüm Ürünler")!} alt="" width={384} height={384} decoding="async" loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"/>
     </div>
     <div className={labelClass}>
       <span className={horizontal ? "text-[11px] font-extrabold leading-tight text-slate-950 sm:text-xs" : "text-base font-extrabold text-slate-950 sm:text-sm"}>Tüm Ürünler</span>
@@ -78,11 +79,12 @@ export function B2BCategoryTiles({
             className={className+" border-amber-400 ring-1 ring-amber-200"}>{allContent}</button>}
       {homepage.categories.map(category=>{
         const card=findB2BCategoryCard(homepage,category);
-        const imageUrl=b2bCategoryImage(card?.imageId);
+        const themedImage=b2bCategoryArtwork(category, card?.imageId);
+        const imageUrl=themedImage || b2bCategoryImage(card?.imageId);
         return <Link href={b2bCategoryHref(category)} key={category} className={className}>
           <div className={`flex w-full items-center justify-center overflow-hidden bg-gradient-to-br from-slate-50 to-slate-200 ${imageClass}`}>
-            {imageUrl ? <img src={imageUrl} alt="" loading="lazy"
-              className={`h-full w-full object-contain transition-transform duration-300 group-hover:scale-105 ${horizontal ? "p-1.5" : "p-2 sm:p-3"}`}/>
+            {imageUrl ? <img src={imageUrl} alt="" loading="lazy" decoding="async"
+              className={`h-full w-full transition-transform duration-300 group-hover:scale-105 ${themedImage ? "object-cover" : horizontal ? "object-contain p-1.5" : "object-contain p-2 sm:p-3"}`}/>
               : <Package className={`${iconClass} text-slate-400`} aria-hidden="true"/>}
           </div>
           <div className={labelClass}>

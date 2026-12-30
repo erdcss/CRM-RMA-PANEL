@@ -13,6 +13,7 @@ import { searchB2BProducts } from "@/lib/b2b-product-search";
 import { loadApprovedSupplierProducts, type UnifiedB2BProduct } from "@/lib/b2b-marketplace-products";
 import { loadB2BHomepageCategories, b2bCategoryImage, b2bCategoryHref, b2bSubcategoryHref, type HomeBanner, type B2BHomepageCategories } from "@/lib/b2b-categories";
 import { B2BCategoryTiles } from "@/components/b2b-category-tiles";
+import { b2bCategoryArtwork } from "@/lib/b2b-category-artwork";
 import { homepageCategorySections, availableProductsFirst, splitHomepageProducts, nextHomepageArrivalExpiry } from "@/lib/b2b-homepage-products";
 import {B2BRoundCampaignButton,campaignIsVisible} from "@/components/b2b-round-campaign-button";
 import { B2BDesktopHero, useDesktopHero } from "@/components/b2b-desktop-hero";
@@ -341,8 +342,8 @@ function WebFeaturedCategories(){
   const iconFor=(name:string)=>{const s=name.toLocaleLowerCase("tr-TR");if(/cezve/.test(s))return CezveIcon;if(/süpürge/.test(s))return VacuumIcon;if(/kurutmalı/.test(s))return DryingRackIcon;if(/ısıtıcı|soba/.test(s))return Heater;if(/fırın/.test(s))return OvenIcon;if(/çay/.test(s))return TeaMakerIcon;if(/elektronik|bilgisayar|uydu/.test(s))return Laptop;if(/hırdavat|el alet|nalbur/.test(s))return Wrench;if(/elektrik|aydınlatma/.test(s))return Zap;if(/züccaciye|mutfak|tencere/.test(s))return CookingPot;if(/tekstil|giyim/.test(s))return Shirt;if(/oyuncak/.test(s))return ToyBrick;return Package;};
   return <section aria-label="Seçili ürün kategorileri" className="mx-auto w-full min-w-0 max-w-6xl px-4 pb-1 pt-4 sm:pt-5">
     <div className="flex w-full min-w-0 max-w-full flex-nowrap gap-2 overflow-x-auto overscroll-x-contain snap-x snap-proximity pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-3 md:gap-3 lg:grid-cols-6">
-      {categories.map(name=>{const Icon=iconFor(name);return <Link key={name} href={b2bCategoryHref(name)} className="group flex w-[174px] shrink-0 snap-start min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-transparent md:w-auto px-2.5 py-3 text-slate-950 transition hover:border-[#ffcc00] hover:bg-amber-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 sm:px-3 sm:py-4">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-amber-100/70 text-amber-600"><Icon size={20}/></span>
+      {categories.map(name=>{const Icon=iconFor(name);const artwork=b2bCategoryArtwork(name);return <Link key={name} href={b2bCategoryHref(name)} className="group flex w-[174px] shrink-0 snap-start min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-transparent md:w-auto px-2.5 py-3 text-slate-950 transition hover:border-[#ffcc00] hover:bg-amber-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 sm:px-3 sm:py-4">
+        <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-amber-100/70 text-amber-600">{artwork ? <img src={artwork} alt="" loading="lazy" decoding="async" width={384} height={384} className="h-full w-full object-cover"/> : <Icon size={20}/>}</span>
         <span className="min-w-0 flex-1 break-words text-xs font-bold">{name}</span><ChevronRight size={14} className="shrink-0 text-amber-500"/>
       </Link>;})}
     </div>

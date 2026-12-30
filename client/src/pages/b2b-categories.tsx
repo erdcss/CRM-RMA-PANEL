@@ -7,6 +7,7 @@ import { B2BHeader } from "@/components/b2b-header";
 import { B2BFooter, B2BDesktopAppBanners } from "@/components/b2b-footer";
 import { B2BProductRail } from "@/components/b2b-product-rail";
 import { B2BCategoryTiles } from "@/components/b2b-category-tiles";
+import { b2bCategoryArtwork } from "@/lib/b2b-category-artwork";
 import { loadB2BHomepageCategories, b2bCategoryImage, b2bCategoryHref, b2bSubcategoryHref, findB2BCategoryCard, matchesB2BCategory, matchesB2BSubcategory } from "@/lib/b2b-categories";
 import { loadApprovedSupplierProducts, type UnifiedB2BProduct } from "@/lib/b2b-marketplace-products";
 import { trackSearch } from "@/lib/analytics";
@@ -78,7 +79,8 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
   const card=useMemo(()=>findB2BCategoryCard(homepage,category),[homepage,category]);
   const subcategory=useMemo(()=>card?.subcategories?.find(item=>item.id===subcategoryId),[card,subcategoryId]);
   const isSubcategory=Boolean(subcategoryId);
-  const picture=b2bCategoryImage(subcategory?.imageId || card?.imageId);
+  const themedPicture=isSubcategory ? null : b2bCategoryArtwork(category, card?.imageId);
+  const picture=themedPicture || b2bCategoryImage(subcategory?.imageId || card?.imageId);
   const desktopBanner=b2bCategoryImage(subcategory?.bannerImageId)||b2bCategoryImage(subcategory?.mobileBannerImageId);
   const mobileBanner=b2bCategoryImage(subcategory?.mobileBannerImageId)||desktopBanner;
   const label=card?.label||category;
@@ -146,7 +148,7 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
       <section className="mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="category-title">
         <div className="flex items-center gap-4 p-4 sm:gap-6 sm:p-6">
           <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-slate-100 sm:h-36 sm:w-36">
-            {picture?<img src={picture} alt="" className="h-full w-full object-contain p-2"/>
+            {picture?<img src={picture} alt="" className={themedPicture ? "h-full w-full object-cover" : "h-full w-full object-contain p-2"}/>
             :<Boxes className="h-12 w-12 text-slate-300" aria-hidden="true"/>}
           </div>
           <div className="min-w-0 flex-1">
