@@ -13,6 +13,7 @@ import WhatsAppCustomers from "./admin-whatsapp-customers";
 type Campaign={
   id:number;title:string;template_name:string;language:string;segment:string;
   status:string;created_at:string;recipients:number;accepted:number;delivered:number;read:number;failed:number;
+  errors?:{count:number;reason:string}[];
 };
 type Overview={
   connected:boolean;readyForWelcome:boolean;missing:string[];welcomeTemplate?:string;
@@ -37,6 +38,19 @@ const names:Record<string,string>={
 };
 const segments:Record<string,string>={all:"Tüm izinli firmalar",pending:"Başvurusu bekleyenler",approved:"Onaylanan firmalar",selected:"Seçilen firmalar"};
 
+type Health={status:string;problems:{entity:string;code:number|null;description:string;solution:string}[]};
+function MetaHealth(){
+  const [health,setHealth]=useState<Health|null>(null);
+  const [error,setError]=useState("");
+  useEffect(()=>{request<Health>("/health").then(setHealth).catch(e=>setError(e instanceof Error?e.message:"Meta durumu alınamadı."));},[]);
+  if(error)return <p className="text-xs text-muted-foreground">{error}</p>;
+  if(!health)return null;
+  const label:Record<string,string>={AVAILABLE:"Gönderime açık",LIMITED:"Sınırlı",BLOCKED:"Engelli"};
+  return <div className="rounded-xl border p-4 text-xs">
+    <div>Meta gönderim durumu: <b>{label[health.status]||"Bilinmiyor"}</b></div>
+    {health.problems.map((p,i)=><p key={i} className="mt-2 text-destructive">{p.entity}{p.code?" · "+p.code:""}: {p.description}{p.solution?" "+p.solution:""}</p>)}
+  </div>;
+}
 function CampaignPanel(){
   const [data,setData]=useState<Overview|null>(null);
   const [loading,setLoading]=useState(true);
@@ -202,6 +216,7 @@ function CampaignPanel(){
       {error?<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>:null}
       {success?<p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{success}</p>:null}
       <section className="rounded-xl border bg-background p-5 space-y-3">
+        <MetaHealth/>
         <h2 className="font-bold text-lg">Kampanya geçmişi</h2>
         {loading?<p className="text-sm text-muted-foreground">Yükleniyor…</p>:null}
         {data?.campaigns?.length===0?<p className="text-sm text-muted-foreground">Henüz bir kampanya oluşturulmadı.</p>:null}
@@ -218,6 +233,7 @@ function CampaignPanel(){
               <div>Hedef: <b>{c.recipients}</b></div><div>API kabul: <b>{c.accepted}</b></div>
               <div>Teslim: <b>{c.delivered}</b></div><div>Okundu: <b>{c.read}</b></div><div>Hata: <b>{c.failed}</b></div>
             </div>
+            {c.errors?.length?<ul className="mt-3 space-y-1 text-xs text-destructive">{c.errors.map(e=><li key={e.reason}>{e.count} alıcı · {e.reason}</li>)}</ul>:null}
             {["draft","running"].includes(c.status)?<div className="mt-3 flex flex-wrap gap-2">
               {c.status==="draft"?<Button size="sm" disabled={busy||!data?.connected} onClick={()=>void action(c.id,"launch")}>
                 <Send className="mr-2 h-4 w-4"/> Gönderimi başlat
