@@ -2,6 +2,7 @@ import {bankTransferSummary} from "@shared/b2b-bank-transfer-summary";
 import {OrderFulfillmentPanel} from "@/components/order-fulfillment-panel";
 import {FULFILLMENT_LABELS,fulfillmentStatus} from "@shared/b2b-order-fulfillment";
 import {OrderPttLabel} from "@/components/order-ptt-label";
+import {OrderFreightDocuments} from "@/components/order-freight-documents";
 import {DukkanB2BInvoicePanel} from "@/components/dukkan-b2b-order-accounting";
 import {PreviousPageLink} from "@/components/previous-page-link";
 import { useEffect, useState } from "react";
@@ -231,6 +232,7 @@ export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCrea
 
                             {storeId&&<DukkanB2BInvoicePanel key={storeId+":"+selectedId} storeId={storeId} orderId={selectedId} onCreated={onInvoiceCreated}/>}
                             {current.shipping_method==="cargo"&&<OrderPttLabel key={"ptt:"+selectedId} storeId={storeId} orderId={selectedId}/>}
+                            {current.shipping_method==="freight"&&<OrderFreightDocuments key={"freight:"+selectedId} storeId={storeId} orderId={selectedId}/>}
                             <OrderFulfillmentPanel key={selectedId} orderId={selectedId}/>
 
                             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

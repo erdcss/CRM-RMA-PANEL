@@ -5,6 +5,7 @@ import {ClipboardList,Download,FileText,ReceiptText,Truck,X} from "lucide-react"
 import {FULFILLMENT_LABELS,fulfillmentStatus} from "@shared/b2b-order-fulfillment";
 import {OrderFulfillmentPanel} from "@/components/order-fulfillment-panel";
 import {OrderPttLabel} from "@/components/order-ptt-label";
+import {DukkanShippingLabelDialog} from "@/components/dukkan-shipping";
 export type B2BSalesOrder={id:string;order_number:string|null;customer:string;status:string;payment_method:string;shipping_method?:string|null;total_amount:string|number;created_at:string;fulfillment_status:string|null;shipped_boxes:number;ordered_boxes:number;invoice:{id:string;invoice_no:string;status:string}|null};
 const KEY="dukkan-sales-b2b-orders";
 export function shipmentBadge(row:{status?:unknown;fulfillment_status?:unknown;shipped_boxes?:number|null},ordered:number){
@@ -46,7 +47,7 @@ export function B2BOrderNote({order,invoiced}:{order:B2BSalesOrder;invoiced:bool
   {badge?<span className={"rounded-full border px-2 py-0.5 font-bold "+badge.tone}>{badge.label}</span>:<span>Sevk bekliyor</span>}
  </div>;
 }
-export type B2BOrderAction={type:"fulfillment"|"ptt";orderId:string;orderNumber:string};
+export type B2BOrderAction={type:"fulfillment"|"ptt"|"label"|"freight";orderId:string;orderNumber:string};
 const item=(tone:string)=>"inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold disabled:opacity-40 "+tone;
 /** Menu entries that work on the order itself; invoice entries stay with the invoice row. */
 export function B2BOrderMenuItems({order,storeId,invoiced,canInvoice,canShip,navigate,onAction,onError}:{order:B2BSalesOrder;storeId:string;invoiced:boolean;canInvoice:boolean;canShip:boolean;navigate:(path:string)=>void;onAction:(action:B2BOrderAction)=>void;onError:(message:string)=>void}){
@@ -64,14 +65,19 @@ export function B2BOrderMenuItems({order,storeId,invoiced,canInvoice,canShip,nav
   {!invoiced&&canInvoice&&!order.invoice&&!cancelled&&<button type="button" className={item("border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100")} onClick={()=>go({tab:"sales",storeId,create:"sale",b2bOrderId:order.id})}><ReceiptText size={15}/> Fatura Oluştur</button>}
   {canShip&&<button type="button" className={item("border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100")} onClick={()=>onAction({type:"fulfillment",orderId:order.id,orderNumber:number})}><Truck size={15}/> {["shipped","cancelled"].includes(String(fulfillmentStatus(order)))?"Sevk Durumu":"Sevk Et"}</button>}
   {canShip&&order.shipping_method==="cargo"&&!cancelled&&<button type="button" className={item("border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100")} onClick={()=>onAction({type:"ptt",orderId:order.id,orderNumber:number})}><FileText size={15}/> PTT Kargo Etiketi</button>}
+  {!invoiced&&canShip&&order.shipping_method==="freight"&&!cancelled&&<>
+   <button type="button" className={item("border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100")} onClick={()=>onAction({type:"label",orderId:order.id,orderNumber:number})}><FileText size={15}/> Barkod Etiketi Yazdır</button>
+   <button type="button" className={item("border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100")} onClick={()=>onAction({type:"freight",orderId:order.id,orderNumber:number})}><FileText size={15}/> Ambar Gönderim Belgesi</button>
+  </>}
   <button type="button" className={item("border-slate-200 bg-white text-slate-700 hover:bg-slate-100")} onClick={()=>go({tab:"orders",storeId,orderId:order.id})}><ClipboardList size={15}/> Sipariş Detayı</button>
   {!invoiced&&<button type="button" className={item("border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100")} onClick={()=>void pdf()}><Download size={15}/> Sipariş PDF İndir</button>}
-  {!invoiced&&canInvoice&&!order.invoice&&!cancelled&&<p className="px-2 py-1 text-[11px] leading-4 text-slate-500">Düzenle, kopyala, barkod, ambar belgesi ve mail işlemleri fatura oluşturulunca açılır.</p>}
+  {!invoiced&&canInvoice&&!order.invoice&&!cancelled&&<p className="px-2 py-1 text-[11px] leading-4 text-slate-500">{order.shipping_method==="freight"?"Düzenle, kopyala ve mail işlemleri fatura oluşturulunca açılır.":"Düzenle, kopyala, barkod, ambar belgesi ve mail işlemleri fatura oluşturulunca açılır."}</p>}
  </>;
 }
 export function B2BOrderActionDialog({action,storeId,onClose}:{action:B2BOrderAction;storeId:string;onClose:()=>void}){
  const qc=useQueryClient();
  const close=()=>{void qc.invalidateQueries({queryKey:[KEY]});onClose();};
+ if(action.type==="label"||action.type==="freight")return <DukkanShippingLabelDialog base={"/api/dukkan/stores/"+encodeURIComponent(storeId)} source="b2b-orders" invoiceId={action.orderId} mode={action.type} onClose={close}/>;
  const body:ReactNode=action.type==="ptt"?<OrderPttLabel storeId={storeId} orderId={action.orderId}/>:<OrderFulfillmentPanel orderId={action.orderId}/>;
  return <Dialog.Root open onOpenChange={open=>{if(!open)close();}}><Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[120] bg-[#081b32]/60"/><Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-[121] flex max-h-[90dvh] w-[calc(100%-24px)] max-w-[760px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl bg-white text-[#142b4e] shadow-2xl">
   <header className="flex items-center justify-between gap-3 bg-[#122a51] p-4 text-white"><Dialog.Title className="flex min-w-0 items-center gap-2 text-sm font-bold"><Truck size={18}/><span className="break-all">{action.orderNumber}</span></Dialog.Title><Dialog.Close asChild><button type="button" aria-label="Kapat"><X/></button></Dialog.Close></header>
