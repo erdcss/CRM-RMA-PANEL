@@ -5,6 +5,7 @@ import { storage } from "./storage";
 import { insertCustomerSchema, insertWarehouseSchema, insertSupplierSchema, insertInvoiceSchema, insertUserSchema } from "@shared/schema";
 import { saveImageDataUrl, persistProductImageUrl } from "./image-storage";
 import { getPublicProductThumbnail } from "./b2b-thumbnail";
+import { sendGzipJson } from "./gzip-json";
 import { z } from "zod";
 import { isOptionalSupplierIbanValid, normalizeOptionalSupplierIban, supplierOnboardingFieldError } from "@shared/marketplace-supplier-input";
 import OpenAI from "openai";
@@ -3988,7 +3989,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           AND (p.assigned_customer_id IS NULL OR p.assigned_customer_id=$1)
         ORDER BY p.created_at DESC
       `, compact ? [viewerId, req.query.compact === "1"] : [viewerId]);
-      return res.json(
+      return sendGzipJson(req, res,
         result.rows.map((row) => ({
           ...row,
           price: priceVisible ? row.price : null,

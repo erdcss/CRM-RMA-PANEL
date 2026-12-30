@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import {useRef,useState} from "react";
+import {memo,useRef,useState} from "react";
 import {toast} from "@/hooks/use-toast";
 import {quickAddB2BOrder} from "@/lib/b2b-quick-order";
 import {trackMetaEvent} from "@/lib/meta-pixel";
@@ -8,7 +8,7 @@ import { B2BTimedOffer } from "@/components/b2b-timed-offer";
 import { BadgeCheck, Ban, Package, PackageX, ShoppingBag, ShoppingCart, Loader2 } from "lucide-react";
 import { type UnifiedB2BProduct, unifiedProductHref } from "@/lib/b2b-marketplace-products";
 
-export function B2BProductCard({
+export const B2BProductCard = memo(function B2BProductCard({
   product,
   loggedIn,
   showPrice = true,
@@ -120,4 +120,4 @@ export function B2BProductCard({
     </div>}
     </div>
   );
-}
+});

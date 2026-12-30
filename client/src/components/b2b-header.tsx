@@ -49,6 +49,7 @@ function B2BWebLogo({ logo, onColor = false }: { logo?: string | null; onColor?:
       onError={() => setFailed(prev => [...prev, source])}
       alt="Çalışkan B2B"
       loading="eager"
+      decoding="async"
       // The logo file has a white background; multiply lets the header colour show through it.
       className={`h-9 w-auto max-w-full object-contain object-left sm:h-10 ${onColor ? "mix-blend-multiply brightness-105 contrast-105 md:h-[60px]" : ""}`}
     />

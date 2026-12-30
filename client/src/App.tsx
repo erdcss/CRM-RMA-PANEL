@@ -60,7 +60,8 @@ const DukkanCariEdit = lazy(() => import("@/pages/dukkan-cari-edit"));
 const DukkanSalesInvoiceEdit = lazy(() => import("@/pages/dukkan-sales-invoice-edit"));
 const DukkanLogin = lazy(() => import("@/pages/dukkan-login"));
 const B2BRoundCampaign = lazy(() => import("@/pages/b2b-round-campaign"));
-const B2BProductPage = lazy(() => import("@/pages/b2b-product"));
+const loadB2BProductPage = () => import("@/pages/b2b-product");
+const B2BProductPage = lazy(loadB2BProductPage);
 const B2BLogin = lazy(() => import("@/pages/b2b-login"));
 const B2BRegister = lazy(() => import("@/pages/b2b-register"));
 const B2BAccount = lazy(() => import("@/pages/b2b-account"));
@@ -74,8 +75,9 @@ const B2BAboutPage = lazy(() => import("@/pages/b2b-about"));
 const AdminMarketplace = lazy(() => import("@/pages/admin-marketplace"));
 const MarketplaceSeller = lazy(() => import("@/pages/marketplace-seller"));
 const MarketplaceSellerProduct = lazy(() => import("@/pages/marketplace-seller-product"));
-const B2BCategoryPage = lazy(() => import("@/pages/b2b-categories"));
-const B2BCategoriesDirectory = lazy(() => import("@/pages/b2b-categories").then(m => ({ default: m.B2BCategoriesDirectory })));
+const loadB2BCategoryPages = () => import("@/pages/b2b-categories");
+const B2BCategoryPage = lazy(loadB2BCategoryPages);
+const B2BCategoriesDirectory = lazy(() => loadB2BCategoryPages().then(m => ({ default: m.B2BCategoriesDirectory })));
 const B2BDistanceSalesPage = lazy(() => import("@/pages/b2b-commerce-legal").then(m => ({ default: m.B2BDistanceSalesPage })));
 const B2BDeliveryReturnsPage = lazy(() => import("@/pages/b2b-commerce-legal").then(m => ({ default: m.B2BDeliveryReturnsPage })));
 const MarketplaceDirectory = lazy(() => import("@/pages/marketplace-public").then(m => ({ default: m.MarketplaceDirectory })));
@@ -245,6 +247,16 @@ function B2BWebsite() {
   const isRegistrationPage = routePath === "/kayit-ol" || routePath.startsWith("/kayit-ol/");
   const hideBottomNav = isPaymentPage || isRegistrationPage;
   const reduceMotion = useReducedMotion();
+  // Category pages switch in place: no fade-out, no rebuilt header, footer and product list.
+  const transitionKey = /^\/kategori(?:ler)?(?:\/|$)/.test(routePath) ? "categories" : routePath;
+  // Fetch the most used pages while idle so the first tap does not wait for their code.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadB2BCategoryPages().catch(() => undefined);
+      void loadB2BProductPage().catch(() => undefined);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, []);
   useEffect(() => {
     const scroller = document.querySelector<HTMLElement>(".b2b-site");
     if (scroller) scroller.scrollTop = 0;
@@ -277,7 +289,7 @@ function B2BWebsite() {
       <B2BMobilePullToRefresh />
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
-          key={routePath}
+          key={transitionKey}
           initial={reduceMotion ? false : { opacity: 0, x: 14 }}
           animate={{ opacity: 1, x: 0, transitionEnd: { transform: "none" } }}
           exit={reduceMotion ? undefined : { opacity: 0, x: -10 }}

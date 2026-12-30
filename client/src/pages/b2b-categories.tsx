@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { ArrowLeft, Boxes, Package, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -43,7 +43,8 @@ function useB2BCategoryData(){
 }
 
 function useResetCategoryScroll(category:string){
-  useEffect(()=>{
+  // Before paint, so the next category never flashes at the old scroll position.
+  useLayoutEffect(()=>{
     const scrollContainer=document.querySelector<HTMLElement>(".b2b-site");
     if(scrollContainer)scrollContainer.scrollTop=0;
     else window.scrollTo(0,0);
@@ -75,7 +76,17 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
     catch{return rawCategory.trim();}
   },[rawCategory]);
   const {homepage,loggedIn,products,isLoading,hasLoadError}=useB2BCategoryData();
-  const [search,setSearch]=useState("");
+  // This page stays mounted between categories, so the search text belongs to one of them.
+  const pageKey=category+"\n"+(subcategoryId||"");
+  const [searchState,setSearchState]=useState({key:pageKey,value:""});
+  const search=searchState.key===pageKey?searchState.value:"";
+  const setSearch=(value:string)=>setSearchState({key:pageKey,value});
+  useEffect(()=>setSearchState({key:pageKey,value:""}),[pageKey]);
+  const queryClient=useQueryClient();
+  // Refresh stock and prices in the background when they are older than their stale time.
+  useEffect(()=>{
+    void queryClient.refetchQueries({predicate:query=>["/api/b2b/products","/api/marketplace/products","/api/public/homepage"].includes(String(query.queryKey[0])),type:"active",stale:true},{cancelRefetch:false});
+  },[pageKey,queryClient]);
   const card=useMemo(()=>findB2BCategoryCard(homepage,category),[homepage,category]);
   const subcategory=useMemo(()=>card?.subcategories?.find(item=>item.id===subcategoryId),[card,subcategoryId]);
   const isSubcategory=Boolean(subcategoryId);
@@ -87,20 +98,24 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
   const displayName=subcategory?.name||label;
   useResetCategoryScroll(category + (subcategoryId || ""));
   const subcategoryRailRef=useRef<HTMLDivElement|null>(null);
-  useEffect(()=>setSearch(""),[category,subcategoryId]);
   useEffect(()=>{
     if(isSubcategory || !card?.subcategories?.length)return;
     const rail=subcategoryRailRef.current;
     if(!rail)return;
-    let paused=false;
+    if(window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+    let paused=false,visible=typeof IntersectionObserver==="undefined",pausedUntil=0;
     const pause=()=>{paused=true};
-    const resume=()=>{paused=false};
+    // Leave a finger swipe alone for a while instead of fighting its momentum.
+    const resume=(event:Event)=>{paused=false;if(event.type!=="mouseleave")pausedUntil=Date.now()+8000;};
+    const observer=visible?null:new IntersectionObserver(entries=>{visible=entries[entries.length-1].isIntersecting;});
+    observer?.observe(rail);
     rail.addEventListener("mouseenter",pause);
     rail.addEventListener("mouseleave",resume);
     rail.addEventListener("touchstart",pause,{passive:true});
     rail.addEventListener("touchend",resume,{passive:true});
+    rail.addEventListener("touchcancel",resume,{passive:true});
     const timer=window.setInterval(()=>{
-      if(paused || rail.scrollWidth<=rail.clientWidth)return;
+      if(paused || !visible || document.hidden || Date.now()<pausedUntil || rail.scrollWidth<=rail.clientWidth)return;
       const cardWidth=rail.querySelector<HTMLElement>("a")?.getBoundingClientRect().width||250;
       const maxScroll=rail.scrollWidth-rail.clientWidth;
       if(rail.scrollLeft>=maxScroll-4)rail.scrollTo({left:0,behavior:"smooth"});
@@ -108,12 +123,14 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
     },3500);
     return()=>{
       window.clearInterval(timer);
+      observer?.disconnect();
+      rail.removeEventListener("touchcancel",resume);
       rail.removeEventListener("mouseenter",pause);
       rail.removeEventListener("mouseleave",resume);
       rail.removeEventListener("touchstart",pause);
       rail.removeEventListener("touchend",resume);
     };
-  },[isSubcategory,card?.subcategories?.length]);
+  },[isSubcategory,category,card?.subcategories?.length]);
   useEffect(()=>{
     const clean=search.trim();
     if(clean.length<2)return;
@@ -128,6 +145,9 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
         .filter(Boolean).some(value=>String(value).toLocaleLowerCase("tr-TR").includes(term));
     });
   },[products,category,card,subcategory,isSubcategory,search]);
+
+  const subcategoryCounts=useMemo(()=>new Map((isSubcategory?[]:card?.subcategories||[]).map(item=>
+    [item.id,products.reduce((count,product)=>count+(matchesB2BSubcategory(product,item,category)?1:0),0)])),[products,card,category,isSubcategory]);
 
   return <div className="min-h-screen bg-[#f6f7f9] text-slate-950">
     <B2BHeader/>
@@ -170,10 +190,10 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
           <h2 id="subcategory-heading" className="text-xl font-black">Alt Kategoriler</h2>
           <span className="text-sm text-slate-500">{card?.subcategories?.length} alt kategori</span>
         </div>
-        <div ref={subcategoryRailRef} className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:px-0">
+        <div key={category} ref={subcategoryRailRef} className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:px-0">
           {(card?.subcategories || []).map(item => {
             const image=b2bCategoryImage(item.imageId);
-            const count=products.filter(product => matchesB2BSubcategory(product,item,category)).length;
+            const count=subcategoryCounts.get(item.id)||0;
             return <Link key={item.id} href={b2bSubcategoryHref(category,item.id)}
               className="group flex h-[104px] w-[250px] min-w-[250px] shrink-0 snap-start overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:w-[270px] sm:min-w-[270px]">
               <div className="flex h-full w-[104px] shrink-0 items-center justify-center overflow-hidden bg-slate-50 p-1">
@@ -201,7 +221,7 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
         <Link href="/kategoriler" className="mt-4 inline-flex rounded-xl bg-slate-950 px-4 py-3 text-sm font-bold text-white">Diğer Kategoriler</Link>
       </div>
       :<div>
-        <B2BProductRail quickOrder products={filtered} loggedIn={loggedIn} title={displayName+" kategorisindeki ürünler"}/>
+        <B2BProductRail key={pageKey} quickOrder products={filtered} loggedIn={loggedIn} title={displayName+" kategorisindeki ürünler"}/>
       </div>}
       <Link href={isSubcategory ? b2bCategoryHref(category) : "/kategoriler"} className="mt-8 inline-flex items-center gap-2 text-sm font-bold text-amber-900 hover:underline">
         <ArrowLeft className="h-4 w-4"/> {isSubcategory ? label + " kategorisine dön" : "Tüm kategorilere dön"}

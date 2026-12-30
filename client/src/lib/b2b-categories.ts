@@ -62,14 +62,37 @@ export function b2bSubcategoryHref(category: string, id: string) {
   return "/kategori/" + encodeURIComponent(category) + "/alt/" + encodeURIComponent(id);
 }
 
-export function matchesB2BSubcategory(product: UnifiedB2BProduct, item: B2BSubcategory, parent?:string) {
-  if(parent&&(product.manual_category_assignments||[]).some(a=>normalize(a.category)===normalize(parent)&&a.subcategoryId===item.id))return true;
-  const productTitle = normalize(product.name);
-  const keywords = (item.titleKeywords || []).map(normalize).filter(Boolean);
-  if (productTitle && keywords.some(keyword => productTitle.includes(keyword))) return true;
+// Turkish lower-casing is slow, and a category page compares every product with every
+// subcategory. Normalize each product and rule once; entries go away with their object.
+function cached<K extends object, V>(build: (key: K) => V) {
+  const store = new WeakMap<K, V>();
+  return (key: K): V => {
+    let value = store.get(key);
+    if (value === undefined) { value = build(key); store.set(key, value); }
+    return value;
+  };
+}
+const normalizedList = (values?: string[] | null) => (values || []).map(normalize).filter(Boolean);
+const productIndex = cached((product: UnifiedB2BProduct) => ({
+  title: normalize(product.name),
+  category: normalize(product.category),
+  collection: normalize(product.collection_name),
+  tags: normalizedList(product.tags),
+  assignments: (product.manual_category_assignments || []).map(a => ({ category: normalize(a.category), subcategoryId: a.subcategoryId })),
+}));
+const ruleIndex = cached((rule: { tags?: string[]; titleKeywords?: string[] }) => ({
+  keywords: normalizedList(rule.titleKeywords),
+  tags: new Set(normalizedList(rule.tags)),
+}));
 
-  const allowedTags = new Set((item.tags || []).map(normalize).filter(Boolean));
-  return allowedTags.size > 0 && (product.tags || []).some(tag => allowedTags.has(normalize(tag)));
+export function matchesB2BSubcategory(product: UnifiedB2BProduct, item: B2BSubcategory, parent?:string) {
+  const indexed = productIndex(product), rule = ruleIndex(item);
+  if (parent && indexed.assignments.length) {
+    const expected = normalize(parent);
+    if (indexed.assignments.some(a => a.category === expected && a.subcategoryId === item.id)) return true;
+  }
+  if (indexed.title && rule.keywords.some(keyword => indexed.title.includes(keyword))) return true;
+  return rule.tags.size > 0 && indexed.tags.some(tag => rule.tags.has(tag));
 }
 
 export function b2bCategoryHref(category: string) {
@@ -81,12 +104,12 @@ export function b2bCategoryHref(category: string) {
 export function matchesB2BCategory(product: UnifiedB2BProduct, name: string, card?: B2BCategoryCard) {
   const expected = normalize(name);
   if (!expected) return true;
-  if((product.manual_category_assignments||[]).some(a=>normalize(a.category)===expected))return true;
+  const indexed = productIndex(product);
+  if (indexed.assignments.some(a => a.category === expected)) return true;
   if (expected === normalize(TEA_CATEGORY_NAME) && isTeaCategory(product.category)) return true;
-  if (normalize(product.category) === expected || normalize(product.collection_name) === expected) return true;
+  if (indexed.category === expected || indexed.collection === expected) return true;
   // A category also includes products matched by any title-based subcategory.
   if ((card?.subcategories || []).some(item => matchesB2BSubcategory(product, item, name))) return true;
-  const allowed = new Set((card?.tags || []).map(normalize).filter(Boolean));
-  if (!allowed.size) return false;
-  return (product.tags || []).some(tag => allowed.has(normalize(tag)));
+  const allowed = card ? ruleIndex(card).tags : undefined;
+  return Boolean(allowed?.size) && indexed.tags.some(tag => allowed!.has(tag));
 }

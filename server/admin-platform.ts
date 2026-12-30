@@ -746,7 +746,8 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
       if (!match) return res.status(415).end();
       res.setHeader("Content-Type", match[1]);
       res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader("Cache-Control", "no-store, max-age=0");
+      // ?v= changes with every upload, so that URL can be kept. Without it, revalidate by ETag.
+      res.setHeader("Cache-Control", /^[1-9]\d*$/.test(String(req.query.v || "")) ? "public, max-age=31536000, immutable" : "no-cache");
       return res.send(Buffer.from(match[2], "base64"));
     } catch (error) {
       console.error("Branding image load failed:", error);
