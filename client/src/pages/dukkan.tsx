@@ -43,7 +43,7 @@ import {DukkanCampaignPriceControl} from "@/components/dukkan-campaign-price-con
 import type {ProductVatSettings} from "@/lib/dukkan-profit-price";
 import {applyDukkanNewProductMarkup,updateDukkanNewProductPrice,type DukkanMarkupChoice} from "@/lib/dukkan-product-create-markup";
 import {DEFAULT_PRODUCT_TOOLBAR,paginateDukkanProducts,restoreProductToolbar,selectDukkanProducts,type ProductToolbarState} from "@/lib/dukkan-product-toolbar";
-import { Building2, Plus, Copy, Pencil, RefreshCw, Store, Trash2, ShieldCheck, Eye, EyeOff, Download, Activity, Users, Package, FileText, BarChart3, ChevronRight, ArrowUpRight, LayoutDashboard, Wallet, Landmark, ReceiptText, Boxes, Clock3, Search, Menu, X, Lock, ImagePlus, Link2, CheckCircle2, UploadCloud, Loader2 } from "lucide-react";
+import { CalendarDays, Zap, ShoppingCart, Building2, Plus, Copy, Pencil, RefreshCw, Store, Trash2, ShieldCheck, Eye, EyeOff, Download, Activity, Users, Package, FileText, BarChart3, ChevronRight, ArrowUpRight, LayoutDashboard, Wallet, Landmark, ReceiptText, Boxes, Clock3, Search, Menu, X, Lock, ImagePlus, Link2, CheckCircle2, UploadCloud, Loader2 } from "lucide-react";
 
 type Entry = Record<string, any>;
 type Field = { key: string; label: string; type?: "text" | "number" | "date" | "time" | "select"; options?: Array<{ value: string; label: string }>; required?: boolean };
@@ -175,6 +175,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   const [editingLoading,setEditingLoading]=useState(false);
   const [banks,setBanks]=useState<Entry[]>([]);
   const [report,setReport]=useState<Entry|null>(null);
+  const [reportStoreId,setReportStoreId]=useState("");
   const [draft,setDraft]=useState<Record<string,string>>(()=>standaloneInvoiceCreate?newInvoiceFields():{});
   const [newProductMarkup,setNewProductMarkup]=useState<DukkanMarkupChoice>(null);
   const [newProductCampaignEnabled,setNewProductCampaignEnabled]=useState(false);
@@ -321,7 +322,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
       const sameStore=lastLoadedStore.current===storeId;
       if(Array.isArray(partiesResult))setParties(partiesResult);
       if(Array.isArray(banksResult))setBanks(banksResult);
-      if(reportResult!==null)setReport(reportResult);
+      if(reportResult!==null){setReport(reportResult);setReportStoreId(storeId);}
       if(Array.isArray(productsResult))setProducts(productsResult);
       if(summaryOutcome && Number.isFinite(summaryOutcome.publishedB2B) && Number.isFinite(summaryOutcome.dukkanTotal)){
         setProductCounts({storeId,publishedB2B:summaryOutcome.publishedB2B,dukkanTotal:summaryOutcome.dukkanTotal});
@@ -1020,7 +1021,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
 
   return (
     <div data-dukkan-scroll={embeddedProductCreate?"product-create":"main"} className={embeddedProductCreate?"bg-[#f3f7fc] text-[#172945]":"h-full min-h-0 min-w-0 overflow-y-auto overscroll-y-contain bg-[#f3f7fc] text-[#172945]"}>
-      <div className={embeddedProductCreate?"p-2 sm:p-3":"mx-auto max-w-[1700px] px-3 pt-5 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:px-7 sm:pt-7"}>
+      <div className={embeddedProductCreate?"p-2 sm:p-3":"mx-auto max-w-[1700px] px-3 pt-3 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:px-7 md:pt-7"}>
         {!embeddedProductCreate&&<DukkanWorkspaceHeader logo={branding?.dukkan_logo} stores={stores.map(item=>({id:Number(item.id),name:String(item.name||"Mağaza")}))} storeId={storeId} onStoreChange={next=>{if(embeddedProductCreate)return;goModule(section,next);}}
           onRefresh={()=>setRefresh(n=>n+1)} isAdmin={isAdmin} isSuperAdmin={isSuperAdmin} onNewStore={()=>setShowNewStore(v=>!v)}/>}
         {error&&<div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
@@ -1032,7 +1033,44 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
             onCategories={embeddedProductCreate?undefined:()=>{setSelectedProductIds(new Set());goModule("products",storeId,null,true);}}
             onSelect={next=>goModule(next)}
             cashier={cashier} showSettings={canAccessSettings} {...(embeddedProductCreate?{}:{showOfficial:isAdmin&&canReviseInvoice})}>
-          {section==="overview"&&<div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+          {section==="overview"&&!embeddedProductCreate&&<section className="mb-4 min-w-0 md:hidden" aria-label="Mobil Dükkan genel bakış">
+             <div className="mb-3 flex min-w-0 items-center justify-between gap-2">
+              <h2 className="flex min-w-0 items-center gap-2 text-lg font-black tracking-tight text-[#122b4f]"><LayoutDashboard size={21} className="shrink-0"/> Genel Bakış</h2>
+              {canAccount&&<span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#dce5f1] bg-white px-2.5 py-2 text-[10px] font-semibold text-slate-600"><CalendarDays size={13}/> Tüm dönemler</span>}
+             </div>
+             {canAccount&&<div className="mb-4 grid grid-cols-2 gap-2">
+              {([
+               {title:"Net Satış",value:report?.sales,icon:ReceiptText,money:true},
+               {title:"Net Alış",value:report?.purchases,icon:ShoppingCart,money:true},
+               {title:"Ürün Çeşidi",value:report?.stock?.product_count,icon:Package,money:false},
+               {title:"Cari Net Bakiye",value:report?.netBalance,icon:Wallet,money:true}
+              ] as const).map(metric=><div key={metric.title} className="flex min-w-0 items-center gap-2 rounded-xl border border-[#e2eaf5] bg-white p-2.5 shadow-sm">
+               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#e9f3ff] text-[#145595]"><metric.icon size={19}/></span>
+               <div className="min-w-0 flex-1"><h3 className="text-[11px] font-semibold leading-tight text-[#183b5e]">{metric.title}</h3><p className="mt-1 break-words text-sm font-black tabular-nums leading-tight text-[#122b4f]">{reportStoreId===storeId&&metric.value!=null&&Number.isFinite(Number(metric.value))?(metric.money?currency(metric.value):fmt(metric.value)):"—"}</p></div>
+              </div>)}
+             </div>}
+             <h2 className="mb-2 flex items-center gap-2 text-base font-black text-[#122b4f]"><Zap size={19}/> Hızlı İşlemler</h2>
+             <div className="mb-4 grid grid-cols-2 gap-2">
+              {([
+               {title:"Yeni Satış",icon:ReceiptText,key:"sales"},
+               {title:"Ürün Yönetimi",icon:Package,key:"products"},
+               {title:"Satın Alma",icon:ShoppingCart,key:"purchases"},
+               {title:"Cari Hesaplar",icon:Users,key:"parties"}
+              ] as const).filter(action=>!cashier||["sales","parties"].includes(action.key)).map(action=><button type="button" key={action.key} disabled={action.key==="sales"&&(!isWriter||busy)} onClick={()=>action.key==="sales"?openNewInvoice("sale"):goModule(action.key)} className="flex min-h-[54px] min-w-0 items-center gap-2 rounded-xl border border-[#e2eaf5] bg-white p-2.5 text-left shadow-sm disabled:opacity-50">
+               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#e9f3ff] text-[#145595]"><action.icon size={18}/></span>
+               <strong className="min-w-0 flex-1 text-xs font-bold leading-tight text-[#102a4a]">{action.title}</strong><ChevronRight size={14} className="shrink-0 text-slate-400"/>
+              </button>)}
+             </div>
+             <div className="overflow-hidden rounded-xl border border-[#e2eaf5] bg-white px-2 shadow-sm">
+              {([
+               {title:"Satış Siparişleri",icon:ReceiptText,key:"sales"},
+               ...(isAdmin&&canReviseInvoice?[{title:"Satış Faturaları",icon:FileText,key:"official-sales" as const}]:[]),
+               ...(!cashier?[{title:"Stok Hareketleri",icon:Boxes,key:"stock" as const},{title:"Raporlar",icon:BarChart3,key:"reports" as const}]:[])
+              ] as const).map((item,index)=><button type="button" onClick={()=>goModule(item.key)} key={item.key} className={"flex min-h-[47px] w-full items-center gap-2 px-1 py-1.5 text-left "+(index?"border-t border-[#e6edf6]":"")}><span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#e9f3ff] text-[#145595]"><item.icon size={17}/></span><span className="min-w-0 flex-1 text-xs font-bold text-[#102a4a]">{item.title}</span><ChevronRight size={16} className="text-slate-400"/></button>)}
+             </div>
+             {canAccount&&<details className="mt-3 rounded-xl border border-[#e2eaf5] bg-white px-3 py-2 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Diğer finansal göstergeler</summary><div className="mt-2 grid grid-cols-2 gap-2"><div><p>Stok Maliyeti</p><strong className="block break-words text-sm text-[#122b4f]">{reportStoreId===storeId&&report?.stock?.stock_cost!=null?currency(report.stock.stock_cost):"—"}</strong></div><div><p>Banka Bakiyesi</p><strong className="block break-words text-sm text-[#122b4f]">{reportStoreId===storeId&&report?.bankBalance!=null?currency(report.bankBalance):"—"}</strong></div></div></details>}
+           </section>}
+           {section==="overview"&&<div className="mb-5 hidden grid-cols-2 gap-3 md:grid xl:grid-cols-4">
              {([{title:"Yeni Satış",subtitle:"Hızlı fatura oluştur",icon:ReceiptText,key:"sales"},{title:"Ürün Yönetimi",subtitle:"Stok kartlarına eriş",icon:Package,key:"products"},
                {title:"Cari Hesaplar",subtitle:"Tahsilat ve alacaklar",icon:Users,key:"parties"},{title:"Rapor Merkezi",subtitle:"İşletme performansı",icon:BarChart3,key:"reports"}] as const)
               .filter(item=>!cashier||["sales","parties"].includes(item.key)).map(action=><button key={action.key} onClick={()=>action.key==="sales"?openNewInvoice("sale"):goModule(action.key)}
@@ -1045,7 +1083,7 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
           {section==="reports"&&canAccount&&<DukkanDailyReports key={storeId} base={base} storeName={String(currentStore?.name||"")} refresh={refresh}/>}
       {section==="reports"&&canAccount&&<DukkanShippingExpenses key={storeId+"-shipping"} base={base} refresh={refresh}/>}
           {section==="reports"&&canAccount&&<h2 className="mb-3 text-sm font-bold text-slate-600">Genel durum · Tüm dönemler / Güncel bakiyeler</h2>}
-          {canAccount&&(section==="overview"||section==="reports")&&<div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+          {canAccount&&(section==="overview"||section==="reports")&&<div className={"mb-5 grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6 "+(section==="overview"?"hidden md:grid":"grid")}>
             {[
               ["Net Satış",currency(report?.sales)],["Net Alış",currency(report?.purchases)],
               ["Stok Maliyeti",currency(report?.stock?.stock_cost)],["Ürün Çeşidi",fmt(report?.stock?.product_count)],
