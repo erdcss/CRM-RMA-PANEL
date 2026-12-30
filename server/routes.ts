@@ -72,6 +72,7 @@ import { registerMarketplaceMediaRoutes } from "./marketplace-media";
 import { registerMarketplaceVideoUploadRoutes } from "./marketplace-video-upload";
 import { registerMarketplaceCartRoutes } from "./marketplace-cart";
 import {registerB2BAbandonedCartRoutes,startB2BCartReminderWorker} from "./b2b-abandoned-carts";
+import {registerProductReportRoutes} from "./product-report";
 import { isMarketplaceLine, deductMarketplaceStock, notifyVerifiedSupplierOrder, removePurchasedMarketplaceCartItems } from "./marketplace-paid-orders";
 import { ensureSupplierSalesLedger, recordVerifiedSupplierSales } from "./b2b-supplier-sales-ledger";
 import { hashPassword, verifyPassword } from "./password-hash";
@@ -3702,6 +3703,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerDukkanRoutes(app, sessionUserId, {provider:b2bMailProvider,send:dispatchB2BMail});
   registerB2BNotificationCenter(app, requireAdmin, requireB2B);
   registerB2BAbandonedCartRoutes(app, requireAdmin, requireB2B);
+  registerProductReportRoutes(app, requireAdmin);
   registerB2BStockAlertRoutes(app, requireB2B);
   registerB2BStockAlertAdmin(app, requireAdmin, requireMarketplaceSuperAdmin, sessionUserId);
   registerB2BFavoriteRoutes(app, requireB2B);

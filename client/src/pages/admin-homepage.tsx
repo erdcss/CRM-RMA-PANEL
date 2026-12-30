@@ -11,6 +11,8 @@ import { useToast } from "@/hooks/use-toast";
 import { type HomeSubcategory } from "@/components/admin-subcategory-drawer";
 import { AdminRoundBottomBanner, DEFAULT_ROUND_BOTTOM_BANNER, type RoundBottomBanner } from "@/components/admin-round-bottom-banner";
 import {AdminHomepageDrawer,type HomepageDrawerId} from "@/components/admin-homepage-drawer";
+import {AdminDesktopHero,desktopHeroProblem} from "@/components/admin-desktop-hero";
+import type {DesktopHero} from "@shared/desktop-hero";
 import {campaignProductId,type CampaignProductOption} from "@/lib/campaign-product-picker";
 import { AdminHomeSections, DEFAULT_HOME_SECTIONS, type HomeHeader, type HomeSection, type QuickActionId } from "@/components/admin-home-sections";
 
@@ -48,6 +50,12 @@ type HomepageConfig = {
 async function loadHomepageConfig(): Promise<HomepageConfig> {
   const response = await fetch("/api/admin/homepage", { credentials: "include", cache:"no-store" });
   if (!response.ok) throw new Error("Ana sayfa ayarları alınamadı");
+  return response.json();
+}
+
+async function loadDesktopHero(): Promise<DesktopHero> {
+  const response = await fetch("/api/admin/desktop-hero", { credentials: "include", cache:"no-store" });
+  if (!response.ok) throw new Error("Masaüstü üst alan ayarları alınamadı");
   return response.json();
 }
 
@@ -93,6 +101,13 @@ export default function AdminHomepage({section}:{section:HomepageDrawerId}) {
   const [homeSections,setHomeSections]=useState<HomeSection[]>(DEFAULT_HOME_SECTIONS);
   const [drawerOpen,setDrawerOpen]=useState(true);
   const [categorySearch,setCategorySearch]=useState("");
+  const {data:savedHero,isError:heroError}=useQuery<DesktopHero>({
+    queryKey:["/api/admin/desktop-hero"],queryFn:loadDesktopHero,enabled:section==="banners",
+    refetchOnWindowFocus:false,refetchOnReconnect:false,
+  });
+  const [desktopHero,setDesktopHero]=useState<DesktopHero|null>(null);
+  const [heroOpen,setHeroOpen]=useState(true);
+  useEffect(()=>{if(savedHero)setDesktopHero(savedHero);},[savedHero]);
   const details=pageDetails[section];
 
   useEffect(() => {
@@ -247,6 +262,11 @@ export default function AdminHomepage({section}:{section:HomepageDrawerId}) {
         description:"Ürün, kategori, alt kategori, uygulama sayfası veya HTTPS adresini kontrol edin.",variant:"destructive"});
       return;
     }
+    const heroProblem=section==="banners"&&desktopHero?desktopHeroProblem(desktopHero):null;
+    if(heroProblem){
+      toast({title:"Üst alan bağlantısı eksik",description:heroProblem,variant:"destructive"});
+      return;
+    }
     if(section==="campaign"&&roundBottomBanner.enabled){
       if(!roundBottomBanner.imageId||!roundBottomBanner.productIds.length){
         toast({title:"Yuvarlak Alt Banner tamamlanmadı",description:"Yayın için yuvarlak görsel ve en az bir ürün atayın.",variant:"destructive"});
@@ -263,6 +283,10 @@ export default function AdminHomepage({section}:{section:HomepageDrawerId}) {
       const payload=section==="categories"?{categories,categoryCards:categoryCards.filter(x=>categories.includes(x.category)),ledgerTileImageId}:section==="banners"?{banners,sliderAutoPlay,sliderIntervalMs}:section==="campaign"?{roundBottomBanner}:{refreshAnimationImageId,homeHeader,homeSections};
       const response = await apiRequest("PUT", "/api/admin/homepage", payload);
       const result = await response.json() as HomepageConfig;
+      if(section==="banners"&&desktopHero){
+        const heroResponse=await apiRequest("PUT","/api/admin/desktop-hero",desktopHero);
+        queryClient.setQueryData(["/api/admin/desktop-hero"],await heroResponse.json());
+      }
       setCategories(result.categories || []);
       setBanners(result.banners || []);
       setLedgerTileImageId(result.ledgerTileImageId || '');
@@ -460,6 +484,17 @@ export default function AdminHomepage({section}:{section:HomepageDrawerId}) {
           upload={(file,ready)=>uploadMedia(file,ready)}
           inDrawer
         />
+        </AdminHomepageDrawer>}
+
+        {section==="banners"&&<AdminHomepageDrawer id="desktop-hero" title="Masaüstü Üst Alan"
+          description="Sitenin en üstünde, arama barının altındaki tam genişlik banner alanı. Yalnızca masaüstünde görünür."
+          summary={desktopHero?(!desktopHero.enabled?"Kapalı":desktopHero.banners.length?desktopHero.banners.length+" banner":"Hazır banner"):undefined}
+          open={heroOpen} onToggle={()=>setHeroOpen(open=>!open)}>
+          {desktopHero?<AdminDesktopHero value={desktopHero} busy={uploading||saving} onBusyChange={setUploading}
+            onChange={update=>setDesktopHero(current=>current&&update(current))}
+            products={productOptions.filter(isBannerProduct)}
+            categories={categories.map(category=>({value:category,label:categoryCards.find(card=>card.category===category)?.label||category}))}/>
+            :<p role="status" className="p-5 text-sm text-muted-foreground">{heroError?"Üst alan ayarları alınamadı. Sayfayı yenileyin.":"Üst alan ayarları yükleniyor…"}</p>}
         </AdminHomepageDrawer>}
 
         {section==="banners"&&<AdminHomepageDrawer id="banners" title="Ana Sayfa Bannerları · Mobil ve Masaüstü"

@@ -37,7 +37,7 @@ export function saveHomepageDrawers(value:HomepageDrawerState):void{
 export function AdminHomepageDrawer({
   id,title,description,open,onToggle,summary,actions,children,
 }:{
-  id:HomepageDrawerId;
+  id:HomepageDrawerId|"desktop-hero";
   title:string;description:string;open:boolean;onToggle:()=>void;
   summary?:string;actions?:ReactNode;children:ReactNode;
 }){

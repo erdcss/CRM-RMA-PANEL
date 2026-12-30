@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import * as schema from "@shared/schema";
+import { applySessionSafety } from "./db-session";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -159,6 +160,8 @@ async function createDatabase() {
     const pool = new pg.Pool({
       connectionString: databaseUrl,
       ...(requiresTls ? { ssl: { rejectUnauthorized: false } } : {}),
+      // onConnect @types/pg'de henüz tanımlı değil.
+      ...({ onConnect: applySessionSafety } as object),
     });
     const db = drizzle({ client: pool, schema });
     return { db, pool };

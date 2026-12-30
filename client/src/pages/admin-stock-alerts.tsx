@@ -38,6 +38,11 @@ export default function AdminStockAlerts() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [testing, setTesting] = useState(false);
+  const [testCustomer, setTestCustomer] = useState("");
+  const targets = useQuery<{ id: number; customer: string; devices: number }[]>({
+    queryKey: ["/api/admin/b2b-stock-alerts/test-targets"],
+    enabled: user?.role === "super_admin",
+  });
   const query = useMemo(() => new URLSearchParams(Object.entries({ q: q.trim(), from, to }).filter(([, v]) => v)).toString(), [q, from, to]);
   const { data, isLoading, isFetching, error, refetch } = useQuery<Report>({
     queryKey: ["/api/admin/b2b-stock-alerts", query],
@@ -54,10 +59,13 @@ export default function AdminStockAlerts() {
   async function sendTest() {
     setTesting(true);
     try {
-      const response = await fetch("/api/admin/b2b-stock-alerts/test", { method: "POST", credentials: "include" });
+      const response = await fetch("/api/admin/b2b-stock-alerts/test", {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ customerId: Number(testCustomer) }),
+      });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || "Test bildirimi gönderilemedi");
-      toast({ title: "Test bildirimi gönderildi", description: `Yalnızca sizin ${body.accepted} cihazınıza gönderildi.` });
+      toast({ title: "Test bildirimi gönderildi", description: `${body.customer} hesabının Çalışkan B2B uygulamasına gönderildi (${body.accepted} cihaz).` });
     } catch (failure) {
       toast({ title: "Test bildirimi gönderilemedi", description: failure instanceof Error ? failure.message : "Tekrar deneyin", variant: "destructive" });
     } finally {
@@ -83,14 +91,21 @@ export default function AdminStockAlerts() {
             <h1 className="text-2xl font-black tracking-tight">Stok Bildirim Talepleri</h1>
             <p className="text-sm text-muted-foreground">Müşterilerin beklediği ürünler ve gönderilen stok bildirimleri.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={() => void refetch()} disabled={isFetching}>
               <RefreshCw className={"mr-2 h-4 w-4" + (isFetching ? " animate-spin" : "")} />Yenile
             </Button>
             {user?.role === "super_admin" ? (
-              <Button onClick={() => void sendTest()} disabled={testing}>
-                <Send className="mr-2 h-4 w-4" />{testing ? "Gönderiliyor…" : "Bana test bildirimi gönder"}
-              </Button>
+              <>
+                <select aria-label="Test alacak müşteri" className="h-9 max-w-[240px] rounded-md border bg-background px-2 text-sm"
+                  value={testCustomer} onChange={event => setTestCustomer(event.target.value)}>
+                  <option value="">{targets.data?.length === 0 ? "Bildirimi açık B2B telefonu yok" : "Test alacak müşteriyi seçin"}</option>
+                  {targets.data?.map(target => <option key={target.id} value={target.id}>{target.customer}</option>)}
+                </select>
+                <Button onClick={() => void sendTest()} disabled={testing || !testCustomer}>
+                  <Send className="mr-2 h-4 w-4" />{testing ? "Gönderiliyor…" : "B2B uygulamasına test gönder"}
+                </Button>
+              </>
             ) : null}
           </div>
         </div>
