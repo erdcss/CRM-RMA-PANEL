@@ -740,7 +740,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
     const sid=store(req),db=await ready();
     const result=await db.query(
       "SELECT id,COALESCE(b2b_source_sku,sku) AS sku,"+
-      "COALESCE(b2b_source_barcode,barcode) AS barcode,name,brand,unit,stock,"+
+      "COALESCE(b2b_source_barcode,barcode) AS barcode,name,brand,unit,stock,created_at,"+
       "CASE WHEN image_data LIKE 'data:image/%' THEN "+
       "'/api/dukkan/stores/'||store_id||'/products/'||id||'/image' "+
       "ELSE image_data END AS image_url "+
