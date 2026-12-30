@@ -22,7 +22,7 @@ import {DukkanInvoiceFormSettings} from "@/components/dukkan-invoice-form-settin
 import {DukkanDesktopDownload} from "@/components/dukkan-desktop-download";
 import {DukkanTextSizeSettings} from "@/components/dukkan-text-size-settings";
 import {DukkanAiDocumentImport,type AiDocumentDraft} from "@/components/dukkan-ai-document-import";
-import {fileToProductDataUrl} from "@/lib/compress-image";
+import {fileToProductDataUrl,normalizeProductImageUrl} from "@/lib/compress-image";
 import {DukkanProductToolbar} from "@/components/dukkan-product-toolbar";
 import {DukkanProductCategories,categoryKey} from "@/components/dukkan-product-categories";
 import {DukkanProductThumbnailDrop} from "@/components/dukkan-product-thumbnail-drop";
@@ -205,6 +205,10 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
   useEffect(()=>{setSelectedCariIds(new Set());},[storeId,section]);
   const [selectedProductIds,setSelectedProductIds]=useState<Set<string>>(()=>new Set());
   const [bulkProductBusy,setBulkProductBusy]=useState(false);
+  const [productImageQualityBusy,setProductImageQualityBusy]=useState(false);
+  const [productImageQualityProgress,setProductImageQualityProgress]=useState<{
+    done:number; total:number; fixed:number; skipped:number; failed:number;
+  }|null>(null);
   const requestVersion=useRef(0);
   const lastLoadedStore=useRef("");
   const lastCariContext=useRef("");
@@ -717,6 +721,84 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
     productToolbar.publication,productToolbar.visibility,productToolbar.sort,
     productToolbar.page,productToolbar.pageSize
   ]);
+  const autoFitProductImages=async()=>{
+    if(!canManage||productImageQualityBusy)return;
+    const containsApricot=(item:Entry)=>{
+      return ["name","sku","brand","category","description","collection_name"]
+        .some(key=>String(item[key]??"").toLocaleLowerCase("tr-TR").includes("apricot"));
+    };
+    const candidates=rows.filter(item=>
+      item._source==="dukkan"&&
+      !item.archived_at&&
+      !item.deleted_at&&
+      !containsApricot(item)&&
+      typeof item.image_url==="string"&&
+      String(item.image_url).trim().length>0
+    );
+    if(!candidates.length){
+      setNotice("Düzeltilmesi gereken ürün görseli bulunamadı. Apricot ürünleri özellikle kapsam dışında bırakıldı.");
+      return;
+    }
+    if(!window.confirm(
+      candidates.length+" ürün görseli taranacak. Küçük ürünler kırpılıp 1600×1600 beyaz zemine net biçimde yerleştirilecek; görsele yeni yazı veya etiket eklenmeyecek. Apricot ürünlerine dokunulmayacak. Devam edilsin mi?"
+    ))return;
+
+    setProductImageQualityBusy(true);
+    setProductImageQualityProgress({done:0,total:candidates.length,fixed:0,skipped:0,failed:0});
+    setError("");
+    setNotice("");
+
+    let cursor=0;
+    let done=0;
+    let fixed=0;
+    let skipped=0;
+    let failed=0;
+    const failures:string[]=[];
+    const publishProgress=()=>{
+      setProductImageQualityProgress({done,total:candidates.length,fixed,skipped,failed});
+    };
+    const worker=async()=>{
+      while(true){
+        const index=cursor++;
+        if(index>=candidates.length)return;
+        const item=candidates[index];
+        try{
+          const normalized=await normalizeProductImageUrl(String(item.image_url));
+          if(normalized.changed){
+            await api(base+"/products/"+encodeURIComponent(String(item.id))+"/thumbnail",{
+              method:"PATCH",
+              body:JSON.stringify({image:normalized.dataUrl}),
+            });
+            fixed++;
+          }else{
+            skipped++;
+          }
+        }catch(error){
+          failed++;
+          if(failures.length<5)failures.push(String(item.name||item.sku||item.id)+": "+(error as Error).message);
+        }finally{
+          done++;
+          if(done===candidates.length||done%5===0)publishProgress();
+        }
+      }
+    };
+
+    await Promise.all(Array.from(
+      {length:Math.min(4,candidates.length)},
+      ()=>worker(),
+    ));
+    setProductImageQualityBusy(false);
+    setProductImageQualityProgress({done,total:candidates.length,fixed,skipped,failed});
+    setRefresh(value=>value+1);
+    setNotice(
+      fixed+" ürün görseli 1600×1600 olarak düzeltildi; "+
+      skipped+" ürün zaten uygun olduğu için değiştirilmedi."+
+      (failed?" "+failed+" ürün atlandı.":"")
+    );
+    if(failures.length){
+      setError("Görsel düzeltilemeyen ilk ürünler: "+failures.join(" | "));
+    }
+  };
   const bulkProductAction=async(action:"publish"|"unpublish"|"archive"|"restore"|"delete"|"backorder_on"|"backorder_off")=>{
     if(!canManage||bulkProductBusy||publishingId||!selectedProductIds.size)return;
     const ids=[...selectedProductIds].map(Number);
@@ -1488,6 +1570,17 @@ export function DukkanWorkspace({embeddedProductCreate}:{embeddedProductCreate?:
               <span className="mr-2 text-xs font-bold text-[#1c4a7d]">
                 {selectedProductIds.size?selectedProductIds.size+" ürün seçildi":"İşlem için ürün seçin"}
               </span>
+              <button type="button" disabled={bulkProductBusy||Boolean(publishingId)||productImageQualityBusy}
+                onClick={()=>void autoFitProductImages()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-40">
+                <ImagePlus size={14}/>
+                {productImageQualityBusy
+                  ? "Görseller düzeltiliyor "+(productImageQualityProgress?.done||0)+"/"+(productImageQualityProgress?.total||0)
+                  : "Küçük görselleri düzelt"}
+              </button>
+              {productImageQualityProgress&&!productImageQualityBusy&&<span className="text-xs font-semibold text-emerald-700">
+                {productImageQualityProgress.fixed+" düzeltildi · "+productImageQualityProgress.failed+" atlandı"}
+              </span>}
               <button type="button" disabled={!selectedProductIds.size||bulkProductBusy||Boolean(publishingId)}
                 onClick={()=>void bulkProductAction("publish")}
                 className="rounded-lg bg-[#122a51] px-3 py-2 text-xs font-bold text-white hover:bg-[#21518e] disabled:opacity-40">
