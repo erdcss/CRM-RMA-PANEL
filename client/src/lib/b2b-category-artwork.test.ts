@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { b2bCategoryArtwork } from "./b2b-category-artwork";
+import { b2bCategoryArtwork, b2bFeaturedCategoryCard } from "./b2b-category-artwork";
 
 test("all approved category names resolve to the matching artwork", () => {
   const cases = [
@@ -20,4 +20,21 @@ test("existing legacy art is replaced but a new admin image remains authoritativ
   assert.equal(b2bCategoryArtwork("fırın", "11111111111111111111111111111111"), null);
   assert.equal(b2bCategoryArtwork("Kişisel Bakım"), null);
   assert.equal(b2bCategoryArtwork("constructor"), null);
+});
+
+test("all six featured categories use approved artwork and readable Turkish labels", () => {
+  const cases = [
+    ["Çay Makineleri", "tea-makers", "Çay Makineleri"],
+    ["FIRIN", "oven", "Fırın"],
+    ["ISITICI", "heater", "Isıtıcı"],
+    ["KURUTMALIK", "drying-rack", "Kurutmalık"],
+    ["PLASTİK CEZVE", "plastic-cezve", "Plastik Cezve"],
+    ["SÜPÜRGE", "vacuum", "Süpürge"],
+  ];
+  for (const [name, file, label] of cases) {
+    assert.deepEqual(b2bFeaturedCategoryCard(name), {image: `/featured-artwork-v1/${file}.webp`, label});
+  }
+  assert.equal(b2bFeaturedCategoryCard("elektronik"), null);
+  assert.equal(b2bFeaturedCategoryCard("constructor"), null);
+  assert.equal(b2bCategoryArtwork("Elektronik"), "/category-artwork-v1/electronics.webp");
 });

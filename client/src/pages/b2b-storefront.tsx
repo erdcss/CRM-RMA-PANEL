@@ -13,7 +13,7 @@ import { searchB2BProducts } from "@/lib/b2b-product-search";
 import { loadApprovedSupplierProducts, type UnifiedB2BProduct } from "@/lib/b2b-marketplace-products";
 import { loadB2BHomepageCategories, b2bCategoryImage, b2bCategoryHref, b2bSubcategoryHref, type HomeBanner, type B2BHomepageCategories } from "@/lib/b2b-categories";
 import { B2BCategoryTiles } from "@/components/b2b-category-tiles";
-import { b2bCategoryArtwork } from "@/lib/b2b-category-artwork";
+import { b2bCategoryArtwork, b2bFeaturedCategoryCard } from "@/lib/b2b-category-artwork";
 import { homepageCategorySections, availableProductsFirst, splitHomepageProducts, nextHomepageArrivalExpiry } from "@/lib/b2b-homepage-products";
 import {B2BRoundCampaignButton,campaignIsVisible} from "@/components/b2b-round-campaign-button";
 import { B2BDesktopHero, useDesktopHero } from "@/components/b2b-desktop-hero";
@@ -341,11 +341,24 @@ function WebFeaturedCategories(){
   if(!categories.length)return null;
   const iconFor=(name:string)=>{const s=name.toLocaleLowerCase("tr-TR");if(/cezve/.test(s))return CezveIcon;if(/süpürge/.test(s))return VacuumIcon;if(/kurutmalı/.test(s))return DryingRackIcon;if(/ısıtıcı|soba/.test(s))return Heater;if(/fırın/.test(s))return OvenIcon;if(/çay/.test(s))return TeaMakerIcon;if(/elektronik|bilgisayar|uydu/.test(s))return Laptop;if(/hırdavat|el alet|nalbur/.test(s))return Wrench;if(/elektrik|aydınlatma/.test(s))return Zap;if(/züccaciye|mutfak|tencere/.test(s))return CookingPot;if(/tekstil|giyim/.test(s))return Shirt;if(/oyuncak/.test(s))return ToyBrick;return Package;};
   return <section aria-label="Seçili ürün kategorileri" className="mx-auto w-full min-w-0 max-w-6xl px-4 pb-1 pt-4 sm:pt-5">
-    <div className="flex w-full min-w-0 max-w-full flex-nowrap gap-2 overflow-x-auto overscroll-x-contain snap-x snap-proximity pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-3 md:gap-3 lg:grid-cols-6">
-      {categories.map(name=>{const Icon=iconFor(name);const artwork=b2bCategoryArtwork(name);return <Link key={name} href={b2bCategoryHref(name)} className="group flex w-[174px] shrink-0 snap-start min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-transparent md:w-auto px-2.5 py-3 text-slate-950 transition hover:border-[#ffcc00] hover:bg-amber-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 sm:px-3 sm:py-4">
-        <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-amber-100/70 text-amber-600">{artwork ? <img src={artwork} alt="" loading="lazy" decoding="async" width={384} height={384} className="h-full w-full object-cover"/> : <Icon size={20}/>}</span>
-        <span className="min-w-0 flex-1 break-words text-xs font-bold">{name}</span><ChevronRight size={14} className="shrink-0 text-amber-500"/>
-      </Link>;})}
+    <div className="flex w-full min-w-0 max-w-full flex-nowrap gap-2 overflow-x-auto overscroll-x-contain snap-x snap-proximity pb-2 pt-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-3 md:gap-3 lg:grid-cols-6">
+      {categories.map(name=>{
+        const Icon=iconFor(name);
+        const card=b2bFeaturedCategoryCard(name);
+        const artwork=card?.image || b2bCategoryArtwork(name);
+        return <Link key={name} href={b2bCategoryHref(name)}
+          className="group flex w-[142px] shrink-0 snap-start min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-950 shadow-sm transition hover:border-[#ffcc00] hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 sm:w-[160px] md:w-auto">
+          <div className="flex aspect-[6/5] w-full items-center justify-center overflow-hidden bg-gradient-to-br from-slate-50 to-slate-200">
+            {artwork ? <img src={artwork} alt="" loading="lazy" decoding="async" width={396} height={330}
+              className={`h-full w-full transition-transform duration-300 group-hover:scale-105 ${card ? "object-cover" : "object-contain"}`}/>
+              : <span className="grid h-14 w-14 place-items-center rounded-xl bg-[#ffc600] text-slate-950"><Icon size={28} aria-hidden="true"/></span>}
+          </div>
+          <div className="flex min-h-[44px] flex-1 items-center justify-between gap-1.5 border-t border-slate-100 px-2.5 py-2 sm:px-3">
+            <span className="min-w-0 text-[11px] font-extrabold leading-tight text-slate-950 sm:text-xs">{card?.label || name}</span>
+            <ChevronRight size={16} strokeWidth={2.5} className="shrink-0 text-[#d9a900]" aria-hidden="true"/>
+          </div>
+        </Link>;
+      })}
     </div>
   </section>;
 }
@@ -363,12 +376,14 @@ function HomepageBenefits() {
         {homepageBenefits.map(({ icon: Icon, title, subtitle }, index) => (
           <li
             key={title}
-            className={`flex min-w-0 items-center gap-2 px-2.5 py-3 sm:gap-3 sm:px-4 ${index % 2 === 1 ? "border-l border-slate-200" : ""} ${index >= 2 ? "border-t border-slate-200 md:border-t-0" : ""} ${index === 2 ? "md:border-l" : ""}`}
+            className={`flex min-w-0 items-center gap-2 px-2.5 py-3 sm:gap-3 sm:px-4 sm:py-3.5 ${index % 2 === 1 ? "border-l border-slate-200" : ""} ${index >= 2 ? "border-t border-slate-200 md:border-t-0" : ""} ${index === 2 ? "md:border-l" : ""}`}
           >
-            <Icon aria-hidden="true" className="h-6 w-6 shrink-0 text-[#d9a900] sm:h-7 sm:w-7" strokeWidth={1.8} />
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#ffc600] text-slate-950 sm:h-10 sm:w-10 sm:rounded-xl">
+              <Icon aria-hidden="true" className="h-5 w-5 sm:h-6 sm:w-6" strokeWidth={2} />
+            </span>
             <div className="min-w-0">
-              <p className="break-words text-[11px] font-extrabold leading-tight text-slate-950 sm:text-xs lg:text-sm">{title}</p>
-              <p className="mt-0.5 break-words text-[10px] leading-snug text-slate-500 sm:text-xs">{subtitle}</p>
+              <p className="text-[11px] font-extrabold leading-tight text-slate-950 sm:text-xs lg:text-sm">{title}</p>
+              <p className="mt-0.5 text-[10px] leading-snug text-slate-500 sm:text-xs">{subtitle}</p>
             </div>
           </li>
         ))}

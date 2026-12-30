@@ -24,3 +24,21 @@ export function b2bCategoryArtwork(name: string, imageId?: string): string | nul
   if (imageId && /^[a-f0-9]{32}$/i.test(imageId) && imageId.toLowerCase() !== entry.legacyImageId) return null;
   return `/category-artwork-v1/${entry.file}.webp`;
 }
+
+/** Artwork for the homepage featured rail; names and ordering still come from Admin. */
+const featuredArtwork: Record<string, { file: string; label: string }> = {
+  "çay makineleri": { file: "tea-makers", label: "Çay Makineleri" },
+  "çay makinesi": { file: "tea-makers", label: "Çay Makinesi" },
+  "fırın": { file: "oven", label: "Fırın" },
+  "ısıtıcı": { file: "heater", label: "Isıtıcı" },
+  "kurutmalık": { file: "drying-rack", label: "Kurutmalık" },
+  "plastik cezve": { file: "plastic-cezve", label: "Plastik Cezve" },
+  "süpürge": { file: "vacuum", label: "Süpürge" },
+};
+
+export function b2bFeaturedCategoryCard(name: string): { image: string; label: string } | null {
+  const key = name.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase("tr-TR");
+  if (!Object.prototype.hasOwnProperty.call(featuredArtwork, key)) return null;
+  const {file, label} = featuredArtwork[key];
+  return {image: `/featured-artwork-v1/${file}.webp`, label};
+}
