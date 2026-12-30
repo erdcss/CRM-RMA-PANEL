@@ -5,6 +5,8 @@ import {pool} from "./db";
 import {ensurePrivateProductSchema} from "./b2b-private-products";
 import {ensureB2BNotificationTables} from "./b2b-notification-center";
 import {sendPushToUsers} from "./push-notifications";
+import {ensureMarketingSchema} from "./b2b-whatsapp-marketing";
+import {describeDeliveryError} from "./b2b-whatsapp-errors";
 import {cartReminderDue,CART_REMINDER_DELAY_MS,normalizeCartProductId} from "./b2b-cart-reminder-rules";
 
 // Every customer has one cart cycle across web, mobile and marketplace.
@@ -168,10 +170,13 @@ export function registerB2BAbandonedCartRoutes(
     res.setHeader("Cache-Control","private,no-store");
     try{
       await ensureB2BCartTracking();
+      await ensureMarketingSchema();
       const result=await pool!.query([
-        "SELECT c.user_id,u.company_name,u.email,u.phone,c.web_items,c.mobile_items,",
+        "SELECT w.status AS wa_status,w.error_code AS wa_error,w.updated_at AS wa_at,COALESCE(mc.opted_in,FALSE) AS wa_consent,c.user_id,u.company_name,u.email,u.phone,c.web_items,c.mobile_items,",
         "c.marketplace_items,c.last_activity_at,c.reminded_at,c.reminder_status,c.reminder_notification_id",
         "FROM b2b_customer_carts c JOIN users u ON u.id=c.user_id",
+        "LEFT JOIN b2b_wa_marketing_consent mc ON mc.user_id=c.user_id",
+        "LEFT JOIN b2b_wa_marketing_deliveries w ON w.kind='cart_reminder' AND w.ref=c.cycle_id::text",
         "WHERE u.role='b2b_customer' AND u.is_active=1",
         "AND (jsonb_array_length(c.web_items)+jsonb_array_length(c.mobile_items)",
         "+jsonb_array_length(c.marketplace_items))>0",
@@ -191,6 +196,8 @@ export function registerB2BAbandonedCartRoutes(
           lastActivityAt:row.last_activity_at,remindedAt:row.reminded_at,
           reminderStatus:row.reminder_status||"pending",
           reminderNotificationId:row.reminder_notification_id,
+          whatsapp:{consent:row.wa_consent===true,status:row.wa_status??null,at:row.wa_at??null,
+            reason:row.wa_status==="failed"?describeDeliveryError(row.wa_error):null},
           itemCount:items.length,boxCount:items.reduce((n,i)=>n+i.quantity,0),
           estimatedTotal:money(total),
           remindAt:new Date(new Date(row.last_activity_at).getTime()+CART_REMINDER_DELAY_MS).toISOString(),

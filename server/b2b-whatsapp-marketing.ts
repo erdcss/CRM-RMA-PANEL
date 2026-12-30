@@ -24,6 +24,7 @@ function safeEqual(a:string,b:string){
   const x=Buffer.from(a),y=Buffer.from(b);
   return x.length===y.length&&timingSafeEqual(x,y);
 }
+export function marketingConfig(){return config();}
 function config(){
   const token=(process.env.WHATSAPP_ACCESS_TOKEN||"").trim();
   const sender=(process.env.WHATSAPP_PHONE_NUMBER_ID||"").trim();
@@ -70,6 +71,8 @@ export async function ensureMarketingSchema(){
     "kind TEXT NOT NULL,phone TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',",
     "wamid TEXT UNIQUE,error_code TEXT,queued_at TIMESTAMPTZ NOT NULL DEFAULT now(),",
     "updated_at TIMESTAMPTZ NOT NULL DEFAULT now());",
+    "ALTER TABLE b2b_wa_marketing_deliveries ADD COLUMN IF NOT EXISTS ref TEXT;",
+    "CREATE UNIQUE INDEX IF NOT EXISTS b2b_wa_marketing_cart_one ON b2b_wa_marketing_deliveries(ref) WHERE kind='cart_reminder';",
     "CREATE UNIQUE INDEX IF NOT EXISTS b2b_wa_marketing_welcome_one ON b2b_wa_marketing_deliveries(user_id) WHERE kind='welcome';",
     "CREATE UNIQUE INDEX IF NOT EXISTS b2b_wa_marketing_campaign_one ON b2b_wa_marketing_deliveries(campaign_id,user_id) WHERE campaign_id IS NOT NULL;",
     "CREATE INDEX IF NOT EXISTS b2b_wa_marketing_delivery_queue ON b2b_wa_marketing_deliveries(status,queued_at);",
@@ -125,7 +128,14 @@ export async function queueMarketingWelcome(userId:number){
     "ON CONFLICT DO NOTHING"
   ].join(" "),[userId]);
 }
-async function sendTemplate(cfg:NonNullable<ReturnType<typeof config>>,to:string,name:string,lang:string,components:any[]=[]){
+/** Read-only: asks Meta whether the configured number can send, and why not. */
+export async function metaHealth(cfg:NonNullable<ReturnType<typeof config>>){
+  const response=await fetch("https://graph.facebook.com/"+cfg.version+"/"+cfg.sender+"?fields=health_status",{headers:{Authorization:"Bearer "+cfg.token},signal:AbortSignal.timeout(12000)});
+  const result=await response.json().catch(()=>({})) as any;
+  if(!response.ok||!result.health_status)throw Error("Meta durumu alınamadı (HTTP "+response.status+", kod "+String(result.error?.code||"—")+").");
+  return summarizeHealth(result.health_status);
+}
+export async function sendTemplate(cfg:NonNullable<ReturnType<typeof config>>,to:string,name:string,lang:string,components:any[]=[]){
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),13000);
   try{
@@ -329,17 +339,12 @@ export function registerMarketingRoutes(app:Express,requireAdmin:RequestHandler)
         missing,audience:audience.rows[0],welcome:welcome.rows,campaigns:campaigns.rows.map(c=>({...c,errors:(c.errors||[]).map((e:any)=>({count:e.count,reason:describeDeliveryError(e.code)}))}))});
     }catch(error){console.error("Marketing overview",error);return res.status(503).json({error:"Kampanya raporu alınamadı"});}
   });
-  // Read-only: asks Meta whether this number can send, and why not. Sends nothing.
   app.get(base+"/health",requireAdmin,async(_req,res)=>{
     res.setHeader("Cache-Control","no-store");
     const cfg=config();
     if(!cfg)return res.status(409).json({error:"WhatsApp Cloud API ayarları eksik."});
-    try{
-      const response=await fetch("https://graph.facebook.com/"+cfg.version+"/"+cfg.sender+"?fields=health_status",{headers:{Authorization:"Bearer "+cfg.token},signal:AbortSignal.timeout(12000)});
-      const result=await response.json().catch(()=>({})) as any;
-      if(!response.ok||!result.health_status)return res.status(502).json({error:"Meta durumu alınamadı (HTTP "+response.status+", kod "+String(result.error?.code||"—")+")."});
-      return res.json(summarizeHealth(result.health_status));
-    }catch{return res.status(502).json({error:"Meta durumu alınamadı."});}
+    try{return res.json(await metaHealth(cfg));}
+    catch(e){return res.status(502).json({error:e instanceof Error&&e.message.startsWith("Meta durumu")?e.message:"Meta durumu alınamadı."});}
   });
   app.get(base+"/templates",requireAdmin,async(_req,res)=>{
     res.setHeader("Cache-Control","no-store");
