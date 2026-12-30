@@ -16,6 +16,7 @@ export type StockProduct = {
   image_url?: string | null;
   unit?: string | null;
   sale_price?: number | string | null;
+  created_at?: string | null;
 };
 
 type HistoryEntry = {
@@ -79,6 +80,10 @@ const dateTime = (value?: string | null) =>
   value && !Number.isNaN(Date.parse(value))
     ? new Date(value).toLocaleString("tr-TR", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
     : "—";
+const createdAtValue = (value?: string | null) => {
+  const timestamp = value ? Date.parse(value) : NaN;
+  return Number.isFinite(timestamp) ? timestamp : 0;
+};
 
 const movementNames: Record<string, string> = {
   purchase: "Satın Alındı",
@@ -110,6 +115,7 @@ async function stockRequest(url: string, options?: RequestInit, signal?: AbortSi
 
 export function DukkanStockWorkspace({ storeId, base, products, canManage, onChanged, onError }: Props) {
   const [search, setSearch] = useState("");
+  const [recentOnly, setRecentOnly] = useState(false);
   const [limit, setLimit] = useState(40);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [ledger, setLedger] = useState<Ledger | null>(null);
@@ -135,8 +141,17 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, onCha
       if (!words.length) return true;
       const text = [item.name, item.sku, item.barcode, item.brand].map(normalizeProductSearch);
       return words.every(word => text.some(field => field.includes(word)));
-    }).sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "tr-TR", { numeric: true }));
-  }, [products, search]);
+    }).sort((a, b) => {
+      if (recentOnly) {
+        const createdDiff = createdAtValue(b.created_at) - createdAtValue(a.created_at);
+        if (createdDiff !== 0) return createdDiff;
+        const aId = Number(a.id);
+        const bId = Number(b.id);
+        if (Number.isFinite(aId) && Number.isFinite(bId) && aId !== bId) return bId - aId;
+      }
+      return String(a.name || "").localeCompare(String(b.name || ""), "tr-TR", { numeric: true });
+    });
+  }, [products, search, recentOnly]);
 
   const selected = useMemo(
     () => products.find(item => String(item.id) === selectedId),
@@ -145,6 +160,7 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, onCha
 
   useEffect(() => {
     setSearch("");
+    setRecentOnly(false);
     setSelectedId(null);
     setLedger(null);
     setPage(1);
@@ -156,6 +172,16 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, onCha
   }, [storeId]);
 
   const reload = useCallback(() => setRefresh(value => value + 1), []);
+
+  const toggleRecent = () => {
+    setRecentOnly(value => !value);
+    setLimit(40);
+    setSelectedId(null);
+    setLedger(null);
+    setPage(1);
+    setError("");
+    setNotice("");
+  };
 
   useEffect(() => {
     if (!selectedId) return;
@@ -324,9 +350,25 @@ export function DukkanStockWorkspace({ storeId, base, products, canManage, onCha
             </h3>
             <p className="mt-1 text-xs text-slate-500">Ürüne tıklayarak tüm kayıtlı giriş, çıkış, alış ve satış hareketlerini inceleyin.</p>
           </div>
-          <span className="rounded-xl bg-[#eef6ff] px-3 py-2 text-xs font-bold text-[#215a8a]">
-            {matches.length.toLocaleString("tr-TR")} ürün / {products.length.toLocaleString("tr-TR")} toplam
-          </span>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={toggleRecent}
+              aria-pressed={recentOnly}
+              className={"inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition " +
+                (recentOnly
+                  ? "border-sky-300 bg-[#e6f4ff] text-[#145d91] shadow-sm"
+                  : "border-[#dce7f4] bg-white text-[#235d91] hover:bg-[#f5faff]")}
+            >
+              <History size={15}/>
+              {recentOnly ? "Tüm Ürünleri Göster" : "Son Eklenen Ürünleri Listele"}
+            </button>
+            <span className="rounded-xl bg-[#eef6ff] px-3 py-2 text-xs font-bold text-[#215a8a]">
+              {recentOnly
+                ? "En yeni ürünler"
+                : matches.length.toLocaleString("tr-TR") + " ürün / " + products.length.toLocaleString("tr-TR") + " toplam"}
+            </span>
+          </div>
         </div>
         <label className="relative mt-4 block">
           <span className="sr-only">Stok ürünü ara</span>
