@@ -22,10 +22,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (isApi || isMutation) {
-    event.respondWith(fetch(event.request));
-    return;
-  }
+  // Not handling these keeps them on the browser's direct path, without a worker round trip.
+  if (isApi || isMutation) return;
 
   event.respondWith(
     fetch(event.request)

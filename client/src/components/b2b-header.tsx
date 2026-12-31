@@ -7,6 +7,7 @@ import { footerGroups, B2BSocialAndStores } from "@/components/b2b-footer";
 
 import { Button } from "@/components/ui/button";
 import { useBranding } from "@/hooks/use-branding";
+import { sizedBrandImage } from "@/lib/brand-image";
 import { useB2BCart } from "@/lib/b2b-cart";
 import { trackCustomerUsageSession } from "@/lib/analytics";
 import { HeroBackdropLayers, type HeroBackdrop } from "@/components/b2b-desktop-hero";
@@ -37,9 +38,9 @@ function B2BWebLogo({ logo, onColor = false }: { logo?: string | null; onColor?:
   // Start with the real asset endpoint so the textual placeholder is not flashed
   // during an asynchronous branding request on every page refresh.
   const sources = Array.from(new Set([
-    logo,
-    "/api/public/branding-asset/b2b_logo",
-    "/api/public/branding-asset/b2b_mobile_logo",
+    sizedBrandImage(logo, 512),
+    sizedBrandImage("/api/public/branding-asset/b2b_logo", 512),
+    sizedBrandImage("/api/public/branding-asset/b2b_mobile_logo", 512),
   ].filter((value): value is string => Boolean(value))));
   const source = sources.find(value => !failed.includes(value));
 
@@ -113,7 +114,7 @@ export function B2BHeader({ middle, backdrop }: { middle?: ReactNode; backdrop?:
 
   return (
     <>
-    <header className={`sticky top-0 z-40 ${backdrop ? "" : "border-b bg-white/95 backdrop-blur"}`}>
+    <header className={`sticky top-0 z-40 ${backdrop ? "" : "border-b bg-white md:bg-white/95 md:backdrop-blur"}`}>
       {backdrop ? <HeroBackdropLayers backdrop={backdrop} /> : null}
       <div className={`relative mx-auto flex w-full min-w-0 items-center gap-1.5 overflow-hidden px-4 sm:gap-3 ${backdrop ? "h-[84px] md:gap-5 md:px-[3.33%]" : "h-[60px] max-w-6xl"}`}>
         <button type="button" onClick={()=>setDrawerOpen(true)} aria-label="Menüyü aç" aria-expanded={drawerOpen} className="flex h-11 w-9 shrink-0 items-center justify-center rounded-xl text-[#111] transition hover:bg-[#fff1ae] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffcc00] md:hidden"><Menu className="h-6 w-6"/></button>

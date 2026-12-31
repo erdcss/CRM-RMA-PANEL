@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 
 export type B2BCartItem = {
   productId: string;
@@ -174,66 +174,99 @@ export function refreshB2BCart(){
   if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(EVENT_NAME));
 }
 
-export function useB2BCart() {
-  const [items, setItems] = useState<B2BCartItem[]>([]);
+type CatalogRow={id:string|number;stock?:number|null;allow_backorder?:boolean};
+const EMPTY_CART:B2BCartItem[]=[];
+// The header, the bottom bar and the order page show the same cart. They share one
+// copy here, so a page asks the server once instead of once per component.
+let cartItems:B2BCartItem[]=EMPTY_CART;
+let supplierItems:B2BCartItem[]=EMPTY_CART;
+let verifiedCatalog:Map<string,CatalogRow>|null=null;
+let cartVersion=0,cartPending=false,cartCheckedAt=0,cartListening=false;
+const cartListeners=new Set<()=>void>();
 
-  useEffect(() => {
-    let mounted=true,version=0;
-    const refresh = () => {
-      const seq=++version;
-      // An old local cart may belong to another account or contain a product
-      // which became private. Verify its IDs against the authenticated API
-      // BEFORE rendering any local product names/prices on this browser.
-      setItems([]);
-      void Promise.all([
-        fetch("/api/b2b/products?compact=1",{credentials:"include",cache:"no-store"})
-          .then(async r=>{if(!r.ok)throw Error("Catalog unavailable");return {ok:true,rows:await r.json() as Array<{id:string|number;stock?:number|null;allow_backorder?:boolean}>};})
-          .catch(()=>({ok:false,rows:[] as Array<{id:string|number;stock?:number|null;allow_backorder?:boolean}>})),
-        fetch("/api/marketplace/cart",{credentials:"include",cache:"no-store"})
-          .then(async r=>{
-            if(!r.ok)throw Error("Supplier selections unavailable");
-            return r.json() as Promise<{items:Array<{
-              product_id:number;sku:string;stock:number;boxes:number;price:number;unitsPerBox:number;
-              content:{name:string;imageUrl?:string;minBoxes?:number};
-            }>;}>;
-          }).catch(()=>({items:[]})),
-      ]).then(([catalog,supplier])=>{
-        if(!mounted||seq!==version)return;
-        const catalogue=new Map(catalog.rows.map(p=>[String(p.id),p] as const));
-        const original=getB2BCart(true);
-        const local=normalize(original.filter(item=>catalogue.has(item.productId)).map(item=>{
-          const p=catalogue.get(item.productId)!;
-          return {...item,stock:Math.max(0,Number(p.stock)||0),allowBackorder:p.allow_backorder===true};
-        }));
-        if(catalog.ok&&JSON.stringify(local)!==JSON.stringify(original)){
-          window.localStorage.setItem(STORAGE_KEY,JSON.stringify(local));
-          syncCustomerCart(local,true);
-        }else if(catalog.ok&&local.length>0){
-          // Recover previously unsynced carts only for their recorded owner.
-          syncCustomerCart(local,true);
-        }
-        const remote:B2BCartItem[]=supplier.items.map(line=>({
-          productId:"mp-"+line.product_id,sku:line.sku,name:line.content?.name||"Ürün",
-          image:line.content?.imageUrl||null,price:Number(line.price)||0,
-          quantity:Number(line.boxes)||1,minOrderQty:Math.max(1,Number(line.content?.minBoxes)||1),
-          unitsPerBox:Math.max(1,Number(line.unitsPerBox)||1),stock:Math.max(0,Number(line.stock)||0)
-        }));
-        setItems([...remote,...local]);
-      }).catch(()=>setItems([]));
-    };
-    refresh();
-    window.addEventListener(EVENT_NAME, refresh);
-    window.addEventListener("storage", refresh);
-    window.addEventListener("focus", refresh);
-    window.addEventListener("online", refresh);
-    return () => {
-      mounted=false;
-      window.removeEventListener(EVENT_NAME, refresh);
-      window.removeEventListener("storage", refresh);
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener("online", refresh);
-    };
-  }, []);
+function publishCart(next:B2BCartItem[]){
+  if(next.length===0&&cartItems.length===0)return;
+  cartItems=next;
+  for(const listener of Array.from(cartListeners))listener();
+}
+
+/** Browser-stored items whose product the current account was confirmed to see. */
+function verifiedLocalCart(original:B2BCartItem[],catalog:Map<string,CatalogRow>){
+  return normalize(original.filter(item=>catalog.has(item.productId)).map(item=>{
+    const p=catalog.get(item.productId)!;
+    return {...item,stock:Math.max(0,Number(p.stock)||0),allowBackorder:p.allow_backorder===true};
+  }));
+}
+
+function refreshSharedCart(){
+  const seq=++cartVersion;
+  cartPending=true;
+  // An old local cart may belong to another account or contain a product which became
+  // private. Only products the authenticated API already confirmed on this page are
+  // shown right away; anything else appears after the check below.
+  if(verifiedCatalog)publishCart([...supplierItems,...verifiedLocalCart(getB2BCart(true),verifiedCatalog)]);
+  // Nothing to verify in an empty cart: skip downloading the catalog.
+  const needsCatalog=getB2BCart(true).length>0;
+  void Promise.all([
+    needsCatalog
+      ? fetch("/api/b2b/products?compact=1",{credentials:"include",cache:"no-store"})
+          .then(async r=>{if(!r.ok)throw Error("Catalog unavailable");return await r.json() as CatalogRow[];})
+          .catch(()=>null)
+      : Promise.resolve<CatalogRow[]|null>(null),
+    fetch("/api/marketplace/cart",{credentials:"include",cache:"no-store"})
+      .then(async r=>{
+        if(!r.ok)throw Error("Supplier selections unavailable");
+        return r.json() as Promise<{items:Array<{
+          product_id:number;sku:string;stock:number;boxes:number;price:number;unitsPerBox:number;
+          content:{name:string;imageUrl?:string;minBoxes?:number};
+        }>;}>;
+      }).catch(()=>({items:[]})),
+  ]).then(([catalog,supplier])=>{
+    if(seq!==cartVersion)return;
+    if(catalog)verifiedCatalog=new Map(catalog.map(p=>[String(p.id),p] as const));
+    const original=getB2BCart(true);
+    const local=verifiedCatalog?verifiedLocalCart(original,verifiedCatalog):[];
+    if(catalog&&JSON.stringify(local)!==JSON.stringify(original)){
+      window.localStorage.setItem(STORAGE_KEY,JSON.stringify(local));
+      syncCustomerCart(local,true);
+    }else if(catalog&&local.length>0){
+      // Recover previously unsynced carts only for their recorded owner.
+      syncCustomerCart(local,true);
+    }
+    supplierItems=supplier.items.map(line=>({
+      productId:"mp-"+line.product_id,sku:line.sku,name:line.content?.name||"Ürün",
+      image:line.content?.imageUrl||null,price:Number(line.price)||0,
+      quantity:Number(line.boxes)||1,minOrderQty:Math.max(1,Number(line.content?.minBoxes)||1),
+      unitsPerBox:Math.max(1,Number(line.unitsPerBox)||1),stock:Math.max(0,Number(line.stock)||0)
+    }));
+    publishCart([...supplierItems,...local]);
+  }).catch(()=>{if(seq===cartVersion)publishCart(EMPTY_CART);})
+    .finally(()=>{if(seq===cartVersion){cartPending=false;cartCheckedAt=Date.now();}});
+}
+
+/** Refresh unless one is running or has just finished; explicit cart changes always refresh. */
+function refreshSharedCartIfStale(){
+  if(!cartPending&&Date.now()-cartCheckedAt>5000)refreshSharedCart();
+}
+
+function subscribeCart(listener:()=>void){
+  cartListeners.add(listener);
+  if(!cartListening){
+    cartListening=true;
+    window.addEventListener(EVENT_NAME,refreshSharedCart);
+    window.addEventListener("storage",event=>{
+      // Other tabs also store unrelated values; only the cart itself matters here.
+      if(event.key===null||event.key===STORAGE_KEY)refreshSharedCart();
+    });
+    window.addEventListener("focus",refreshSharedCartIfStale);
+    window.addEventListener("online",refreshSharedCart);
+  }
+  refreshSharedCartIfStale();
+  return ()=>{cartListeners.delete(listener);};
+}
+
+export function useB2BCart() {
+  const items = useSyncExternalStore(subscribeCart, () => cartItems, () => EMPTY_CART);
 
   const itemCount = useMemo(
     () => items.reduce((sum, item) => sum + item.quantity, 0),

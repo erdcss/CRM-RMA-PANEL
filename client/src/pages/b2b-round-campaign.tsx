@@ -10,7 +10,7 @@ import {b2bCategoryImage,loadB2BHomepageCategories,type B2BHomepageCategories} f
 import type {UnifiedB2BProduct} from "@/lib/b2b-marketplace-products";
 
 async function loadCatalog():Promise<UnifiedB2BProduct[]>{
-  const r=await fetch("/api/b2b/products",{credentials:"include",cache:"no-store"});
+  const r=await fetch("/api/b2b/products?compact=1",{credentials:"include",cache:"no-store"});
   if(!r.ok)throw Error("Ürün kataloğu yüklenemedi");
   const rows=await r.json();return Array.isArray(rows)?rows:[];
 }
@@ -63,7 +63,7 @@ export default function B2BRoundCampaign(){
   });
   const loggedIn=session?.role==="b2b_customer"&&session?.isActive===true;
   const {data:products=[],isLoading:loadingProducts,isError}=useQuery({
-    queryKey:["/api/b2b/products","campaign",loggedIn?session?.id:"guest"],
+    queryKey:["/api/b2b/products",loggedIn?session?.id:"guest"],
     queryFn:loadCatalog,enabled:session!==undefined,staleTime:15000
   });
   const [now,setNow]=useState(()=>Date.now());

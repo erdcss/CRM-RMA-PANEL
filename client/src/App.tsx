@@ -14,6 +14,7 @@ import B2BStorefront from "@/pages/b2b-storefront";
 import { lazy, Suspense, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useBranding } from "@/hooks/use-branding";
+import { sizedBrandImage } from "@/lib/brand-image";
 import { trackSession } from "@/lib/analytics";
 import { B2BMetaPixelConsent } from "@/components/meta-pixel-consent";
 import { B2BBottomNav } from "@/components/b2b-bottom-nav";
@@ -391,7 +392,8 @@ function BrandingRuntime() {
       icon.rel = "icon";
       document.head.appendChild(icon);
     }
-    icon.href = uploadedFavicon || iconEndpoint;
+    // index.html already points to the standard icon; do not download it a second time.
+    if (branding) icon.href = isB2B ? sizedBrandImage(uploadedFavicon, 128) || iconEndpoint : uploadedFavicon || iconEndpoint;
 
     let appleIcon = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
     if (!appleIcon) {
@@ -399,7 +401,7 @@ function BrandingRuntime() {
       appleIcon.rel = "apple-touch-icon";
       document.head.appendChild(appleIcon);
     }
-    appleIcon.href = uploadedFavicon || iconEndpoint;
+    if (branding) appleIcon.href = uploadedFavicon || iconEndpoint;
 
     let manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
     if (!manifest) {
@@ -408,7 +410,7 @@ function BrandingRuntime() {
       document.head.appendChild(manifest);
     }
     manifest.href = `/manifest.webmanifest?v=6&app=${isB2B ? "b2b" : "admin"}`;
-  }, [branding?.admin_favicon, branding?.b2b_favicon, branding?.dukkan_logo]);
+  }, [Boolean(branding), branding?.admin_favicon, branding?.b2b_favicon, branding?.dukkan_logo]);
 
   return null;
 }

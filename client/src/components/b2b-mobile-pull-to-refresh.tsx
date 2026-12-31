@@ -89,12 +89,27 @@ export function B2BMobilePullToRefresh() {
       reset();
     };
     scroller.addEventListener("touchstart", onTouchStart, { passive: true });
-    scroller.addEventListener("touchmove", onTouchMove, { passive: false });
+    // A blocking touchmove listener makes every scroll wait for the main thread,
+    // so it is attached only while the page rests at its top.
+    let blocking = false;
+    const updateBlocking = () => {
+      const atTop = scroller.scrollTop <= 1;
+      if (atTop === blocking) return;
+      blocking = atTop;
+      if (atTop) scroller.addEventListener("touchmove", onTouchMove, { passive: false });
+      else {
+        scroller.removeEventListener("touchmove", onTouchMove);
+        if (tracking) { tracking = false; reset(); }
+      }
+    };
+    updateBlocking();
+    scroller.addEventListener("scroll", updateBlocking, { passive: true });
     scroller.addEventListener("touchend", onTouchEnd, { passive: true });
     scroller.addEventListener("touchcancel", onTouchCancel, { passive: true });
     return () => {
       scroller.removeEventListener("touchstart", onTouchStart);
       scroller.removeEventListener("touchmove", onTouchMove);
+      scroller.removeEventListener("scroll", updateBlocking);
       scroller.removeEventListener("touchend", onTouchEnd);
       scroller.removeEventListener("touchcancel", onTouchCancel);
       if (frame) window.cancelAnimationFrame(frame);

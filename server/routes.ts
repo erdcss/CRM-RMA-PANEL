@@ -6,6 +6,8 @@ import { insertCustomerSchema, insertWarehouseSchema, insertSupplierSchema, inse
 import { saveImageDataUrl, persistProductImageUrl } from "./image-storage";
 import { getPublicProductThumbnail } from "./b2b-thumbnail";
 import { sendGzipJson } from "./gzip-json";
+import { productImageShapes } from "./b2b-catalog-images";
+import { productImageFields } from "./b2b-catalog-image-urls";
 import { z } from "zod";
 import { isOptionalSupplierIbanValid, normalizeOptionalSupplierIban, supplierOnboardingFieldError } from "@shared/marketplace-supplier-input";
 import OpenAI from "openai";
@@ -3864,6 +3866,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerB2BInvoiceDocumentRoutes(app, requireAdmin, requireB2B);
   void ensureB2BNotificationTables().catch(error => console.error("B2B notifications init failed:", error));
 
+  // Ready thumbnails by product row version. A visit shows dozens of photos; without
+  // this every one of them reads the full original from the database first.
+  const readyThumbnails = new Map<string, { version: string; image: Buffer }>();
+
   // Load encoded product images only when an image is actually displayed.
   // The mobile catalog requests lightweight URLs instead of megabytes of base64.
   app.get("/api/b2b/product-image/:id", async (req, res) => {
@@ -3875,15 +3881,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       await ensurePrivateProductSchema();
       const viewerId = await canViewB2BPrices(req) ? sessionUserId(req) ?? null : null;
+      const wantsThumbnail = req.query.thumb === "1";
+      // Browsers may keep a public photo whose address carries its content hash.
+      // Everything else must still ask again, and private photos are never stored.
+      const cacheable = /^[a-f0-9]{16}$/.test(String(req.query.v || ""));
+      const slot = String(req.params.id) + ":" + imageIndex;
+      const sendImage = (body: Buffer, mime: string, publicProduct: boolean, keep: boolean) => {
+        if (publicProduct && keep) {
+          res.setHeader("Cache-Control", "private, max-age=604800");
+        } else {
+          res.setHeader("Cache-Control", publicProduct ? "private, max-age=0, must-revalidate" : "private, no-store");
+          res.vary("Cookie");
+          res.vary("Authorization");
+          res.vary("X-Owner-User-Id");
+        }
+        res.setHeader("Content-Type", mime);
+        return res.send(body);
+      };
+      if (wantsThumbnail) {
+        const access = await pool.query(
+          `SELECT xmin::text AS version FROM b2b_products
+           WHERE id::text = $1 AND is_active IS DISTINCT FROM FALSE AND assigned_customer_id IS NULL LIMIT 1`,
+          [String(req.params.id)],
+        );
+        const ready = readyThumbnails.get(slot);
+        if (ready && access.rows[0]?.version === ready.version) return sendImage(ready.image, "image/webp", true, cacheable);
+      }
       const result = imageIndex < 0
         ? await pool.query(
-            `SELECT image_data AS asset, assigned_customer_id FROM b2b_products
+            `SELECT image_data AS asset, assigned_customer_id, xmin::text AS version FROM b2b_products
              WHERE id::text = $1 AND is_active IS DISTINCT FROM FALSE
                AND (assigned_customer_id IS NULL OR assigned_customer_id=$2) LIMIT 1`,
             [String(req.params.id),viewerId],
           )
         : await pool.query(
-            `SELECT images ->> $2::int AS asset, assigned_customer_id FROM b2b_products
+            `SELECT images ->> $2::int AS asset, assigned_customer_id, xmin::text AS version FROM b2b_products
              WHERE id::text = $1 AND is_active IS DISTINCT FROM FALSE
                AND (assigned_customer_id IS NULL OR assigned_customer_id=$3) LIMIT 1`,
             [String(req.params.id), imageIndex,viewerId],
@@ -3896,18 +3928,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const image = Buffer.from(match[2], "base64");
       const publicProduct = result.rows[0]?.assigned_customer_id === null;
-      // Private customer-only products remain no-store. Public images may be
-      // retained by the individual browser, but must revalidate on every request
-      // so deactivation or reassignment can never bypass the access check above.
-      res.setHeader("Cache-Control", publicProduct ? "private, max-age=0, must-revalidate" : "private, no-store");
-      res.vary("Cookie");
-      res.vary("Authorization");
-      res.vary("X-Owner-User-Id");
-      const thumbnail = publicProduct && req.query.thumb === "1" && match[1] !== "image/gif"
+      const thumbnail = publicProduct && wantsThumbnail && match[1] !== "image/gif"
         ? await getPublicProductThumbnail(image)
         : null;
-      res.setHeader("Content-Type", thumbnail ? "image/webp" : match[1]);
-      return res.send(thumbnail || image);
+      if (thumbnail) {
+        if (readyThumbnails.size >= 4000) readyThumbnails.clear();
+        readyThumbnails.set(slot, { version: result.rows[0].version, image: thumbnail });
+      }
+      // While thumbnails are still being prepared the original is sent once, not kept.
+      const complete = Boolean(thumbnail) || !wantsThumbnail || image.length <= 64 * 1024 || match[1] === "image/gif";
+      return sendImage(thumbnail || image, thumbnail ? "image/webp" : match[1], publicProduct, cacheable && complete);
     } catch (error) {
       console.error("B2B product image load failed:", error);
       return res.status(500).end();
@@ -3933,35 +3963,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await ensurePrivateProductSchema();
       const priceVisible = await canViewB2BPrices(req);
       const viewerId=priceVisible ? sessionUserId(req)??null : null;
-      const compact = req.query.mobile === "1" || req.query.compact === "1";
-      // Web catalog grids need only a thumbnail; keep the full gallery in the
-      // single-product endpoint. Avoid sending megabytes of base64 to browsers.
-      // Keep the default legacy response unchanged for existing consumers.
-      const imagesSql = compact
-        ? `
-          CASE
-            WHEN p.assigned_customer_id IS NOT NULL THEN image_data
-            WHEN image_data LIKE 'data:image/%' THEN
-              '/api/b2b/product-image/' || p.id::text || CASE WHEN $2::boolean THEN '?thumb=1&v=' ELSE '?v=' END ||
-              EXTRACT(EPOCH FROM p.updated_at)::bigint::text
-            ELSE image_data
-          END AS image_data,
-          CASE
-            WHEN jsonb_typeof(images) = 'array' AND jsonb_array_length(images) > 0 THEN
-              jsonb_build_array(
-                CASE
-                  WHEN p.assigned_customer_id IS NOT NULL THEN images ->> 0
-                  WHEN LEFT(images ->> 0, 11) = 'data:image/' THEN
-                    '/api/b2b/product-image/' || p.id::text || CASE WHEN $2::boolean THEN '?thumb=1&index=0&v=' ELSE '?index=0&v=' END ||
-                    EXTRACT(EPOCH FROM p.updated_at)::bigint::text
-                  ELSE images ->> 0
-                END
-              )
-            ELSE '[]'::jsonb
-          END AS images
-        `
-        : `image_data, images`;
-
+      // Photos are always sent as addresses, never inside the list: with every photo
+      // embedded this response had grown to about 200 MB and froze the site.
+      const web = req.query.compact === "1";
+      const compact = web || req.query.mobile === "1";
       const result = await pool.query(`
         SELECT
           p.id,
@@ -3977,7 +3982,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           p.allow_backorder,
           p.min_order_qty,
           p.units_per_box,
-          ${imagesSql},
+          p.xmin::text AS image_version,
+          ${web ? "" : `CASE WHEN p.assigned_customer_id IS NOT NULL THEN p.image_data END AS private_cover,
+          CASE WHEN p.assigned_customer_id IS NOT NULL THEN p.images END AS private_images,`}
           p.barcode,
           p.collection_name,
           p.tags,
@@ -3988,10 +3995,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         WHERE p.is_active IS DISTINCT FROM FALSE
           AND (p.assigned_customer_id IS NULL OR p.assigned_customer_id=$1)
         ORDER BY p.created_at DESC
-      `, compact ? [viewerId, req.query.compact === "1"] : [viewerId]);
+      `, [viewerId]);
+      const shapeOf = await productImageShapes(result.rows);
       return sendGzipJson(req, res,
-        result.rows.map((row) => ({
+        result.rows.map(({ image_version, private_cover, private_images, ...row }) => ({
           ...row,
+          ...(private_cover || private_images
+            // Native apps request photos without the account; keep a customer's own products embedded.
+            ? { image_data: private_cover ?? null,
+                images: Array.isArray(private_images) ? (compact ? private_images.slice(0, 1) : private_images) : [] }
+            : productImageFields(row.id, shapeOf(row.id), { thumbnail: web, gallery: compact ? "first" : "all" })),
           price: priceVisible ? row.price : null,
           original_price: priceVisible ? row.original_price : null,
         })),
@@ -4069,6 +4082,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await ensurePrivateProductSchema();
       const priceVisible = await canViewB2BPrices(req);
       const viewerId=priceVisible ? sessionUserId(req)??null : null;
+      // The website asks for photo addresses; the apps still receive embedded photos.
+      const web = req.query.compact === "1";
       const result = await pool.query(`
         SELECT
           p.id,
@@ -4086,8 +4101,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           p.allow_backorder,
           p.min_order_qty,
           p.units_per_box,
-          p.image_data,
-          p.images,
+          ${web ? "p.xmin::text AS image_version" : "p.image_data, p.images"},
           p.barcode,
           p.collection_name,
           p.manual_category_assignments,
@@ -4106,8 +4120,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Ürün bulunamadı" });
       }
 
+      const { image_version, ...product } = result.rows[0];
       return res.json({
-        ...result.rows[0],
+        ...product,
+        ...(web ? productImageFields(product.id, (await productImageShapes(result.rows))(product.id), { thumbnail: false, gallery: "all" }) : {}),
         price: priceVisible ? result.rows[0].price : null,
         original_price: priceVisible ? result.rows[0].original_price : null,
       });

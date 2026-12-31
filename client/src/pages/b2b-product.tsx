@@ -16,7 +16,8 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { loadApprovedSupplierProduct, loadApprovedSupplierProducts, type UnifiedB2BProduct } from "@/lib/b2b-marketplace-products";
 import { addRecent } from "@/lib/b2b-recent-activity";
-import { collectB2BProductImages, galleryIndexAfterMove } from "@/lib/b2b-product-gallery";
+import { b2bThumbnailUrl, collectB2BProductImages, galleryIndexAfterMove } from "@/lib/b2b-product-gallery";
+import { sizedBrandImage } from "@/lib/brand-image";
 
 type SessionUser = {
   id?: number;
@@ -40,7 +41,7 @@ async function loadAvailableProducts(): Promise<UnifiedB2BProduct[]> {
 
 async function loadProduct(id: string): Promise<UnifiedB2BProduct> {
   if (id.startsWith("mp-")) return loadApprovedSupplierProduct(id);
-  const response = await fetch(`/api/b2b/products/${encodeURIComponent(id)}`, { credentials: "include" });
+  const response = await fetch(`/api/b2b/products/${encodeURIComponent(id)}?compact=1`, { credentials: "include" });
   if (!response.ok) throw new Error(response.status === 404 ? "Ürün bulunamadı" : "Ürün yüklenemedi");
   return response.json();
 }
@@ -81,6 +82,8 @@ export default function B2BProductPage() {
     queryFn: () => loadProduct(id),
     enabled: Boolean(id),
     staleTime: 30_000,
+    // The session answer changes the key: keep this product on screen while its price loads.
+    placeholderData: previous => previous && String(previous.id) === id ? previous : undefined,
   });
 
   const { data: ownProducts = [], isLoading: loadingOwn } = useQuery<UnifiedB2BProduct[]>({
@@ -271,7 +274,7 @@ export default function B2BProductPage() {
                     aria-label={`${index+1}. ürün görselini göster`}
                     aria-current={index===currentImageIndex?"true":undefined}
                     className={`h-[65px] w-[65px] shrink-0 overflow-hidden rounded-xl border-2 bg-white p-1 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 sm:h-[72px] sm:w-[72px] ${index===currentImageIndex?"border-blue-600":"border-slate-100 hover:border-slate-300"}`}>
-                    <img src={src} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-contain"/>
+                    <img src={b2bThumbnailUrl(src)} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-contain"/>
                   </button>
                 )}
               </div>:null}
@@ -288,7 +291,7 @@ export default function B2BProductPage() {
                <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white text-amber-900">
                  {(isSupplier ? product.seller_logo_url : (branding?.b2b_logo || branding?.b2b_mobile_logo)) ? (
                    <img
-                     src={(isSupplier ? product.seller_logo_url : (branding?.b2b_logo || branding?.b2b_mobile_logo)) || ""}
+                     src={(isSupplier ? product.seller_logo_url : sizedBrandImage(branding?.b2b_logo || branding?.b2b_mobile_logo, 512)) || ""}
                      alt={(isSupplier ? product.seller_name || "Tedarikçi" : "Çalışkan B2B") + " logosu"}
                      className="h-full w-full object-contain p-1"
                    />

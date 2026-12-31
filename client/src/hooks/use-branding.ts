@@ -15,10 +15,23 @@ export type BrandingConfig = {
   dukkan_splash?: string | null;
 };
 
+const STORAGE_KEY = "caliskan-branding-v1";
+
 async function fetchBranding(): Promise<BrandingConfig> {
   const response = await fetch("/api/public/branding", { credentials: "include" });
   if (!response.ok) return {};
-  return response.json();
+  const branding = await response.json() as BrandingConfig;
+  try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(branding)); } catch { /* optional */ }
+  return branding;
+}
+
+/** Last visit's logo addresses, so the cached logo is shown at once and downloaded once. */
+function rememberedBranding(): BrandingConfig | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const value: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "null");
+    return value && typeof value === "object" && !Array.isArray(value) ? value as BrandingConfig : undefined;
+  } catch { return undefined; }
 }
 
 export function useBranding() {
@@ -26,5 +39,6 @@ export function useBranding() {
     queryKey: ["/api/public/branding"],
     queryFn: fetchBranding,
     staleTime: 60_000,
+    placeholderData: rememberedBranding,
   });
 }

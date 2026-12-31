@@ -15,7 +15,7 @@ export async function quickAddB2BOrder(product:UnifiedB2BProduct){
  const session=await (await apiRequest("GET","/api/auth/me")).json();
  if(session?.role!=="b2b_customer"||session.isActive!==true)throw Error("Sipariş eklemek için onaylı hesabınızla giriş yapın.");
  const id=String(product.id),supplier=product.marketplace===true||id.startsWith("mp-");
- const latest:UnifiedB2BProduct=supplier?await loadApprovedSupplierProduct(id):await (await apiRequest("GET","/api/b2b/products/"+encodeURIComponent(id))).json();
+ const latest:UnifiedB2BProduct=supplier?await loadApprovedSupplierProduct(id):await (await apiRequest("GET","/api/b2b/products/"+encodeURIComponent(id)+"?compact=1")).json();
  if(String(latest.id)!==id)throw Error("Ürün bilgileri doğrulanamadı.");
  let quantity:number,pack:number,price:number;
  if(supplier){

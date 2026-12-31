@@ -312,7 +312,7 @@ export default function B2BStorefront() {
         )}
 
         {!isLoading && categorySections.map(section => (
-          <section key={section.key} className="mt-9 min-w-0" aria-label={section.name + " kategorisi"}>
+          <section key={section.key} className="mt-9 min-w-0 [contain-intrinsic-size:auto_430px] [content-visibility:auto]" aria-label={section.name + " kategorisi"}>
             <div className="mb-4 flex min-w-0 items-end justify-between gap-4">
               <div className="min-w-0">
                 <h2 className="break-words text-xl font-bold">{section.name}</h2>

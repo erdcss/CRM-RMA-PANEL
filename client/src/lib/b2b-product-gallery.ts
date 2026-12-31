@@ -32,3 +32,9 @@ export function galleryIndexAfterMove(index:number,count:number,direction:-1|1):
   const safeIndex=Number.isInteger(index)?Math.max(0,Math.min(index,count-1)):0;
   return (safeIndex+direction+count)%count;
 }
+
+/** Small copy of a product photo for previews; other addresses are returned unchanged. */
+export function b2bThumbnailUrl(source:string):string {
+  return source.startsWith("/api/b2b/product-image/")&&!/[?&]thumb=1/.test(source)
+    ?source+(source.includes("?")?"&":"?")+"thumb=1":source;
+}

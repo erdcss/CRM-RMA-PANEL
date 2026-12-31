@@ -96,7 +96,7 @@ export function B2BBottomNav() {
         animate={{scale:compact?0.84:1,opacity:compact?0.46:1}}
         transition={reduceMotion?{duration:0}:{duration:0.24,ease:[0.22,1,0.36,1]}}
         style={{transformOrigin:"center bottom"}}
-        className="pointer-events-auto grid min-h-[70px] w-full max-w-[660px] grid-cols-4 items-stretch rounded-[24px] border border-slate-200/90 bg-white/95 p-1.5 shadow-[0_8px_30px_rgba(15,23,42,0.18)] backdrop-blur-xl supports-[backdrop-filter]:bg-white/95 md:min-h-[78px] md:p-2">
+        className="pointer-events-auto grid min-h-[70px] w-full max-w-[660px] grid-cols-4 items-stretch rounded-[24px] border border-slate-200/90 bg-white p-1.5 shadow-[0_8px_30px_rgba(15,23,42,0.18)] md:bg-white/95 md:backdrop-blur-xl md:min-h-[78px] md:p-2">
         {tabs.map(({ key, label, href, icon: Icon }) => {
           const selected = current === key;
           // Orders are also a guest cart; account asks for login without losing the

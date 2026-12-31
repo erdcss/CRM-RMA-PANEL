@@ -3,9 +3,10 @@ import { createHash } from "node:crypto";
 
 // This cache contains only public catalog thumbnails, not account-specific images.
 // A digest of the original bytes invalidates it when an item image is replaced.
-const maxCacheBytes = 24 * 1024 * 1024;
-const maxEntries = 256;
-const maxJobs = 8;
+// Large enough for the whole catalog: a smaller cache re-encodes photos on every visit.
+const maxCacheBytes = 48 * 1024 * 1024;
+const maxEntries = 2000;
+const maxJobs = 24;
 const maxConcurrent = 3;
 const cache = new Map<string, Buffer>();
 const pending = new Map<string, Promise<Buffer | null>>();
@@ -45,7 +46,7 @@ export function finishWebp(output: Buffer): Buffer | null {
   return image;
 }
 
-function runThumbnail(input: Buffer): Promise<Buffer | null> {
+function runThumbnail(input: Buffer, edge: number): Promise<Buffer | null> {
   return new Promise(resolve => {
     let settled = false;
     let size = 0;
@@ -55,7 +56,7 @@ function runThumbnail(input: Buffer): Promise<Buffer | null> {
     const child = spawn("ffmpeg", [
       "-hide_banner", "-loglevel", "error", "-nostdin",
       "-threads", "1", "-filter_threads", "1", "-protocol_whitelist", "pipe", "-max_pixels", "16000000", "-i", "pipe:0",
-      "-frames:v", "1", "-vf", "scale='min(512,iw)':'min(512,ih)':force_original_aspect_ratio=decrease",
+      "-frames:v", "1", "-vf", `scale='min(${edge},iw)':'min(${edge},ih)':force_original_aspect_ratio=decrease`,
       "-c:v", "libwebp", "-quality", "82", "-compression_level", "3",
       "-threads", "1", "-f", "webp", "pipe:1",
     ], { stdio: ["pipe", "pipe", "ignore"] });
@@ -90,10 +91,10 @@ function drain() {
   }
 }
 
-export async function getPublicProductThumbnail(input: Buffer): Promise<Buffer | null> {
+export async function getPublicProductThumbnail(input: Buffer, edge = 512): Promise<Buffer | null> {
   // Tiny or unexpectedly large assets do not need (or should not enter) the queue.
   if (input.length <= 64 * 1024 || input.length > 6 * 1024 * 1024) return null;
-  const key = createHash("sha256").update(input).digest("hex");
+  const key = edge + ":" + createHash("sha256").update(input).digest("hex");
   const existing = cache.get(key);
   if (existing) {
     cache.delete(key);
@@ -106,7 +107,7 @@ export async function getPublicProductThumbnail(input: Buffer): Promise<Buffer |
   if (pending.size >= maxJobs) return null;
   const task = new Promise<Buffer | null>(resolve => {
     queue.push(() => {
-      void runThumbnail(input).then(result => {
+      void runThumbnail(input, edge).then(result => {
         if (result) remember(key, result);
         resolve(result);
       }, () => resolve(null)).finally(() => {

@@ -18,14 +18,14 @@ function useB2BCategoryData(){
   const {data:homepage={categories:[]}}=useQuery({
     queryKey:["/api/public/homepage"],queryFn:loadB2BHomepageCategories,staleTime:15000
   });
-  const {data:session}=useQuery<SessionUser|null>({
+  const {data:session,isPending:sessionPending,isError:sessionError}=useQuery<SessionUser|null>({
     queryKey:["/api/auth/me"],queryFn:async()=>{
       const response=await fetch("/api/auth/me",{credentials:"include"});
       return response.ok ? response.json() : null;
     },staleTime:15000,retry:false
   });
   const loggedIn=session?.role==="b2b_customer"&&session?.isActive===true;
-  const {data:ownProducts=[],isLoading:ownLoading,isError:ownError}=useQuery<UnifiedB2BProduct[]>({
+  const {data:ownProducts=[],isPending:ownPending,isError:ownError}=useQuery<UnifiedB2BProduct[]>({
     queryKey:["/api/b2b/products",loggedIn?session?.id:"guest"],
     queryFn:async()=>{
       const response=await fetch("/api/b2b/products?compact=1",{credentials:"include"});
@@ -34,12 +34,15 @@ function useB2BCategoryData(){
       return Array.isArray(data)?data:[];
     },enabled:session!==undefined,staleTime:30000
   });
-  const {data:supplierProducts=[],isLoading:supplierLoading,isError:supplierError}=useQuery<UnifiedB2BProduct[]>({
+  const {data:supplierProducts=[],isPending:supplierPending,isError:supplierError}=useQuery<UnifiedB2BProduct[]>({
     queryKey:["/api/marketplace/products",loggedIn?"member":"guest"],
     queryFn:loadApprovedSupplierProducts,enabled:session!==undefined,staleTime:30000
   });
   const products=useMemo(()=>[...supplierProducts,...ownProducts],[supplierProducts,ownProducts]);
-  return {homepage,loggedIn,products,isLoading:ownLoading||supplierLoading,hasLoadError:ownError&&supplierError};
+  // Product queries wait for the session answer; until then the catalog is unknown, not empty.
+  const isLoading=sessionPending||(session!==undefined&&(ownPending||supplierPending));
+  const hasLoadError=(session===undefined&&sessionError)||(ownError&&products.length===0);
+  return {homepage,loggedIn,products,isLoading,hasLoadError};
 }
 
 function useResetCategoryScroll(category:string){

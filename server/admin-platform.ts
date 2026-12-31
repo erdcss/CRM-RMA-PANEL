@@ -10,6 +10,8 @@ import { APPROVED_B2B_ORDER_SQL } from "./b2b-approved-order-filter";
 import {recordB2BLivePage,registerB2BLivePageDashboard} from "./b2b-live-page-presence";
 
 import {shareBadgeUrl,shareAppLogo} from "./b2b-share-asset-urls";
+import {getPublicProductThumbnail} from "./b2b-thumbnail";
+import {footerWithImageUrls,isFooterImageField,parseEmbeddedImage,requestedImageWidth} from "./b2b-public-images";
 import { notifyMetaCatalogChange } from "./meta-catalog-sync";
 import {
   getAdminPaymentSettings,
@@ -746,9 +748,14 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
       if (!match) return res.status(415).end();
       res.setHeader("Content-Type", match[1]);
       res.setHeader("X-Content-Type-Options", "nosniff");
+      const original = Buffer.from(match[2], "base64");
+      // ?w= asks for a copy sized for the page; uploads can be far larger than they are shown.
+      const width = requestedImageWidth(req.query.w);
+      const sized = width && !/gif|svg/.test(match[1]) ? await getPublicProductThumbnail(original, width) : null;
+      if (sized) res.setHeader("Content-Type", "image/webp");
       // ?v= changes with every upload, so that URL can be kept. Without it, revalidate by ETag.
       res.setHeader("Cache-Control", /^[1-9]\d*$/.test(String(req.query.v || "")) ? "public, max-age=31536000, immutable" : "no-cache");
-      return res.send(Buffer.from(match[2], "base64"));
+      return res.send(sized || original);
     } catch (error) {
       console.error("Branding image load failed:", error);
       return res.status(500).end();
@@ -800,7 +807,28 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
   };
   app.get("/api/public/b2b-footer", async (_req,res) => {
     res.setHeader("Cache-Control","no-store");
-    try { return res.json(await readFooter()); } catch { return res.json(footerDefaults); }
+    try {
+      if (!pool) return res.json(footerDefaults);
+      const revision = await pool.query("SELECT updated_at FROM platform_settings WHERE key='b2b_footer_links' LIMIT 1");
+      const version = revision.rows[0]?.updated_at ? new Date(revision.rows[0].updated_at).getTime() : 0;
+      return res.json(footerWithImageUrls(await readFooter(), version));
+    } catch { return res.json(footerDefaults); }
+  });
+  app.get("/api/public/b2b-footer-image/:field", async (req,res) => {
+    const field = String(req.params.field || "");
+    if (!isFooterImageField(field, footerFields)) return res.status(404).end();
+    try {
+      const image = parseEmbeddedImage((await readFooter() as Record<string,unknown>)[field]);
+      if (!image) return res.status(404).end();
+      const sized = await getPublicProductThumbnail(image.body, 512);
+      res.setHeader("Content-Type", sized ? "image/webp" : image.mime);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", /^[1-9]\d*$/.test(String(req.query.v || "")) ? "public, max-age=31536000, immutable" : "no-cache");
+      return res.send(sized || image.body);
+    } catch (error) {
+      console.error("B2B footer image", error);
+      return res.status(500).end();
+    }
   });
   app.get("/api/admin/b2b-footer", requireAdmin, async (_req,res) => {
     try { return res.json(await readFooter()); } catch { return res.status(500).json({error:"Alt bilgi ayarları okunamadı"}); }
@@ -1101,7 +1129,6 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
 
   app.get("/api/public/branding-icon/:target", async (req, res) => {
     try {
-      const branding = await brandingMap();
       const host = String(req.hostname || req.headers.host || "").toLowerCase();
       const hostIsB2B =
         host === "b2b.ecalisgan.com" ||
@@ -1112,7 +1139,9 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
           : req.params.target === "b2b"
             ? "b2b"
             : "admin";
-      const value = target === "b2b" ? branding.b2b_favicon : branding.admin_favicon;
+      // Read this icon only; the other brand images are several megabytes together.
+      const stored = pool ? await pool.query("SELECT value FROM platform_settings WHERE key=$1 LIMIT 1", [target === "b2b" ? "b2b_favicon" : "admin_favicon"]) : null;
+      const value: string | null = stored?.rows[0]?.value ?? null;
 
       if (!value || !value.startsWith("data:image/")) {
         return res.status(404).end();
@@ -1127,7 +1156,7 @@ export async function registerAdminPlatformRoutes(app: Express, requireAdmin: Re
         : Buffer.from(decodeURIComponent(match[3]), "utf8");
 
       res.setHeader("Content-Type", mime);
-      res.setHeader("Cache-Control", "no-store, max-age=0");
+      res.setHeader("Cache-Control", "public, max-age=3600");
       return res.send(body);
     } catch (error) {
       console.error("Branding icon load failed:", error);

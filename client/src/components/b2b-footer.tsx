@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import { ChevronDown, Instagram, Facebook, Youtube, Music2, ExternalLink, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useBranding } from "@/hooks/use-branding";
+import { sizedBrandImage } from "@/lib/brand-image";
 import { B2BPaymentLogos } from "@/components/b2b-payment-logos";
 
 export type StoreLinks = Record<
@@ -111,7 +112,7 @@ export function B2BFooter() {
   const [open,setOpen]=useState<string | null>(null);
   const {data:branding}=useBranding();
   const {data:footerLinks}=useStoreLinks();
-  const bannerImage=branding?.b2b_footer_banner;
+  const bannerImage=sizedBrandImage(branding?.b2b_footer_banner,512);
   const bannerUrl=footerLinks?.footerBannerUrl?.trim();
   return <footer className="mt-12 border-t border-[#e6e2d6] bg-[#f8f8f6] text-[#171717]">
     <div className="mx-auto grid max-w-6xl grid-cols-1 px-4 py-6 md:grid-cols-3 md:gap-6 md:py-12 lg:grid-cols-5">
@@ -158,10 +159,10 @@ function detectMobileStore(): "ios" | "android" | null {
 }
 
 const B2B_APP_ICON_SOURCES = [
-  "/api/public/branding-asset/b2b_mobile_logo",
-  "/api/public/branding-asset/b2b_mobile_android_icon",
-  "/api/public/branding-asset/b2b_favicon",
-  "/api/public/branding-asset/b2b_logo",
+  "/api/public/branding-asset/b2b_mobile_logo?w=256",
+  "/api/public/branding-asset/b2b_mobile_android_icon?w=256",
+  "/api/public/branding-asset/b2b_favicon?w=256",
+  "/api/public/branding-asset/b2b_logo?w=256",
 ] as const;
 
 export function B2BMobileDownloadHeader() {

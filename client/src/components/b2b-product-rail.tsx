@@ -12,6 +12,8 @@ import {
 const PAGE_SIZE = 24;
 const AUTO_SCROLL_PAGE_SIZE = 24;
 const MANUAL_SCROLL_PAUSE_MS = 8000;
+const RAIL_FIRST_CARDS = 8;
+const RAIL_MORE_CARDS = 12;
 
 /**
  * Keep the entire catalog accessible in a two-column grid on phones.
@@ -316,6 +318,25 @@ function HorizontalProducts({products,loggedIn,title,quickOrder}: {products:Unif
   const pauseUntil = useRef(0);
   const [playing,setPlaying] = useState(true);
   const [visible,setVisible] = useState(false);
+  // The homepage repeats the whole catalog in its rails. Drawing every card at once
+  // makes phones stutter, so each rail starts short and grows ahead of the reader.
+  const [limit,setLimit] = useState(RAIL_FIRST_CARDS);
+  const shown = products.length>limit ? products.slice(0,limit) : products;
+  const growRef = useRef<() => void>(() => undefined);
+  growRef.current = () => {
+    const el=rail.current;
+    if(!el||limit>=products.length||el.scrollLeft+el.clientWidth*3<el.scrollWidth)return;
+    setLimit(count=>Math.min(count+RAIL_MORE_CARDS,products.length));
+  };
+  useEffect(() => {
+    const el=rail.current;
+    if(!el)return;
+    const onScroll=()=>growRef.current();
+    el.addEventListener("scroll",onScroll,{passive:true});
+    return ()=>el.removeEventListener("scroll",onScroll);
+  },[]);
+  // Wide screens can show more than the first cards without any scrolling.
+  useEffect(() => { if(visible)growRef.current(); },[visible,limit,products.length]);
   useEffect(() => {
     const el=rail.current;
     if(!el)return;
@@ -351,7 +372,7 @@ function HorizontalProducts({products,loggedIn,title,quickOrder}: {products:Unif
       <button type="button" aria-label="Sonraki ürün" onClick={()=>{pause();move(1);}} className="rounded-lg border bg-white px-3 py-2 text-sm">›</button>
     </div>
     <div ref={rail} role="region" aria-label={title||"Ürün sliderı"} onTouchStart={pause} onPointerDown={pause} onWheel={pause} className="relative flex min-w-0 snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {products.map((product,index)=><div key={String(product.id)+"-"+index} className="w-[calc((100%-8px)/2)] min-w-0 shrink-0 snap-start sm:w-[calc((100%-16px)/3)] lg:w-[calc((100%-24px)/4)] xl:w-[calc((100%-32px)/5)]"><B2BProductCard product={product} loggedIn={loggedIn} quickOrder={quickOrder}/></div>)}
+      {shown.map((product,index)=><div key={String(product.id)+"-"+index} className="w-[calc((100%-8px)/2)] min-w-0 shrink-0 snap-start sm:w-[calc((100%-16px)/3)] lg:w-[calc((100%-24px)/4)] xl:w-[calc((100%-32px)/5)]"><B2BProductCard product={product} loggedIn={loggedIn} quickOrder={quickOrder}/></div>)}
     </div>
   </div>;
 }
