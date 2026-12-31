@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import ShortageAnalyticsSection from "@/components/dashboard/shortage-analytics-section";
 import LivePageVisitors from "@/components/dashboard/live-page-visitors";
+import VatCalculatorDrawer from "@/components/dashboard/vat-calculator-drawer";
 
 type DashboardOverview = {
   sessionUsers: number;
@@ -122,10 +123,11 @@ export default function Dashboard() {
             </p>
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             {dataUpdatedAt ? (
               <span>Son güncelleme {new Date(dataUpdatedAt).toLocaleTimeString("tr-TR",{timeZone:"Europe/Istanbul"})}</span>
             ) : null}
+            <VatCalculatorDrawer />
             <Button size="sm" variant="outline" onClick={() => void refetch()} disabled={isFetching}>
               <RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
               Yenile
