@@ -41,6 +41,7 @@ export function calculateOrderInvoice(input:{lines:BillingSourceLine[];rates:num
     [...lines,...fees.map(([,amount]):BillingSourceLine=>({name:installmentFeeName(input.installmentCount!),quantity:1,unit:"adet",grossMinor:amount,fee:true}))],
     [...rates,...fees.map(([rate])=>rate)],0,totalMinor);
 }
+export const vatMatchesNet=(net:number,vat:number,tax:number)=>Number.isSafeInteger(tax)&&tax>=0&&Math.abs(net*vat-tax*100)<100;
 export function calculateB2BInvoice(lines:BillingSourceLine[],rates:number[],discountMinor:number,totalMinor:number){
   if(!lines.length||lines.length>100||rates.length!==lines.length||!Number.isSafeInteger(discountMinor)||discountMinor<0||!Number.isSafeInteger(totalMinor)||totalMinor<1||totalMinor>1000000000000||lines.some((l,i)=>!Number.isSafeInteger(l.grossMinor)||l.grossMinor<1||l.grossMinor>1000000000000||!Number.isSafeInteger(l.quantity)||l.quantity<1||l.quantity>100000||![1,10,20].includes(rates[i])))return null;
   const gross=lines.reduce((s,l)=>s+l.grossMinor,0);
@@ -49,8 +50,9 @@ export function calculateB2BInvoice(lines:BillingSourceLine[],rates:number[],dis
   const result=lines.map((l,i)=>{
     const vat=rates[i],lineDiscount=shares[i],after=l.grossMinor-lineDiscount;
     const beforeNet=Math.round(l.grossMinor*100/(100+vat)),net=Math.round(after*100/(100+vat)),tax=after-net;
-    // Keep VAT consistent with the final taxable base. Do not invent a tax rounding adjustment.
-    if(net<1||beforeNet<net||Math.round(net*vat/100)!==tax)return null;
+    // The charged amount is fixed. Net and VAT are each its exact share rounded to
+    // the kuruş, so recalculating VAT from the rounded net may differ by one kuruş.
+    if(net<1||beforeNet<net||!vatMatchesNet(net,vat,tax))return null;
     const unitPrice=(beforeNet/l.quantity/100).toFixed(8);
     if(Math.round(Number(unitPrice)*l.quantity*100)!==beforeNet)return null;
     return {name:l.name,quantity:l.quantity,...(l.unit?{unit:l.unit}:{}),...(l.boxes&&l.unitsPerBox?{boxes:l.boxes,unitsPerBox:l.unitsPerBox}:{}),...(l.fee?{fee:true as const}:{}),vat,unitPrice,originalGrossMinor:l.grossMinor,originalNetMinor:beforeNet,discountGrossMinor:lineDiscount,discountNetMinor:beforeNet-net,netMinor:net,taxMinor:tax,grossMinor:after};

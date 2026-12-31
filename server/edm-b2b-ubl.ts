@@ -1,6 +1,6 @@
 import {validCarrierVkn} from "../shared/edm-carrier-vkn";
 import {z} from "zod";
-import type {calculateB2BInvoice} from "../shared/edm-b2b-billing";
+import {vatMatchesNet,type calculateB2BInvoice} from "../shared/edm-b2b-billing";
 import {officialUuidValid} from "./edm-official-link";
 
 const text=(max:number)=>z.string().trim().min(1).max(max);
@@ -37,7 +37,7 @@ export function buildB2BInvoiceUbl(input:{uuid:string;date:string;time:string;or
  const taxGroups=new Map<number,{net:number,tax:number}>();
  let sumNet=0,sumTax=0,sumBefore=0,sumDiscount=0;
  const lineXml=totals.lines.map((l,i)=>{
-   if(!l.name||!Number.isSafeInteger(l.quantity)||l.quantity<1||![1,10,20].includes(l.vat)||!/^\d+\.\d{8}$/.test(l.unitPrice)||Math.round(Number(l.unitPrice)*l.quantity*100)!==l.originalNetMinor||l.originalNetMinor-l.discountNetMinor!==l.netMinor||Math.round(l.netMinor*l.vat/100)!==l.taxMinor||l.netMinor+l.taxMinor!==l.grossMinor)throw Error("Satır tutarları eşleşmiyor.");
+   if(!l.name||!Number.isSafeInteger(l.quantity)||l.quantity<1||![1,10,20].includes(l.vat)||!/^\d+\.\d{8}$/.test(l.unitPrice)||Math.round(Number(l.unitPrice)*l.quantity*100)!==l.originalNetMinor||l.originalNetMinor-l.discountNetMinor!==l.netMinor||!vatMatchesNet(l.netMinor,l.vat,l.taxMinor)||l.netMinor+l.taxMinor!==l.grossMinor)throw Error("Satır tutarları eşleşmiyor.");
    sumNet+=l.netMinor;sumTax+=l.taxMinor;sumBefore+=l.originalNetMinor;sumDiscount+=l.discountNetMinor;
    const group=taxGroups.get(l.vat)||{net:0,tax:0};group.net+=l.netMinor;group.tax+=l.taxMinor;taxGroups.set(l.vat,group);
    const allowance=l.discountNetMinor?agg("AllowanceCharge",tag("ChargeIndicator","false")+tag("AllowanceChargeReason","Havale/EFT iskontosu")+amount("Amount",l.discountNetMinor)+amount("BaseAmount",l.originalNetMinor)):"";

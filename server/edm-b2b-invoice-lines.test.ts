@@ -155,3 +155,21 @@ test("a card difference stays blocked when iyzico does not confirm an installmen
     }finally{await t.close();}
   }
 });
+test("half-kuruş VAT rounding never blocks an invoice or changes the charged amount",async()=>{
+  const heater=calculateB2BInvoice([{name:"A",quantity:20,grossMinor:1700000}],[10],0,1700000)!;
+  assert.deepEqual([heater.netMinor,heater.taxMinor,heater.totalMinor],[1545455,154545,1700000]);
+  for(const vat of [1,10,20])for(let gross=200;gross<60000;gross+=7){
+    const t=calculateB2BInvoice([{name:"A",quantity:1,grossMinor:gross}],[vat],0,gross);
+    assert.ok(t,vat+" "+gross);assert.equal(t.netMinor+t.taxMinor,gross);
+    // Net and VAT are each within half a kuruş of the exact share.
+    assert.ok(Math.abs(t.netMinor-gross*100/(100+vat))<=0.5+1e-6&&Math.abs(t.taxMinor-gross*vat/(100+vat))<=0.5+1e-6);
+  }
+  const t=await setup(paid);
+  try{
+    await t.post("/verify-installment",{});
+    const saved=await t.post("/draft",{...draft,rates:[10,20]});assert.equal(saved.status,201,saved.text);
+    const check=JSON.parse((await t.post("/xml-check",{})).text);assert.equal(check.valid,true,JSON.stringify(check));
+    const xml=(await t.post("/xml-download",{})).text;
+    assert.match(xml,/PayableAmount currencyID="TRY">21844\.10</);assert.match(xml,/LineCountNumeric>4</);
+  }finally{await t.close();}
+});
