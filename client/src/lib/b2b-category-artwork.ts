@@ -34,6 +34,10 @@ const featuredArtwork: Record<string, { file: string; label: string }> = {
   "kurutmalık": { file: "drying-rack", label: "Kurutmalık" },
   "plastik cezve": { file: "plastic-cezve", label: "Plastik Cezve" },
   "süpürge": { file: "vacuum", label: "Süpürge" },
+  "kişisel bakım": { file: "personal-care", label: "Kişisel Bakım" },
+  "hırdavat ve el aletleri": { file: "hardware", label: "Hırdavat ve El Aletleri" },
+  "ev yaşam": { file: "home-living", label: "Ev Yaşam" },
+  "oyuncak": { file: "toys", label: "Oyuncak" },
 };
 
 export function b2bFeaturedCategoryCard(name: string): { image: string; label: string } | null {

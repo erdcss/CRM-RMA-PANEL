@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { existsSync } from "node:fs";
 import { b2bCategoryArtwork, b2bFeaturedCategoryCard } from "./b2b-category-artwork";
 
 test("all approved category names resolve to the matching artwork", () => {
@@ -22,7 +23,7 @@ test("existing legacy art is replaced but a new admin image remains authoritativ
   assert.equal(b2bCategoryArtwork("constructor"), null);
 });
 
-test("all six featured categories use approved artwork and readable Turkish labels", () => {
+test("all featured categories use approved artwork and readable Turkish labels", () => {
   const cases = [
     ["Çay Makineleri", "tea-makers", "Çay Makineleri"],
     ["FIRIN", "oven", "Fırın"],
@@ -30,9 +31,14 @@ test("all six featured categories use approved artwork and readable Turkish labe
     ["KURUTMALIK", "drying-rack", "Kurutmalık"],
     ["PLASTİK CEZVE", "plastic-cezve", "Plastik Cezve"],
     ["SÜPÜRGE", "vacuum", "Süpürge"],
+    ["Kişisel Bakım", "personal-care", "Kişisel Bakım"],
+    ["Hırdavat ve El Aletleri", "hardware", "Hırdavat ve El Aletleri"],
+    ["Ev Yaşam", "home-living", "Ev Yaşam"],
+    ["Oyuncak", "toys", "Oyuncak"],
   ];
   for (const [name, file, label] of cases) {
     assert.deepEqual(b2bFeaturedCategoryCard(name), {image: `/featured-artwork-v1/${file}.webp`, label});
+    assert.ok(existsSync(`public/featured-artwork-v1/${file}.webp`), `${file} artwork is missing`);
   }
   assert.equal(b2bFeaturedCategoryCard("elektronik"), null);
   assert.equal(b2bFeaturedCategoryCard("constructor"), null);

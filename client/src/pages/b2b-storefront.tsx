@@ -17,6 +17,7 @@ import { b2bCategoryArtwork, b2bFeaturedCategoryCard } from "@/lib/b2b-category-
 import { homepageCategorySections, availableProductsFirst, splitHomepageProducts, nextHomepageArrivalExpiry } from "@/lib/b2b-homepage-products";
 import {B2BRoundCampaignButton,campaignIsVisible} from "@/components/b2b-round-campaign-button";
 import { B2BDesktopHero, useDesktopHero } from "@/components/b2b-desktop-hero";
+import { B2BScrollRail } from "@/components/b2b-scroll-rail";
 import { B2BTimedOffer } from "@/components/b2b-timed-offer";
 
 type SessionUser = {
@@ -341,13 +342,13 @@ function WebFeaturedCategories(){
   if(!categories.length)return null;
   const iconFor=(name:string)=>{const s=name.toLocaleLowerCase("tr-TR");if(/cezve/.test(s))return CezveIcon;if(/süpürge/.test(s))return VacuumIcon;if(/kurutmalı/.test(s))return DryingRackIcon;if(/ısıtıcı|soba/.test(s))return Heater;if(/fırın/.test(s))return OvenIcon;if(/çay/.test(s))return TeaMakerIcon;if(/elektronik|bilgisayar|uydu/.test(s))return Laptop;if(/hırdavat|el alet|nalbur/.test(s))return Wrench;if(/elektrik|aydınlatma/.test(s))return Zap;if(/züccaciye|mutfak|tencere/.test(s))return CookingPot;if(/tekstil|giyim/.test(s))return Shirt;if(/oyuncak/.test(s))return ToyBrick;return Package;};
   return <section aria-label="Seçili ürün kategorileri" className="mx-auto w-full min-w-0 max-w-6xl px-4 pb-1 pt-4 sm:pt-5">
-    <div className="flex w-full min-w-0 max-w-full flex-nowrap gap-2 overflow-x-auto overscroll-x-contain snap-x snap-proximity pb-2 pt-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-3 md:gap-3 lg:grid-cols-6">
+    <B2BScrollRail className="gap-2 pb-2 pt-0.5 md:gap-3">
       {categories.map(name=>{
         const Icon=iconFor(name);
         const card=b2bFeaturedCategoryCard(name);
         const artwork=card?.image || b2bCategoryArtwork(name);
         return <Link key={name} href={b2bCategoryHref(name)}
-          className="group flex w-[142px] shrink-0 snap-start min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-950 shadow-sm transition hover:border-[#ffcc00] hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 sm:w-[160px] md:w-auto">
+          className="group flex w-[142px] shrink-0 snap-start min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-950 shadow-sm transition hover:border-[#ffcc00] hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 sm:w-[160px] md:w-[calc((100%-36px)/4)] lg:w-[calc((100%-60px)/6)]">
           <div className="flex aspect-[6/5] w-full items-center justify-center overflow-hidden bg-gradient-to-br from-slate-50 to-slate-200">
             {artwork ? <img src={artwork} alt="" loading="lazy" decoding="async" width={396} height={330}
               className={`h-full w-full transition-transform duration-300 group-hover:scale-105 ${card ? "object-cover" : "object-contain"}`}/>
@@ -359,7 +360,7 @@ function WebFeaturedCategories(){
           </div>
         </Link>;
       })}
-    </div>
+    </B2BScrollRail>
   </section>;
 }
 const homepageBenefits = [
