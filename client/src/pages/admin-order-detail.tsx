@@ -21,6 +21,12 @@ async function loadJson<T>(url: string): Promise<T> {
 function money(value: number) {
   return value.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ₺";
 }
+// The price saved on the order, not today's product price. Includes VAT.
+function unitPriceText(item: any) {
+  const units = Number(item?.totalUnits), saved = Number(item?.unitPrice);
+  const price = saved > 0 ? saved : units > 0 ? Number(item?.total) / units : 0;
+  return price > 0 ? money(price) : "—";
+}
 function TransferDiscountBreakdown({order}:{order:any}){
   const breakdown=bankTransferSummary(order);
   if(!breakdown)return <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">İskonto ayrıntısı doğrulanamadı. Kayıtlı sipariş toplamı korunuyor.</p>;
@@ -268,15 +274,18 @@ export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCrea
                             </div>
 
                             <div className="overflow-hidden rounded-xl border bg-background">
-                              <div className="border-b px-4 py-3 font-bold">Sipariş İçeriği</div>
+                              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b px-4 py-3">
+                                <span className="font-bold">Sipariş İçeriği</span>
+                                <span className="text-xs text-muted-foreground">Fiyatlar KDV dahildir</span>
+                              </div>
                               <div className="divide-y">
                                 {(Array.isArray(current.items) ? current.items : []).map(
                                   (item: any, index: number) => (
                                     <div
                                       key={item.productId || index}
-                                      className="grid gap-3 p-4 sm:grid-cols-[76px_minmax(0,1fr)_160px] sm:items-center"
+                                      className="grid gap-3 p-4 grid-cols-2 sm:grid-cols-[76px_minmax(0,1fr)_120px_140px] sm:items-center"
                                     >
-                                      <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-lg border bg-white">
+                                      <div className="col-span-2 flex h-16 w-16 items-center justify-center overflow-hidden rounded-lg border bg-white sm:col-span-1">
                                         {item.image ? (
                                           <img
                                             src={item.image}
@@ -287,7 +296,7 @@ export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCrea
                                           <PackageSearch className="h-7 w-7 text-muted-foreground/40" />
                                         )}
                                       </div>
-                                      <div className="min-w-0">
+                                      <div className="col-span-2 min-w-0 sm:col-span-1">
                                         <div className="font-bold">{item.name || "Ürün"}</div>
                                         <div className="mt-1 text-xs text-muted-foreground">
                                           SKU: {item.sku || "—"}
@@ -300,7 +309,11 @@ export default function AdminOrderDetail({orderId,backHref,storeId,onInvoiceCrea
                                           </span>
                                         </div>
                                       </div>
-                                      <div className="sm:text-right">
+                                      <div className="tabular-nums sm:text-right">
+                                        <div className="text-xs text-muted-foreground">Adet fiyatı</div>
+                                        <div className="font-semibold">{unitPriceText(item)}</div>
+                                      </div>
+                                      <div className="text-right tabular-nums">
                                         <div className="text-xs text-muted-foreground">Toplam</div>
                                         <div className="font-bold">{money(Number(item.total || 0))}</div>
                                       </div>
