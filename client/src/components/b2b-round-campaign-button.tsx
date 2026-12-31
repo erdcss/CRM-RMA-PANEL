@@ -10,7 +10,7 @@ export function campaignIsVisible(config?:RoundBottomBanner):boolean{
 /** One fixed, tappable circular asset in the lower-right corner. */
 export function B2BRoundCampaignButton({config}:{config?:RoundBottomBanner}){
   if(!campaignIsVisible(config)||!config)return null;
-  const image=b2bCategoryImage(config.imageId);
+  const image=b2bCategoryImage(config.imageId,256);
   const diameter=Math.max(56,Math.min(128,Number(config.circleSize)||84));
   return <Link href="/kampanyalar" aria-label={config.buttonText||config.title||"Kampanyalar"}
     title={config.buttonText||config.title}

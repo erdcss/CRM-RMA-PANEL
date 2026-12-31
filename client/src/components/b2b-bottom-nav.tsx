@@ -6,11 +6,12 @@ import { b2bBottomActiveTab } from "@/lib/b2b-bottom-nav-routes";
 import { initialB2BBottomNavScroll, updateB2BBottomNavScroll } from "@/lib/b2b-bottom-nav-scroll";
 import { Grid2X2, House, ShoppingCart, UserRound } from "lucide-react";
 import { useB2BCart } from "@/lib/b2b-cart";
+import { bootFetch } from "@/lib/b2b-boot";
 
 type SessionUser = { role?: string; isActive?: boolean } | null;
 
 async function loadSession(): Promise<SessionUser> {
-  const response = await fetch("/api/auth/me", { credentials: "include" });
+  const response = await bootFetch("/api/auth/me");
   if (!response.ok) return null;
   return response.json();
 }

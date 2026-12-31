@@ -1,5 +1,5 @@
 /** Sizes the website may ask for; a fixed list keeps the thumbnail cache bounded. */
-const WIDTHS = new Set([128, 256, 512, 1024]);
+const WIDTHS = new Set([128, 256, 512, 1024, 1600]);
 
 export function requestedImageWidth(value: unknown): number | null {
   const width = typeof value === "string" && /^\d{2,4}$/.test(value) ? Number(value) : 0;

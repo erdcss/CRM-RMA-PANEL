@@ -49,7 +49,7 @@ export function useDesktopHero(linkOf: (banner: HomeBanner) => string | null) {
   const [ready, setReady] = useState<ReadonlySet<string>>(() => new Set());
 
   const custom = (data?.banners || []).flatMap((banner): HeroSlide[] => {
-    const image = b2bCategoryImage(banner.imageId);
+    const image = b2bCategoryImage(banner.imageId, 1600);
     return image ? [{
       id: banner.id, image, title: banner.title || "Çalışkan B2B kampanya görseli", gradient: banner.gradient,
       showButtons: banner.showButtons, href: linkOf(banner),

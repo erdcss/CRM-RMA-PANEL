@@ -6,7 +6,8 @@ import { createHash } from "node:crypto";
 // Large enough for the whole catalog: a smaller cache re-encodes photos on every visit.
 const maxCacheBytes = 48 * 1024 * 1024;
 const maxEntries = 2000;
-const maxJobs = 24;
+// A short wait is much quicker for phones than receiving the 10x larger original.
+const maxJobs = 96;
 const maxConcurrent = 3;
 const cache = new Map<string, Buffer>();
 const pending = new Map<string, Promise<Buffer | null>>();

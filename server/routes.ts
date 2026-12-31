@@ -3869,6 +3869,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Ready thumbnails by product row version. A visit shows dozens of photos; without
   // this every one of them reads the full original from the database first.
   const readyThumbnails = new Map<string, { version: string; image: Buffer }>();
+  // After a restart, prepare the catalog's thumbnails one by one in the background,
+  // so the first visitors do not wait for them.
+  let thumbnailWarmup = false;
+  const warmThumbnails = async (rows: Array<{ id: unknown; image: string | null }>) => {
+    if (thumbnailWarmup || !pool) return;
+    thumbnailWarmup = true;
+    for (const row of rows) {
+      const id = String(row.id);
+      if (!row.image?.startsWith("/api/b2b/product-image/")) continue;
+      const index = /[?&]index=(\d+)/.exec(row.image)?.[1];
+      const slot = id + ":" + (index ?? -1);
+      if (readyThumbnails.has(slot)) continue;
+      try {
+        const stored = await pool.query(
+          `SELECT ${index === undefined ? "image_data" : "images ->> $2::int"} AS asset, xmin::text AS version FROM b2b_products
+           WHERE id::text = $1 AND is_active IS DISTINCT FROM FALSE AND assigned_customer_id IS NULL LIMIT 1`,
+          index === undefined ? [id] : [id, Number(index)],
+        );
+        const match = /^data:image\/(?:png|jpeg|webp);base64,([a-zA-Z0-9+/=]+)$/s.exec(String(stored.rows[0]?.asset || ""));
+        const thumbnail = match ? await getPublicProductThumbnail(Buffer.from(match[1], "base64")) : null;
+        if (thumbnail) readyThumbnails.set(slot, { version: stored.rows[0].version, image: thumbnail });
+      } catch (error) {
+        console.error("B2B thumbnail warm-up stopped:", error);
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  };
 
   // Load encoded product images only when an image is actually displayed.
   // The mobile catalog requests lightweight URLs instead of megabytes of base64.
@@ -3997,6 +4025,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         ORDER BY p.created_at DESC
       `, [viewerId]);
       const shapeOf = await productImageShapes(result.rows);
+      if (web && !thumbnailWarmup) {
+        void warmThumbnails(result.rows.map(row => ({ id: row.id, image: productImageFields(row.id, shapeOf(row.id), { thumbnail: true, gallery: "first" }).image_data })));
+      }
       return sendGzipJson(req, res,
         result.rows.map(({ image_version, private_cover, private_images, ...row }) => ({
           ...row,

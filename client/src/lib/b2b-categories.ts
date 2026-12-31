@@ -1,5 +1,6 @@
 import {TEA_CATEGORY_NAME,isTeaCategory} from "@shared/category-grouping";
 import type { UnifiedB2BProduct } from "@/lib/b2b-marketplace-products";
+import { bootFetch } from "@/lib/b2b-boot";
 
 export type B2BSubcategory = { id: string; name: string; imageId?: string; tags: string[]; titleKeywords?: string[]; bannerImageId?:string;mobileBannerImageId?:string };
 export type B2BCategoryCard = {
@@ -32,7 +33,7 @@ export type B2BHomepageCategories = {
 const normalize = (value: unknown) => String(value ?? "").trim().replace(/\s+/g, " ").toLocaleLowerCase("tr-TR");
 
 export async function loadB2BHomepageCategories(): Promise<B2BHomepageCategories> {
-  const response = await fetch("/api/public/homepage", { credentials: "include" });
+  const response = await bootFetch("/api/public/homepage");
   if (!response.ok) throw new Error("Kategoriler yüklenemedi");
   const data = await response.json();
   return {
@@ -52,9 +53,10 @@ export function findB2BCategoryCard(homepage: B2BHomepageCategories | undefined,
   return (homepage?.categoryCards || []).find(item => normalize(item.category) === normalize(name));
 }
 
-export function b2bCategoryImage(imageId?: string) {
+/** Panel image at the size it is shown, from this site's own address (no second server connection). */
+export function b2bCategoryImage(imageId?: string, width: 256 | 512 | 1024 | 1600 = 512) {
   return imageId && /^[a-f0-9]{32}$/i.test(imageId)
-    ? `https://admin.ecalisgan.com/api/public/homepage/media/${imageId}`
+    ? `/api/public/homepage/media/${imageId}?w=${width}`
     : null;
 }
 

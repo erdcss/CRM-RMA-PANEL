@@ -13,11 +13,14 @@ export const B2BProductCard = memo(function B2BProductCard({
   loggedIn,
   showPrice = true,
   quickOrder = false,
+  dense = false,
 }: {
   product: UnifiedB2BProduct;
   loggedIn: boolean;
   showPrice?: boolean;
   quickOrder?: boolean;
+  /** Narrow rows: box details without icons, so "12 adet" stays on one line. */
+  dense?: boolean;
 }) {
   const [busy,setBusy]=useState(false);
   const inFlight=useRef(false);
@@ -104,12 +107,12 @@ export const B2BProductCard = memo(function B2BProductCard({
           ) : null}
           <div className="mt-auto grid min-w-0 grid-cols-2 gap-1 pt-2 text-[10px] leading-snug sm:gap-2 sm:pt-3 sm:text-[11px]">
             <div className={`flex min-w-0 items-center gap-1 rounded-lg p-1.5 sm:gap-2 sm:p-2 ${cannotOrder ? "bg-slate-100 text-slate-400" : "bg-blue-50 text-blue-800"}`}>
-              <Package aria-hidden="true" className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
-              <div className="min-w-0 break-words border-l border-current/20 pl-1 sm:pl-2"><span>Koli içi</span><br /><b className="text-[11px] sm:text-xs">{pack} adet</b></div>
+              {dense ? null : <Package aria-hidden="true" className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />}
+              <div className={`min-w-0 break-words ${dense ? "px-0.5" : "border-l border-current/20 pl-1 sm:pl-2"}`}><span>Koli içi</span><br /><b className="text-[11px] sm:text-xs">{pack} adet</b></div>
             </div>
             <div className={`flex min-w-0 items-center gap-1 rounded-lg p-1.5 sm:gap-2 sm:p-2 ${cannotOrder ? "bg-slate-100 text-slate-400" : "bg-amber-50 text-amber-800"}`}>
-              <ShoppingCart aria-hidden="true" className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
-              <div className="min-w-0 break-words border-l border-current/20 pl-1 sm:pl-2"><span>Min. alım</span><br /><b className="text-[11px] sm:text-xs">{minBoxes} koli</b></div>
+              {dense ? null : <ShoppingCart aria-hidden="true" className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />}
+              <div className={`min-w-0 break-words ${dense ? "px-0.5" : "border-l border-current/20 pl-1 sm:pl-2"}`}><span>Min. alım</span><br /><b className="text-[11px] sm:text-xs">{minBoxes} koli</b></div>
             </div>
           </div>
         </div>

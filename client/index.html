@@ -10,6 +10,18 @@
     <meta name="apple-mobile-web-app-title" content="Çalışkan" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="application-name" content="Çalışkan" />
+    <script>
+      // B2B storefront only: ask for the first data while the program itself downloads.
+      (function () {
+        if ("%VITE_APP_MODE%" !== "b2b" || !/^\/(?:$|kategori|urun\/|kampanyalar)/.test(location.pathname)) return;
+        var requests = {};
+        ["/api/auth/me", "/api/b2b/products?compact=1", "/api/public/homepage"].forEach(function (path) {
+          requests[path] = fetch(path, { credentials: "include" });
+          requests[path].catch(function () {});
+        });
+        window.__b2bBoot = { at: Date.now(), requests: requests };
+      })();
+    </script>
     <link rel="icon" href="/api/public/branding-icon/current?v=6" />
     <link rel="apple-touch-icon" href="/api/public/branding-icon/current?v=6" />
     <link rel="manifest" href="/manifest.webmanifest?v=6" />
@@ -20,6 +32,23 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // A quiet outline instead of a white screen until the storefront starts.
+      (function () {
+        if ("%VITE_APP_MODE%" !== "b2b") return;
+        var logo = "/api/public/branding-asset/b2b_logo?w=512";
+        try {
+          var saved = JSON.parse(localStorage.getItem("caliskan-branding-v1") || "{}").b2b_logo;
+          if (typeof saved === "string" && saved.indexOf("/api/public/branding-asset/") === 0) logo = saved + (saved.indexOf("?") < 0 ? "?" : "&") + "w=512";
+        } catch (error) { /* storage is optional */ }
+        var root = document.getElementById("root"), box = "background:#e9edf2;border-radius:14px;";
+        root.innerHTML = '<div role="status" aria-label="Yükleniyor" style="min-height:100vh;background:#f6f7f9">' +
+          '<div style="height:60px;background:#fff;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;padding:0 16px"><img alt="Çalışkan B2B" style="height:36px;width:auto"></div>' +
+          '<div style="max-width:1152px;margin:0 auto;padding:16px"><div style="' + box + 'height:44px"></div><div style="' + box + 'height:180px;margin-top:16px"></div>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px"><div style="' + box + 'height:240px"></div><div style="' + box + 'height:240px"></div></div></div></div>';
+        root.querySelector("img").src = logo;
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

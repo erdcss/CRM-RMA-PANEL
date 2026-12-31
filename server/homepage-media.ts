@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import type { Express, RequestHandler } from "express";
 import { pool } from "./db";
 import {normalizeRoundBottomBanner, type RoundBottomBanner} from "./round-bottom-banner";
+import { getPublicProductThumbnail } from "./b2b-thumbnail";
+import { requestedImageWidth } from "./b2b-public-images";
 
 // Images live in Postgres rather than Railway's ephemeral filesystem. The mobile
 // feed receives only small image URLs and never downloads base64 in the JSON.
@@ -513,10 +515,15 @@ export function registerHomepageMediaRoutes(app: Express, requireAdmin: RequestH
     try {
       const asset = await getCachedHomepageMedia(id);
       if (!asset) return res.status(404).end();
-      res.setHeader("Content-Type", asset.mime);
+      // Panel uploads are 1-2 MB originals; ?w= sends a copy sized for the page.
+      const width = requestedImageWidth(req.query.w);
+      const resizable = Boolean(width) && asset.mime !== "image/gif" && asset.bytes.length > 64 * 1024;
+      const sized = resizable && width ? await getPublicProductThumbnail(asset.bytes, width) : null;
+      res.setHeader("Content-Type", sized ? "image/webp" : asset.mime);
       res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-      return res.send(asset.bytes);
+      // A busy moment may fall back to the original; do not keep that answer for long.
+      res.setHeader("Cache-Control", resizable && !sized ? "public, max-age=300" : "public, max-age=31536000, immutable");
+      return res.send(sized || asset.bytes);
     } catch (err) {
       console.error("Homepage media load failed:", err);
       return res.status(500).end();

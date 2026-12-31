@@ -6,11 +6,12 @@ import { Input } from "@/components/ui/input";
 import { B2BHeader } from "@/components/b2b-header";
 import { B2BFooter, B2BDesktopAppBanners } from "@/components/b2b-footer";
 import { B2BProductRail } from "@/components/b2b-product-rail";
-import { B2BCategoryTiles } from "@/components/b2b-category-tiles";
+import { B2BCategoryShowcase } from "@/components/b2b-category-showcase";
 import { b2bCategoryArtwork } from "@/lib/b2b-category-artwork";
 import { loadB2BHomepageCategories, b2bCategoryImage, b2bCategoryHref, b2bSubcategoryHref, findB2BCategoryCard, matchesB2BCategory, matchesB2BSubcategory } from "@/lib/b2b-categories";
 import { loadApprovedSupplierProducts, type UnifiedB2BProduct } from "@/lib/b2b-marketplace-products";
 import { trackSearch } from "@/lib/analytics";
+import { bootFetch } from "@/lib/b2b-boot";
 
 type SessionUser={id?:number;role?:string;isActive?:boolean};
 
@@ -20,7 +21,7 @@ function useB2BCategoryData(){
   });
   const {data:session,isPending:sessionPending,isError:sessionError}=useQuery<SessionUser|null>({
     queryKey:["/api/auth/me"],queryFn:async()=>{
-      const response=await fetch("/api/auth/me",{credentials:"include"});
+      const response=await bootFetch("/api/auth/me");
       return response.ok ? response.json() : null;
     },staleTime:15000,retry:false
   });
@@ -28,7 +29,7 @@ function useB2BCategoryData(){
   const {data:ownProducts=[],isPending:ownPending,isError:ownError}=useQuery<UnifiedB2BProduct[]>({
     queryKey:["/api/b2b/products",loggedIn?session?.id:"guest"],
     queryFn:async()=>{
-      const response=await fetch("/api/b2b/products?compact=1",{credentials:"include"});
+      const response=await bootFetch("/api/b2b/products?compact=1");
       if(!response.ok)throw new Error("Ürün kataloğu alınamadı");
       const data=await response.json();
       return Array.isArray(data)?data:[];
@@ -55,18 +56,17 @@ function useResetCategoryScroll(category:string){
 }
 
 export function B2BCategoriesDirectory(){
-  const {homepage}=useB2BCategoryData();
+  const {homepage,loggedIn,products,isLoading,hasLoadError}=useB2BCategoryData();
   useResetCategoryScroll("all-categories");
   return <div className="min-h-screen bg-[#f6f7f9] text-slate-950">
     <B2BHeader/>
-    <main className="mx-auto max-w-6xl px-4 py-6 sm:py-10">
-      <Link href="/" className="mb-6 inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-slate-900">
-        <ArrowLeft className="h-4 w-4"/> Ana Sayfa
-      </Link>
-      <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Kategoriler</h1>
-      <p className="mb-6 mt-2 text-sm text-slate-500">Ürün grubunu seçerek o kategoriye ait ürünleri görüntüleyin.</p>
-      {homepage.categories.length ? <><p className="mb-2 text-xs font-semibold text-amber-800 sm:hidden">Kategorileri görmek için sağa kaydırın →</p><B2BCategoryTiles homepage={homepage} allHref="/#urunler"/></>
-      : <div className="rounded-2xl border bg-white p-8 text-center text-slate-500">Kategoriler hazırlanıyor veya henüz tanımlanmamış.</div>}
+    <main className="mx-auto max-w-6xl px-4 py-4 sm:py-8">
+      <nav aria-label="Gezinme yolu" className="mb-3 flex items-center gap-2 text-sm">
+        <Link href="/" className="text-slate-500 hover:text-slate-900">Ana Sayfa</Link>
+        <span aria-hidden="true" className="text-slate-400">/</span>
+        <span className="font-bold text-slate-900">Kategoriler</span>
+      </nav>
+      <B2BCategoryShowcase homepage={homepage} products={products} loggedIn={loggedIn} isLoading={isLoading} hasLoadError={hasLoadError}/>
     </main>
     <B2BDesktopAppBanners/>
     <B2BFooter/>
@@ -95,8 +95,8 @@ export default function B2BCategoryPage({ category: rawCategory, subcategoryId }
   const isSubcategory=Boolean(subcategoryId);
   const themedPicture=isSubcategory ? null : b2bCategoryArtwork(category, card?.imageId);
   const picture=themedPicture || b2bCategoryImage(subcategory?.imageId || card?.imageId);
-  const desktopBanner=b2bCategoryImage(subcategory?.bannerImageId)||b2bCategoryImage(subcategory?.mobileBannerImageId);
-  const mobileBanner=b2bCategoryImage(subcategory?.mobileBannerImageId)||desktopBanner;
+  const desktopBanner=b2bCategoryImage(subcategory?.bannerImageId,1600)||b2bCategoryImage(subcategory?.mobileBannerImageId,1024);
+  const mobileBanner=b2bCategoryImage(subcategory?.mobileBannerImageId,1024)||desktopBanner;
   const label=card?.label||category;
   const displayName=subcategory?.name||label;
   useResetCategoryScroll(category + (subcategoryId || ""));

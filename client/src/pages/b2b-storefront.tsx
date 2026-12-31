@@ -19,6 +19,7 @@ import {B2BRoundCampaignButton,campaignIsVisible} from "@/components/b2b-round-c
 import { B2BDesktopHero, useDesktopHero } from "@/components/b2b-desktop-hero";
 import { B2BScrollRail } from "@/components/b2b-scroll-rail";
 import { B2BTimedOffer } from "@/components/b2b-timed-offer";
+import { bootFetch } from "@/lib/b2b-boot";
 
 type SessionUser = {
   id?: number;
@@ -37,13 +38,13 @@ async function loadTimedCampaigns(): Promise<TimedCampaign[]> {
 type VerifiedStore = {id:number;slug:string;company_name:string;followers:number;product_count?:number;description?:string;content?:{logoUrl?:string;bannerUrl?:string;tagline?:string}};
 
 async function loadSession(): Promise<SessionUser | null> {
-  const response = await fetch("/api/auth/me", { credentials: "include" });
+  const response = await bootFetch("/api/auth/me");
   if (!response.ok) return null;
   return response.json();
 }
 
 async function loadProducts(): Promise<UnifiedB2BProduct[]> {
-  const response = await fetch("/api/b2b/products?compact=1", { credentials: "include" });
+  const response = await bootFetch("/api/b2b/products?compact=1");
   if (!response.ok) throw new Error("Toptan ürünler yüklenemedi");
   const result: unknown = await response.json();
   if (!Array.isArray(result)) throw new Error("Toptan ürün yanıtı geçersiz");
@@ -437,8 +438,8 @@ function HomepageBanners({homepage}:{homepage:B2BHomepageCategories}){
     <div ref={rail} onScroll={()=>{const el=rail.current;if(el?.clientWidth)setIndex(Math.min(banners.length-1,Math.round(el.scrollLeft/el.clientWidth)));}} onPointerDown={()=>{pauseUntil.current=Date.now()+8000;}} onTouchStart={()=>{pauseUntil.current=Date.now()+8000;}} className="flex w-full min-w-0 max-w-full items-start snap-x snap-mandatory overflow-x-auto rounded-md md:rounded-2xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {banners.map((banner,i)=>{
         const href=bannerHref(banner);
-        const desktop=b2bCategoryImage(banner.imageId)||b2bCategoryImage(banner.mobileImageId);
-        const mobile=b2bCategoryImage(banner.mobileImageId)||desktop;
+        const desktop=b2bCategoryImage(banner.imageId,1600)||b2bCategoryImage(banner.mobileImageId,1024);
+        const mobile=b2bCategoryImage(banner.mobileImageId,1024)||desktop;
         const image=<picture className="block aspect-[4/3] w-full bg-[#171719] md:aspect-[4/1]"><source media="(max-width: 767px)" srcSet={mobile||undefined}/><img src={desktop||undefined} alt={banner.title||"Çalışkan B2B kampanya görseli"} className="block h-full w-full object-contain" loading={i===0?"eager":"lazy"} fetchPriority={i===0?"high":"low"} decoding="async"/></picture>;
         return <div key={banner.id||banner.imageId} className="w-full shrink-0 snap-start overflow-hidden rounded-md md:rounded-2xl">
           {href?<a href={href} className="block">{image}</a>:image}

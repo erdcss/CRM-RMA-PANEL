@@ -8,15 +8,16 @@ import {B2BFlashCampaignCard} from "@/components/b2b-flash-campaign-card";
 import {campaignIsVisible} from "@/components/b2b-round-campaign-button";
 import {b2bCategoryImage,loadB2BHomepageCategories,type B2BHomepageCategories} from "@/lib/b2b-categories";
 import type {UnifiedB2BProduct} from "@/lib/b2b-marketplace-products";
+import { bootFetch } from "@/lib/b2b-boot";
 
 async function loadCatalog():Promise<UnifiedB2BProduct[]>{
-  const r=await fetch("/api/b2b/products?compact=1",{credentials:"include",cache:"no-store"});
+  const r=await bootFetch("/api/b2b/products?compact=1");
   if(!r.ok)throw Error("Ürün kataloğu yüklenemedi");
   const rows=await r.json();return Array.isArray(rows)?rows:[];
 }
 type SessionUser={id:number;role:string;isActive:boolean};
 async function loadSession():Promise<SessionUser|null>{
-  const r=await fetch("/api/auth/me",{credentials:"include"});
+  const r=await bootFetch("/api/auth/me");
   if(!r.ok)return null;
   return r.json();
 }
@@ -59,7 +60,7 @@ export default function B2BRoundCampaign(){
     refetchOnWindowFocus:true
   });
   const {data:session}=useQuery({
-    queryKey:["/api/auth/me","campaign"],queryFn:loadSession,staleTime:10000
+    queryKey:["/api/auth/me"],queryFn:loadSession,staleTime:10000
   });
   const loggedIn=session?.role==="b2b_customer"&&session?.isActive===true;
   const {data:products=[],isLoading:loadingProducts,isError}=useQuery({
@@ -77,7 +78,7 @@ export default function B2BRoundCampaign(){
   },[products,config?.productIds]);
   const accent=config?.accentColor||"#FFCD00",background=config?.backgroundColor||"#0B1225";
   const text=config?.textColor||"#FFFFFF";
-  const image=config?.heroImageId?b2bCategoryImage(config.heroImageId):null;
+  const image=config?.heroImageId?b2bCategoryImage(config.heroImageId,1600):null;
   const fullHero=Boolean(image&&config?.heroImageMode==="full");
   // The original flash art has white bands baked into the top and bottom.
   // Trim a configurable percentage from both ends while preserving the full

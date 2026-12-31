@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useBranding } from "@/hooks/use-branding";
 import { sizedBrandImage } from "@/lib/brand-image";
 import { useB2BCart } from "@/lib/b2b-cart";
+import { bootFetch } from "@/lib/b2b-boot";
 import { trackCustomerUsageSession } from "@/lib/analytics";
 import { HeroBackdropLayers, type HeroBackdrop } from "@/components/b2b-desktop-hero";
 
@@ -26,7 +27,7 @@ type SessionUser = {
 };
 
 async function loadSession(): Promise<SessionUser | null> {
-  const response = await fetch("/api/auth/me", { credentials: "include" });
+  const response = await bootFetch("/api/auth/me");
   if (response.status === 401) return null;
   if (!response.ok) return null;
   return response.json();

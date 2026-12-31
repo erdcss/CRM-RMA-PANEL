@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 /** One-line horizontal rail: swipe or scroll on touch, arrows on desktop when there is more to see. */
-export function B2BScrollRail({ children, className = "" }: { children: ReactNode; className?: string }) {
-  const track = useRef<HTMLDivElement>(null);
+export function B2BScrollRail({ children, className = "", label = "kategoriler", trackRef }: { children: ReactNode; className?: string; label?: string; trackRef?: RefObject<HTMLDivElement> }) {
+  const ownTrack = useRef<HTMLDivElement>(null);
+  const track = trackRef ?? ownTrack;
   const [edges, setEdges] = useState({ start: true, end: true });
   const measure = useCallback(() => {
     const el = track.current;
@@ -35,8 +36,8 @@ export function B2BScrollRail({ children, className = "" }: { children: ReactNod
         className={`flex w-full min-w-0 flex-nowrap overflow-x-auto overscroll-x-contain snap-x snap-proximity [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${className}`}>
         {children}
       </div>
-      {!edges.start && <button type="button" aria-label="Önceki kategoriler" className={arrow + " -left-4"} onClick={() => move(-1)}><ChevronLeft className="h-5 w-5" aria-hidden="true" /></button>}
-      {!edges.end && <button type="button" aria-label="Sonraki kategoriler" className={arrow + " -right-4"} onClick={() => move(1)}><ChevronRight className="h-5 w-5" aria-hidden="true" /></button>}
+      {!edges.start && <button type="button" aria-label={`Önceki ${label}`} className={arrow + " -left-4"} onClick={() => move(-1)}><ChevronLeft className="h-5 w-5" aria-hidden="true" /></button>}
+      {!edges.end && <button type="button" aria-label={`Sonraki ${label}`} className={arrow + " -right-4"} onClick={() => move(1)}><ChevronRight className="h-5 w-5" aria-hidden="true" /></button>}
     </div>
   );
 }

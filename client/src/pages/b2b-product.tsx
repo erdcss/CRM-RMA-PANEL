@@ -18,6 +18,7 @@ import { loadApprovedSupplierProduct, loadApprovedSupplierProducts, type Unified
 import { addRecent } from "@/lib/b2b-recent-activity";
 import { b2bThumbnailUrl, collectB2BProductImages, galleryIndexAfterMove } from "@/lib/b2b-product-gallery";
 import { sizedBrandImage } from "@/lib/brand-image";
+import { bootFetch } from "@/lib/b2b-boot";
 
 type SessionUser = {
   id?: number;
@@ -27,13 +28,13 @@ type SessionUser = {
 
 
 async function loadSession(): Promise<SessionUser | null> {
-  const response = await fetch("/api/auth/me", { credentials: "include" });
+  const response = await bootFetch("/api/auth/me");
   if (!response.ok) return null;
   return response.json();
 }
 
 async function loadAvailableProducts(): Promise<UnifiedB2BProduct[]> {
-  const response = await fetch("/api/b2b/products?compact=1", { credentials: "include" });
+  const response = await bootFetch("/api/b2b/products?compact=1");
   if (!response.ok) throw new Error("Ürün listesi yüklenemedi");
   const products: unknown = await response.json();
   return Array.isArray(products) ? products as UnifiedB2BProduct[] : [];
