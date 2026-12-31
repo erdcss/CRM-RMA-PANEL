@@ -39,6 +39,7 @@ import {importMusulluDukkanCatalog} from "./dukkan-musullu-import";
 import {prependDukkanProductCover} from "./dukkan-thumbnail-images";
 import {softDeleteDukkanProducts} from "./dukkan-product-soft-delete";
 import { buildCariExcel } from "./dukkan-cari-excel";
+import {ensureDukkanCariIdentifiers} from "./dukkan-cari-identifiers";
 import { parseXlsxRows, isXlsx } from "./dukkan-xlsx-reader";
 import { ensureCariExcelSchema, previewCariExcel, importCariExcel } from "./dukkan-cari-excel-bulk";
 import {reviseDukkanSalesInvoice} from "./dukkan-sales-invoice-revisions";
@@ -440,6 +441,10 @@ function ensureTodaySchema(db:NonNullable<typeof pool>){
 export async function ready() {
   if (!pool) throw Object.assign(new Error("PostgreSQL bağlantısı gerekli"), { status: 503 });
   if (!schemaPromise) schemaPromise = pool.query(SCHEMA)
+    .then(async () => {
+      const identifiers=await ensureDukkanCariIdentifiers(pool!);
+      console.info("Dukkan cari identifiers:",JSON.stringify(identifiers));
+    })
     .then(() => ensurePrivateProductSchema())
     .then(() => ensureDukkanB2BBridge(pool!))
     .then(() => backfillExistingDukkanProducts(pool!))
@@ -1180,7 +1185,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       );
       res.status(201).json(r.rows[0]);
     }catch(error){
-      if((error as {code?:string}).code==="23505")return res.status(409).json({error:"Bu cari numarası zaten mevcut."});
+      if((error as {code?:string}).code==="23505")return res.status(409).json({error:"Bu cari numarası veya otomatik hesap kodu zaten mevcut."});
       throw error;
     }
   }));
@@ -1233,7 +1238,7 @@ export function registerDukkanRoutes(app: Express, sessionUserId: (req: Request)
       res.setHeader("Cache-Control","private, no-store");
       res.json(r.rows[0]);
     }catch(error){
-      if((error as {code?:string}).code==="23505")return res.status(409).json({error:"Bu cari numarası zaten mevcut."});
+      if((error as {code?:string}).code==="23505")return res.status(409).json({error:"Bu cari numarası veya otomatik hesap kodu zaten mevcut."});
       throw error;
     }
   }));
