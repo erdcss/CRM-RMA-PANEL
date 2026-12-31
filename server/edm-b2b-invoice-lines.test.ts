@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import express from "express";
 import type {AddressInfo} from "node:net";
-import {calculateB2BInvoice,selectInvoiceLines} from "../shared/edm-b2b-billing";
+import {calculateB2BInvoice,calculateOrderInvoice,selectInvoiceLines} from "../shared/edm-b2b-billing";
+import {installmentEvidence} from "./iyzico";
 import {invoiceQuantity,orderDraftSource,registerOfficialDraftRoutes} from "./edm-official-drafts";
 
 // Piece quantities and excluded lines, from saving the draft to the official
@@ -24,7 +25,7 @@ test("quantities are pieces only when the order recorded a consistent koli size"
 });
 test("excluded lines take their own share of the discount with them",()=>{
   const lines=[{name:"A",quantity:1,grossMinor:1700000},{name:"B",quantity:1,grossMinor:400000}];
-  assert.deepEqual(selectInvoiceLines(lines,[{index:1,name:"B"}],84000,2016000),{lines:[lines[0]],discountMinor:68000,totalMinor:1632000});
+  assert.deepEqual(selectInvoiceLines(lines,[{index:1,name:"B"}],84000,2016000),{lines:[lines[0]],discountMinor:68000,totalMinor:1632000,feeMinor:0});
   assert.equal(selectInvoiceLines(lines,[],84000,2016000)?.lines,lines);
   assert.equal(selectInvoiceLines(lines,[{index:1,name:"A"}],84000,2016000),null);
   assert.equal(selectInvoiceLines(lines,[{index:1,name:"B"},{index:1,name:"B"}],84000,2016000),null);
@@ -32,7 +33,7 @@ test("excluded lines take their own share of the discount with them",()=>{
   assert.equal(selectInvoiceLines(lines,[{index:1,name:"B"}],0,2184410),null);
 });
 
-async function setup(){
+async function setup(payment?:Record<string,unknown>|Error){
   const {PGlite}=await import("@electric-sql/pglite");
   const db=new PGlite();
   await db.exec(`CREATE TABLE users(id int,role text,company_name text,tax_number text,is_active int,application_status text);
@@ -53,14 +54,16 @@ async function setup(){
   const saved=Object.fromEntries(Object.keys(env).map(k=>[k,process.env[k]]));Object.assign(process.env,env);
   const realFetch=globalThis.fetch;
   globalThis.fetch=(async(url:string,options:RequestInit)=>{if(String(url).startsWith("http://127.0.0.1"))return realFetch(url,options);throw Error("unexpected EDM call");}) as typeof fetch;
+  if(payment)await db.exec("ALTER TABLE b2b_orders ADD COLUMN payment_id text;UPDATE b2b_orders SET total_amount=21844.10,payment_method='card',payment_status='SUCCESS',payment_id='777',checkout_trace='{\"result\":\"SUCCESS\"}'");
+  const asked:string[]=[];
   const app=express();app.use(express.json());
-  registerOfficialDraftRoutes(app,(_q,_s,next)=>next(),{query,connect:async()=>({query,release(){}})} as any);
+  registerOfficialDraftRoutes(app,(_q,_s,next)=>next(),{query,connect:async()=>({query,release(){}})} as any,(async(id:string)=>{asked.push(id);if(payment instanceof Error)throw payment;return payment??{};}) as any);
   const server=app.listen(0,"127.0.0.1");await new Promise(r=>server.once("listening",r));
   const root="http://127.0.0.1:"+(server.address() as AddressInfo).port+"/api/admin/edm/b2b-orders";
   const get=async(path:string)=>(await realFetch(root+path)).json();
   const post=async(path:string,body:unknown)=>{const r=await realFetch(root+"/o1"+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});return {status:r.status,text:await r.text()};};
   const close=async()=>{server.close();globalThis.fetch=realFetch;for(const [k,v] of Object.entries(saved)){if(v===undefined)delete process.env[k];else process.env[k]=v;}await db.close();};
-  return {db,get,post,close};
+  return {db,get,post,close,asked};
 }
 const draft={recipient,profile:"TEMELFATURA",confirmed:true};
 
@@ -108,4 +111,47 @@ test("a draft saved before piece quantities still produces the same koli documen
     assert.match(xml.text,/unitCode="BX">20</);assert.match(xml.text,/unitCode="BX">1</);
     assert.deepEqual((await t.get("/o1")).lines.map((l:any)=>l.unit),["koli","koli"]);
   }finally{await t.close();}
+});
+const paid={status:"success",paymentStatus:"SUCCESS",paymentId:"777",basketId:"CLK-1",currency:"TRY",price:21000,paidPrice:21844.1,installment:3};
+
+test("an installment fee becomes its own line at the VAT rate of the goods",()=>{
+  const lines=[{name:"A",quantity:1,grossMinor:1700000},{name:"B",quantity:1,grossMinor:400000}];
+  const one=calculateOrderInvoice({lines,rates:[20,20],discountMinor:0,totalMinor:2184410,feeMinor:84410,installmentCount:3})!;
+  assert.deepEqual(one.lines.slice(2).map(l=>[l.name,l.vat,l.grossMinor,l.netMinor,l.taxMinor,l.fee]),[["Vade farkı (3 taksit)",20,84410,70342,14068,true]]);
+  assert.equal(one.totalMinor,2184410);
+  const mixed=calculateOrderInvoice({lines,rates:[20,10],discountMinor:0,totalMinor:2184410,feeMinor:84410,installmentCount:3});
+  if(mixed)assert.equal(mixed.lines.slice(2).reduce((s,l)=>s+l.grossMinor,0),84410);
+  assert.equal(calculateOrderInvoice({lines,rates:[20,20],discountMinor:0,totalMinor:2184410,feeMinor:84410,installmentCount:1}),null);
+  assert.equal(calculateOrderInvoice({lines,rates:[20,20],discountMinor:100,totalMinor:2184310,feeMinor:84410,installmentCount:3}),null);
+  const partial=selectInvoiceLines(lines,[{index:1,name:"B"}],0,2184410,84410)!;
+  assert.equal(partial.feeMinor,68332);assert.equal(partial.totalMinor,1768332);
+  assert.equal(installmentEvidence({}),null);
+  assert.equal(installmentEvidence({...paid,price:"21000.00000000"})?.basketTotal,"21000.00");
+});
+test("a verified installment payment can be invoiced for exactly the amount charged",async()=>{
+  const t=await setup(paid);
+  try{
+    const before=await t.get("/o1");
+    assert.equal(before.needsInstallmentCheck,true);assert.match(before.reasons.join(),/Taksit farkı/);
+    assert.equal((await t.post("/draft",{...draft,rates:[20,20]})).status,409);
+    const verified=await t.post("/verify-installment",{});assert.equal(verified.status,200,verified.text);
+    assert.deepEqual(JSON.parse(verified.text),{count:3,feeMinor:84410});assert.deepEqual(t.asked,["777"]);
+    const view=await t.get("/o1");
+    assert.deepEqual([view.reasons,view.feeMinor,view.installmentCount],[[],84410,3]);
+    assert.equal((await t.db.query("SELECT checkout_trace->>'result' AS r FROM b2b_orders")).rows[0].r,"SUCCESS");
+    const saved=await t.post("/draft",{...draft,rates:[20,20]});assert.equal(saved.status,201,saved.text);
+    const check=JSON.parse((await t.post("/xml-check",{})).text);assert.equal(check.valid,true,JSON.stringify(check));
+    const xml=(await t.post("/xml-download",{})).text;
+    assert.match(xml,/PayableAmount currencyID="TRY">21844\.10</);assert.match(xml,/LineCountNumeric>3</);assert.match(xml,/Vade farkı \(3 taksit\)/);
+    const drafted=await t.get("/o1");assert.equal(drafted.lines.length,3);assert.equal(drafted.totalMinor,2184410);
+  }finally{await t.close();}
+});
+test("a card difference stays blocked when iyzico does not confirm an installment fee",async()=>{
+  for(const answer of [{...paid,installment:1},{...paid,paidPrice:21844},{...paid,price:20000},{...paid,basketId:"OTHER"},{...paid,paymentId:"1"},{...paid,paymentStatus:"FAILURE"},{...paid,installment:undefined},Error("kapalı")]){
+    const t=await setup(answer);
+    try{
+      assert.ok([409,502].includes((await t.post("/verify-installment",{})).status));
+      assert.equal((await t.get("/o1")).needsInstallmentCheck,true);
+    }finally{await t.close();}
+  }
 });

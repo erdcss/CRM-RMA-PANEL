@@ -4,13 +4,14 @@ import type {Express,RequestHandler} from "express";
 import type {Pool,PoolClient} from "pg";
 import {z} from "zod";
 import {randomUUID} from "node:crypto";
-import {calculateB2BInvoice,selectInvoiceLines,type BillingSourceLine,type ExcludedLine} from "../shared/edm-b2b-billing";
+import {calculateOrderInvoice,selectInvoiceLines,type BillingSourceLine,type ExcludedLine} from "../shared/edm-b2b-billing";
 import {INVOICE_DOCUMENT_SCHEMA_SQL} from "./b2b-order-reference-schema";
 import {fetchProductionEdmDocument,fetchProductionEdmStatus,sendProductionB2BInvoice,EdmB2BPreflightError,EdmB2BProviderError,edmStageLabels} from "./edm";
 import {buildB2BInvoiceUbl,configuredIssuer,b2bSendEnabled,sendInputSchema,type SendInput} from "./edm-b2b-ubl";
 import {validateB2BInvoiceXml} from "./edm-ubl-validate";
 import {officialUuidValid,verifyB2BOfficialXml} from "./edm-official-link";
 import {startOfficialLinkReconciler} from "./edm-official-reconcile";
+import {installmentEvidence,retrieveIyzicoPayment} from "./iyzico";
 import {resolveEdmCariRecipient} from "./dukkan-b2b-customers";
 
 const activeMode=()=>process.env.EDM_MODE==="production"?"production":"test";
@@ -54,7 +55,7 @@ function draftInvoiceSource(source:ReturnType<typeof orderDraftSource>,row:any,p
   const lines:BillingSourceLine[]=payload?.unit==="box"||!payload?.unit?
     source.lines.map((l,i)=>({name:l.name,quantity:Number(row.items[i]?.quantity),grossMinor:l.grossMinor})):source.lines;
   const excluded:ExcludedLine[]=Array.isArray(payload?.excludedLines)?payload.excludedLines:[];
-  return selectInvoiceLines(lines,excluded,source.discountMinor,source.totalMinor);
+  return selectInvoiceLines(lines,excluded,source.discountMinor,source.totalMinor,source.feeMinor);
 }
 export function orderDraftSource(row:any){
   const billing=row.billing_details&&typeof row.billing_details==="object"?row.billing_details:{};
@@ -78,8 +79,17 @@ export function orderDraftSource(row:any){
       discountMinor=discount;discountRate=rate;
     }else reasons.push("Kayıtlı havale iskontosu sipariş tutarı ile doğrulanamadı.");
   }
-  if(totalMinor<1||grossBeforeMinor-discountMinor!==totalMinor)reasons.push("Açıklanamayan sipariş tutarı farkı var; kargo, ödeme veya diğer indirimler muhasebe tarafından kontrol edilmeli.");
-  return {recipient,lines:lines.map(({supplier,...l}:any)=>l) as BillingSourceLine[],totalMinor,grossBeforeMinor,discountMinor,discountRate,reasons};
+  // Only iyzico's own record of this payment can explain a card surcharge.
+  let feeMinor=0,installmentCount:number|null=null;
+  const surcharge=row.payment_method==="card"&&row.payment_status==="SUCCESS"&&discountMinor===0&&grossBeforeMinor>0&&totalMinor>grossBeforeMinor;
+  const installment=row.checkout_trace?.installment;
+  if(surcharge&&installment&&Number.isSafeInteger(installment.count)&&installment.count>1&&minor(installment.basketTotal)===grossBeforeMinor&&minor(installment.paidTotal)===totalMinor){
+    feeMinor=totalMinor-grossBeforeMinor;installmentCount=installment.count;
+  }
+  const needsInstallmentCheck=surcharge&&!feeMinor;
+  if(needsInstallmentCheck)reasons.push("Karttan ürün toplamından fazla tutar çekilmiş. Taksit farkı olup olmadığını iyzico'dan doğrulayın.");
+  else if(totalMinor<1||grossBeforeMinor-discountMinor+feeMinor!==totalMinor)reasons.push("Açıklanamayan sipariş tutarı farkı var; kargo, ödeme veya diğer indirimler muhasebe tarafından kontrol edilmeli.");
+  return {recipient,lines:lines.map(({supplier,...l}:any)=>l) as BillingSourceLine[],totalMinor,grossBeforeMinor,discountMinor,discountRate,feeMinor,installmentCount,needsInstallmentCheck,reasons};
 }
 export function netUnitFromGross(gross:number,qty:number,vat:number){
   if(!Number.isSafeInteger(gross)||gross<1||!Number.isSafeInteger(qty)||qty<1||![1,10,20].includes(vat))return null;
@@ -95,7 +105,7 @@ async function prepareB2BInvoice(db:Pool|PoolClient,row:any,id:string,data:Prepa
  const cari=await resolveEdmCariRecipient(db,row.user_id,source.recipient.taxId,persist);
  if(!cari.recipient||Object.keys(cari.recipient).some(k=>cari.recipient![k as keyof typeof cari.recipient]!==p.recipient?.[k]))return {ok:false as const,status:409,error:cari.reason||"Cari bilgileri taslaktan farklı. Önce taslağı cari hesaptan güncelleyin."};
  const selected=draftInvoiceSource(source,row,p);
- const totals=selected&&calculateB2BInvoice(selected.lines,Array.isArray(p.lines)?p.lines.map((l:any)=>l.vat):[],selected.discountMinor,selected.totalMinor);
+ const totals=selected&&calculateOrderInvoice({...selected,rates:Array.isArray(p.lines)?p.lines.filter((l:any)=>!l.fee).map((l:any)=>l.vat):[],installmentCount:source.installmentCount});
  if(source.reasons.length||!totals||source.recipient.taxId!==p.recipient?.taxId||p.orderId!==id||p.orderNumber!==row.order_number||totals.totalMinor!==Number(row.total_minor)||
    JSON.stringify(totals.lines.map(l=>[l.name,l.quantity,l.unit??null,l.vat,l.originalGrossMinor,l.netMinor,l.taxMinor,l.discountNetMinor]))!==JSON.stringify((p.lines||[]).map((l:any)=>[l.name,l.quantity,l.unit??null,l.vat,l.originalGrossMinor,l.netMinor,l.taxMinor,l.discountNetMinor]))){
    return {ok:false as const,status:409,error:"Sipariş ve taslak kalemleri yeniden doğrulanamadı."};
@@ -115,7 +125,7 @@ async function prepareB2BInvoice(db:Pool|PoolClient,row:any,id:string,data:Prepa
  const issues=validateB2BInvoiceXml(prepared.xml,{uuid,profile:selectedProfile,senderTaxId:issuer.party.taxId,receiverTaxId:prepared.recipient.taxId,totalMinor:Number(row.total_minor),issueDate:date},prepared.internetHeader);
  return {ok:true as const,prepared,selectedProfile,draftProfile:p.profile,issues};
 }
-export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,pool:Pool|undefined){
+export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,pool:Pool|undefined,retrievePayment:typeof retrieveIyzicoPayment=retrieveIyzicoPayment){
   if(!pool){
     const unavailable:RequestHandler=(_req,res)=>{res.status(503).json({error:"Fatura taslakları için PostgreSQL bağlantısı gerekli."});};
     app.get("/api/admin/edm/drafts",admin,unavailable);
@@ -127,6 +137,7 @@ export function registerOfficialDraftRoutes(app:Express,admin:RequestHandler,poo
     app.get("/api/admin/edm/b2b-orders/:id/official-pdf",admin,unavailable);
     app.post("/api/admin/edm/b2b-orders/:id/send",admin,unavailable);
     app.post("/api/admin/edm/b2b-orders/:id/refresh-cari",admin,unavailable);
+    app.post("/api/admin/edm/b2b-orders/:id/verify-installment",admin,unavailable);
     app.get("/api/admin/edm/b2b-send-status",admin,unavailable);
     app.post("/api/admin/edm/b2b-orders/:id/xml-check",admin,unavailable);
     app.post("/api/admin/edm/b2b-orders/:id/xml-download",admin,unavailable);
@@ -221,19 +232,42 @@ const invoiceMatch="i.user_id=o.user_id AND i.order_number=o.order_number AND CO
         const source=orderDraftSource(row),v=input.data;
         const cari=await resolveEdmCariRecipient(db,row.user_id,source.recipient.taxId,true);
         if(!cari.recipient){await db.query("ROLLBACK");return res.status(409).json({error:cari.reason});}
-        const selected=source.reasons.length?null:selectInvoiceLines(source.lines,v.excluded,source.discountMinor,source.totalMinor);
+        const selected=source.reasons.length?null:selectInvoiceLines(source.lines,v.excluded,source.discountMinor,source.totalMinor,source.feeMinor);
         if(!source.reasons.length&&!selected){await db.query("ROLLBACK");return res.status(409).json({error:"Çıkarılan kalemler siparişle eşleşmiyor. Faturada en az bir kalem kalmalıdır; ekranı yenileyip tekrar deneyin."});}
         if(source.reasons.length||!selected||v.rates.length!==selected.lines.length||!/^\d{10,11}$/.test(source.recipient.taxId)||v.recipient.taxId!==source.recipient.taxId){await db.query("ROLLBACK");return res.status(409).json({error:source.reasons.join(" ")||"Sipariş vergi numarası veya kalemleri değişmiş/eksik."});}
         if(Object.keys(cari.recipient).some(k=>cari.recipient![k as keyof typeof cari.recipient]!==v.recipient[k as keyof typeof v.recipient])){await db.query("ROLLBACK");return res.status(409).json({error:"Fatura bilgileri cari hesaptaki güncel kayıtla aynı olmalıdır. Cari hesabı düzenleyip ekranı yenileyin."});}
-        const totals=calculateB2BInvoice(selected.lines,v.rates,selected.discountMinor,selected.totalMinor);
+        const totals=calculateOrderInvoice({...selected,rates:v.rates,installmentCount:source.installmentCount});
         if(!totals){await db.query("ROLLBACK");return res.status(422).json({error:"KDV veya sipariş toplamı kuruş düzeyinde doğrulanamadı. Muhasebe kontrolü gerekli."});}
-        const payload={mode:"production",orderId:id,orderNumber:row.order_number,recipient:cari.recipient,profile:v.profile,calculationVersion:2,lines:totals.lines,totals,discountRate:source.discountRate,note:"B2B sipariş: "+row.order_number,unit:"piece",orderTotalMinor:source.totalMinor,
+        const payload={mode:"production",orderId:id,orderNumber:row.order_number,recipient:cari.recipient,profile:v.profile,calculationVersion:2,lines:totals.lines,totals,discountRate:source.discountRate,feeMinor:selected.feeMinor,installmentCount:source.installmentCount,note:"B2B sipariş: "+row.order_number,unit:"piece",orderTotalMinor:source.totalMinor,
           excludedLines:v.excluded.map(e=>{const l=source.lines[e.index];return {index:e.index,name:l.name,quantity:l.quantity,unit:l.unit,grossMinor:l.grossMinor};})};
         const net=totals.netMinor,tax=totals.taxMinor;
         const draftId=randomUUID();await db.query("INSERT INTO edm_official_drafts(id,request_id,payload,net_minor,tax_minor,total_minor) VALUES($1,$2,$3,$4,$5,$6)",[draftId,randomUUID(),JSON.stringify(payload),net,tax,net+tax]);
         await db.query("COMMIT");return res.status(201).json({id:draftId,sent:false});
       }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
     }catch{return res.status(500).json({error:"Sipariş fatura taslağı oluşturulamadı."});}
+  });
+  // Asks iyzico how an existing card payment was made and stores the answer only
+  // when it matches this order exactly. It never charges, refunds or invoices.
+  app.post("/api/admin/edm/b2b-orders/:id/verify-installment",admin,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    const id=String(req.params.id);
+    if(activeMode()!=="production"||!orderIdPattern.test(id))return res.status(400).json({error:"Canlı ortam ve geçerli sipariş gerekli."});
+    try{
+      await ensure();
+      const row=(await pool.query("SELECT o.id::text,o.order_number,o.status,o.payment_status,o.payment_id,o.items,o.billing_details,o.total_amount,o.payment_method,o.checkout_trace,d.id AS draft_id "+sourceSql+draftJoin+" WHERE o.id::text=$1 AND "+nonFailed,[id])).rows[0];
+      if(!row||row.draft_id||!row.payment_id)return res.status(409).json({error:"Taslağı olmayan, iyzico ödeme numarası kayıtlı bir kart siparişi gerekli."});
+      const source=orderDraftSource(row);
+      if(!source.needsInstallmentCheck)return res.status(409).json({error:"Bu siparişte doğrulanacak kart farkı yok. Ekranı yenileyin."});
+      let payment;
+      try{payment=await retrievePayment(String(row.payment_id));}
+      catch(error){return res.status(502).json({error:"iyzico'dan ödeme bilgisi alınamadı: "+(error instanceof Error?error.message:"bağlantı hatası")});}
+      const evidence=installmentEvidence(payment);
+      if(!evidence||String(payment.paymentStatus||"").toUpperCase()!=="SUCCESS"||evidence.paymentId!==String(row.payment_id)||payment.basketId!==row.order_number||(payment.currency&&payment.currency!=="TRY")||minor(evidence.basketTotal)!==source.grossBeforeMinor||minor(evidence.paidTotal)!==source.totalMinor)
+        return res.status(409).json({error:"iyzico kaydı siparişin tutarlarıyla eşleşmedi. Bilgi kaydedilmedi; ödemeyi iyzico panelinden kontrol edin."});
+      if(evidence.count<2)return res.status(409).json({error:"iyzico bu ödemeyi tek çekim olarak bildiriyor. Fark taksitten kaynaklanmıyor; muhasebe kontrolü gerekli."});
+      await pool.query("UPDATE b2b_orders SET checkout_trace=COALESCE(checkout_trace,'{}'::jsonb)||$2::jsonb WHERE id::text=$1",[id,JSON.stringify({installment:evidence})]);
+      return res.json({count:evidence.count,feeMinor:source.totalMinor-source.grossBeforeMinor});
+    }catch{return res.status(500).json({error:"Taksit bilgisi doğrulanamadı."});}
   });
   app.post("/api/admin/edm/b2b-orders/:id/refresh-cari",admin,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
