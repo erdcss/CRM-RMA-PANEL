@@ -122,3 +122,11 @@ test("automatic reconciliation links a sent invoice by its saved ETTN without wr
     ["B2B_BACKGROUND_WORKERS_ENABLED","VITE_APP_MODE","APP_SERVICE_MODE"].forEach((k,i)=>{if(saved[i]===undefined)delete process.env[k];else process.env[k]=saved[i];});
   }
 });
+test("a document without the excluded lines links by its own total, not the order total",async()=>{
+  const t=await setup("absent","100.00");
+  try{
+    await t.db.query("UPDATE edm_official_drafts SET total_minor=10000,payload=payload||'{\"orderTotalMinor\":12000}'::jsonb");
+    const linked=await t.post("/official-link",{uuid:portal,archive:false,confirmed:true,replaceAttempt:true});
+    assert.equal(linked.status,200,JSON.stringify(linked.body));
+  }finally{await t.close();}
+});
