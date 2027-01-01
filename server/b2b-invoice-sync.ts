@@ -57,8 +57,9 @@ export const DUKKAN_SOURCE_SQL = `
 
 export const EDM_SOURCE_SQL = `
   SELECT l.order_id AS ref,l.invoice_number AS invoice_no,l.archive,l.linked_at AS created_at,
-    o.order_number,o.total_amount::text AS total,u.id::int AS user_id,l.pdf
+    o.order_number,COALESCE(ROUND(d.total_minor::numeric/100,2),o.total_amount)::text AS total,u.id::int AS user_id,l.pdf
   FROM edm_b2b_official_links l
+  LEFT JOIN edm_official_drafts d ON d.id=l.draft_id
   JOIN b2b_orders o ON o.id::text=l.order_id
   JOIN users u ON u.id=o.user_id AND u.role='b2b_customer'`;
 

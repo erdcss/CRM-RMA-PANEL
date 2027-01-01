@@ -82,6 +82,7 @@ export type IyzicoCheckoutRetrieveResponse = {
   basketId?: string;
   paidPrice?: number | string;
   price?: number | string;
+  installment?: number;
   currency?: string;
   cardType?: string;
   cardAssociation?: string;
@@ -109,6 +110,24 @@ export async function retrieveIyzicoCheckout(token: string) {
   );
 }
 
+
+/** Read-only: the stored result of a finished payment. Never charges or refunds. */
+export async function retrieveIyzicoPayment(paymentId: string) {
+  return iyzicoPost<IyzicoCheckoutRetrieveResponse>(
+    "/payment/detail",
+    { locale: "tr", paymentId },
+    AbortSignal.timeout(15_000),
+  );
+}
+
+/** What iyzico reported about installments, kept on the order as evidence. */
+export function installmentEvidence(payment: {
+  installment?: number | string; price?: number | string; paidPrice?: number | string; paymentId?: string;
+}) {
+  const count = Number(payment.installment), basket = Number(payment.price), paid = Number(payment.paidPrice);
+  if (!Number.isSafeInteger(count) || count < 1 || count > 36 || !(basket > 0) || !(paid > 0)) return null;
+  return { count, basketTotal: basket.toFixed(2), paidTotal: paid.toFixed(2), paymentId: String(payment.paymentId || ""), recordedAt: new Date().toISOString() };
+}
 
 export type IyzicoInstallmentPrice = {
   installmentPrice?: number | string;
@@ -179,6 +198,7 @@ export type Iyzico3DSAuthResponse = {
   basketId?: string;
   paidPrice?: number | string;
   price?: number | string;
+  installment?: number;
   currency?: string;
   fraudStatus?: number;
   cardUserKey?: string;

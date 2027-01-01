@@ -204,6 +204,7 @@ export default function DukkanCariEdit({id}:{id:string}){
         return;
       }
       setCari(old=>old?{...old,...updated}:null);
+      setForm(old=>({...old,sourceCariNo:String(updated.source_cari_no||""),accountCode:String(updated.account_code||"")}));
       setEmails(splitEmails(updated.email??addresses.join(", ")));
       setSaved(true);
       // The account's financial ledger is not part of this profile form.
@@ -240,9 +241,9 @@ export default function DukkanCariEdit({id}:{id:string}){
       <span className="mb-1.5 block text-xs font-bold text-slate-600">{label}</span>
       <input className={fieldClass} required={required} value={form[key]}
         maxLength={key==="name"||key==="contactPrimary"||key==="contactSecondary"?180:
-          key==="email"?2600:key==="specialCode"||key==="specialCode2"||key==="specialCode3"?200:
+          key==="accountCode"||key==="sourceCariNo"?80:key==="email"?2600:key==="specialCode"||key==="specialCode2"||key==="specialCode3"?200:
           ["phone","phoneSecondary","faxNumber","mobileNumber"].includes(key)?50:120}
-        type={["phone","phoneSecondary","faxNumber","mobileNumber"].includes(key)?"tel":"text"} placeholder={key==="email"?"Birden fazla adresi virgülle ayırın":undefined}
+        type={["phone","phoneSecondary","faxNumber","mobileNumber"].includes(key)?"tel":"text"} placeholder={key==="email"?"Birden fazla adresi virgülle ayırın":(key==="accountCode"||key==="sourceCariNo")?"Kaydedildiğinde otomatik oluşturulur":undefined}
         onChange={event=>edit(key,event.target.value)}/>
     </label>;
 
@@ -266,7 +267,7 @@ export default function DukkanCariEdit({id}:{id:string}){
             <p className="text-xs font-extrabold uppercase tracking-wider text-sky-700">Cari Hesap Kartı</p>
             <h1 className="mt-1 break-words text-xl font-black sm:text-2xl">{isNew?"Yeni Cari Hesap Oluştur":cari?.name||"Cari hesap bilgileri"}</h1>
             <p className="mt-1 text-xs text-slate-500">
-              Cari No: {cari?.source_cari_no||"—"} · Hesap Kodu: {cari?.account_code||"—"}
+              {isNew?"Cari No ve Hesap Kodu kaydedildiğinde otomatik oluşturulur.":"Cari No: "+(cari?.source_cari_no||"—")+" · Hesap Kodu: "+(cari?.account_code||"—")}
             </p>
           </div>
           {cari&&<div className="min-w-[190px] rounded-2xl border border-slate-100 bg-[#f7faff] px-5 py-3 text-right">

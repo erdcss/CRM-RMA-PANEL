@@ -31,6 +31,7 @@ import {recentSaleArrivals} from "./b2b-sale-arrivals";
 import {isDukkanSetupCode,validDukkanSetupCode,registerDukkanStaffPasswordRoutes} from "./dukkan-staff-password";
 import {
   completeIyzico3DS,
+  installmentEvidence,
   deleteIyzicoStoredCard,
   initializeIyzico3DS,
   initializeIyzicoCheckout,
@@ -495,6 +496,11 @@ async function checkoutProduct(productId: unknown, quantity: unknown, previewOnl
           ? row.images[0]
           : null,
   };
+}
+
+function installmentTrace(payment: Parameters<typeof installmentEvidence>[0]) {
+  const installment = installmentEvidence(payment);
+  return JSON.stringify(installment ? { installment } : {});
 }
 
 async function checkoutItems(rawItems: unknown, previewOnly = false, customerId: number | null = null) {
@@ -5039,9 +5045,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         `UPDATE b2b_orders
          SET status = $2,
              payment_status = 'SUCCESS',
-             payment_id = $3
+             payment_id = $3,
+             checkout_trace = COALESCE(checkout_trace, '{}'::jsonb) || $4::jsonb
          WHERE id = $1`,
-        [order.id, stockReview ? "paid_stock_review" : "paid", payment.paymentId || paymentId],
+        [order.id, stockReview ? "paid_stock_review" : "paid", payment.paymentId || paymentId, installmentTrace(payment)],
       );
       await client.query("COMMIT");
 
@@ -5425,7 +5432,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
                card_association = $4,
                total_amount = COALESCE(NULLIF($5::numeric, 0), total_amount),
                checkout_trace = COALESCE(checkout_trace, '{}'::jsonb) ||
-                 jsonb_build_object('completedAt', NOW(), 'result', 'SUCCESS')
+                 jsonb_build_object('completedAt', NOW(), 'result', 'SUCCESS') || $7::jsonb
            WHERE id = $1`,
           [
             order.id,
@@ -5434,6 +5441,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             payment.cardAssociation || null,
             Number(payment.paidPrice || payment.price || 0),
             stockReview,
+            installmentTrace(payment),
           ],
         );
       } else {

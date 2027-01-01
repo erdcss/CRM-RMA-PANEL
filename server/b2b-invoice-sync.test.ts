@@ -20,6 +20,7 @@ async function setup() {
     CREATE TABLE dukkan_b2b_party_links(store_id BIGINT NOT NULL,user_id INTEGER NOT NULL,party_id BIGINT NOT NULL,PRIMARY KEY(store_id,user_id));
     CREATE TABLE edm_b2b_official_links(order_id TEXT PRIMARY KEY,draft_id UUID,uuid UUID,invoice_number TEXT NOT NULL,
       archive BOOLEAN NOT NULL,pdf BYTEA NOT NULL,linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+    CREATE TABLE edm_official_drafts(id UUID,total_minor BIGINT);
     INSERT INTO users(role) VALUES('b2b_customer'),('b2b_customer'),('b2b_customer'),('b2b_customer'),('admin');
     INSERT INTO dukkan_b2b_party_links VALUES(1,1,10),(1,2,20),(1,4,30),(1,3,30);
     INSERT INTO b2b_orders VALUES('ord-a',1,'CLK-A',1200),('ord-b',2,'CLK-B',500);
