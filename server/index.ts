@@ -7,6 +7,7 @@ import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db";
 import { getUploadsDir } from "./image-storage";
+import { resolveSessionSecret } from "./auth-hardening";
 
 const app = express();
 const uploadsDir = getUploadsDir();
@@ -104,7 +105,7 @@ app.use(session({
         }),
       }
     : {}),
-  secret: process.env.SESSION_SECRET || "local-rma-panel-session-secret",
+  secret: resolveSessionSecret(),
   resave: false,
   saveUninitialized: false,
   cookie: {
@@ -157,8 +158,9 @@ app.use((req, res, next) => {
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";
 
+    if (status >= 500) console.error(err);
+    if (res.headersSent) return;
     res.status(status).json({ message });
-    throw err;
   });
 
   // importantly only setup vite in development and after
